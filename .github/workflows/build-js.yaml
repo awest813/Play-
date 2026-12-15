@@ -16,7 +16,6 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v7
       with:
-        submodules: recursive
         fetch-depth: 0
     - name: Generate CMake Project
       run: emcmake cmake --preset wasm-ninja

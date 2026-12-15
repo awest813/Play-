@@ -1,0 +1,28 @@
+# Vendored dependencies
+
+These libraries used to be git submodules. They were imported into this repository on 2026-12-15 (overhaul plan step 0.0), so changes to them can land in the same commit as the code that uses them. Each directory keeps its upstream licence file.
+
+Imported revisions:
+
+| Path | Upstream | Commit | Describe |
+|---|---|---|---|
+| `deps/AltKit` | https://github.com/jpd002/AltKit.git | `f799f60ef6fa8b9676b4102b7dfa169fb40b6c92` | f799f60 |
+| `deps/CodeGen` | https://github.com/jpd002/Play--CodeGen.git | `a5009f7dca062695b8e5aebbd71e67b4ddfa9251` | a5009f7 |
+| `deps/Dependencies` | https://github.com/jpd002/Play-Dependencies.git | `8a5f6b1dea0b888b5a42b821e79470142bbea4e3` | 8a5f6b1 |
+| `deps/Dependencies/SDWebImage` | https://github.com/rs/SDWebImage.git | `0df32ea232aca587d5b67760b7f877079c51966c` | 4.0.0-22-g0df32ea2 |
+| `deps/Dependencies/SDWebImage/Vendors/FLAnimatedImage` | https://github.com/Flipboard/FLAnimatedImage | `25307796cfcf66cb5b98774e050e93f64e0f2cde` | 1.0.12 |
+| `deps/Dependencies/SDWebImage/Vendors/libwebp` | https://github.com/webmproject/libwebp | `3d97bb75144147e47db278ec76e5e70c6b2243db` | v0.5.1 |
+| `deps/Dependencies/ghc_filesystem` | https://github.com/gulrak/filesystem.git | `2a8b380f8d4e77b389c42a194ab9c70d8e3a0f1e` | v1.5.4 |
+| `deps/Dependencies/xxHash` | https://github.com/Cyan4973/xxHash.git | `e626a72bc2321cd320e953a0ccf1584cad60f363` | v0.8.3 |
+| `deps/Dependencies/zlib` | https://github.com/madler/zlib.git | `5a82f71ed1dfc0bec044d9702463dbdf84ea3b71` | v1.3.1-201-g5a82f71 |
+| `deps/Dependencies/zstd` | https://github.com/facebook/zstd.git | `f8745da6ff1ad1e7bab384bd1f9d742439278e99` | v1.5.7 |
+| `deps/Framework` | https://github.com/jpd002/Play--Framework.git | `587f278917acc0026bf5fc34b39f995fc26bd015` | 587f278 |
+| `deps/Nuanceur` | https://github.com/jpd002/Nuanceur.git | `d96578b5a18edc67a268ed4811f0a035c56de7a0` | d96578b |
+| `deps/Nuanceur/deps/vkrunner` | https://github.com/jpd002/vkrunner | `1b28778d9593d708aaa9dfa579e61c6cb08146dc` | 1b28778 |
+| `deps/libchdr` | https://github.com/jpd002/libchdr.git | `284e38b6e53e0a7270cc234934e45230ed915a25` | 284e38b |
+
+## Local changes
+
+- `deps/libchdr/deps/zlib-1.3.1/CMakeLists.txt`: removed the configure step that renamed the in-tree `zconf.h`, so building no longer changes tracked files.
+
+Later local changes are recorded in git history. To compare one of these directories with its upstream, check out the commit listed above into a separate directory and diff the two.

@@ -103,7 +103,7 @@ Rough effort is given for one experienced contributor. Phases 2–5 can overlap 
 
 | # | Work | Files / areas |
 |---|---|---|
-| 0.0 | **Vendor the submodules** (`deps/CodeGen`, `Framework`, `Nuanceur`, `libchdr`, `AltKit`, `Dependencies`) into this repository with `git subtree` or a plain import, keeping each one's licence file. Remove `.gitmodules`. JIT, Framework and shader changes can then land in the same PR as the code that uses them. | `deps/`, `.gitmodules`, all workflows |
+| 0.0 | ✅ **Done.** **Vendor the submodules** (`deps/CodeGen`, `Framework`, `Nuanceur`, `libchdr`, `AltKit`, `Dependencies`) into this repository with `git subtree` or a plain import, keeping each one's licence file. Remove `.gitmodules`. JIT, Framework and shader changes can then land in the same PR as the code that uses them. | `deps/`, `.gitmodules`, all workflows |
 | 0.1 | Pin `CMAKE_CXX_STANDARD 20` and turn warnings into errors for new code; add `CMakePresets` for asan/ubsan/tsan | `CMakeLists.txt`, `CMakePresets.json` |
 | 0.2 | **Golden regression suite:** extend `AutoTest` to run a homebrew/test-ELF corpus headless with `GSH_Null` plus frame dumps, and record per-frame GS-RAM/framebuffer hashes and SPU output hashes. Fail on any difference. Store goldens in-repo or as a CI artifact. | `tools/AutoTest`, `FrameDump.*`, `gs/GSH_Null.*` |
 | 0.3 | Add a `ps2tests`-style CPU/VU/DMA/timer conformance corpus of open-source homebrew tests, kept in the repository | new `tests/` |

@@ -133,9 +133,9 @@ chdman createcd -i image.iso -o image.chd
 ## Building ##
 
 ### Getting Started ###
-First you'll need to clone this repo which contains the emulator source code, alongside the submodules required to build Play!:
+First you'll need to clone this repo. All dependencies are included in the `deps` directory (see `deps/VENDORED.md`), so there are no submodules to fetch:
  ```
- git clone --recurse-submodules https://github.com/jpd002/Play-.git
+ git clone https://github.com/awest813/Play-.git
  cd Play-
  ```
 
