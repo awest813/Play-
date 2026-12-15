@@ -27,7 +27,11 @@ struct GOLDEN_FRAME
 	uint64 gsHash = 0;  //Everything the EE sent to the GS during the frame
 	uint64 spuHash = 0; //Audio samples produced during the frame
 
-	bool operator==(const GOLDEN_FRAME&) const = default;
+	//Written out: GCC before 10 can't default comparison operators
+	bool operator==(const GOLDEN_FRAME& rhs) const
+	{
+		return (gsHash == rhs.gsHash) && (spuHash == rhs.spuHash);
+	}
 };
 
 struct GOLDEN_RECORD

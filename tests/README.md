@@ -15,6 +15,8 @@
 
 The `AutoTestGoldens` CTest test runs the corpus and fails if any test differs from its record. That catches changes in behaviour even in tests whose output already mismatches `.expected` (31 of the 78 at the time the records were created).
 
+The records were made on x86-64 Linux, so `AutoTestGoldens` only exists there by default. Other platforms may differ, for example in floating-point results, and haven't been checked yet. To check one, configure with `-DPLAY_TEST_GOLDENS=ON` and run the test. If it matches, add the platform to the default in `tools/AutoTest/CMakeLists.txt`.
+
 ### When a golden test fails
 
 AutoTest lists what changed for each test, for example:
