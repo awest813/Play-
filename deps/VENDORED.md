@@ -23,7 +23,7 @@ Imported revisions:
 
 ## Local changes
 
-- `deps/libchdr/deps/zlib-1.3.1/CMakeLists.txt`: removed the configure step that renamed the in-tree `zconf.h`, so building no longer changes tracked files.
+- `deps/libchdr/deps/zlib-1.3.1/CMakeLists.txt`: removed the configure step that renamed the in-tree `zconf.h`, so building no longer changes tracked files. zlib's sources then get the stock `zconf.h`, so `Z_HAVE_UNISTD_H` is passed as a compile definition when `unistd.h` exists. Without it, Apple Clang fails on implicit declarations of `write` and `close`.
 - `CMAKE_CXX_STANDARD` raised from 17 to 20 in `Dependencies/cmake-modules/Header.cmake`, `CodeGen/CMakeLists.txt`, `Framework/build_cmake/Framework_Common.cmake` and `Nuanceur/build_cmake/CMakeLists.txt`, so the whole build uses C++20.
 - Hardening found by fuzzing (overhaul plan step 0.4, see `tests/fuzz/README.md`). Changes in libchdr are marked with a `Play!:` comment.
   - `libchdr/src/libchdr_bitstream.c`: shifts done on `uint32_t`. Reads wider than 24 bits are split in two. `bitstream_remove` refills before removing and never shifts by 32 or more.

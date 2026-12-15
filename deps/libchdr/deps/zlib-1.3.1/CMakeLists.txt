@@ -66,8 +66,8 @@ if(MSVC)
 endif()
 
 # Play!: the upstream block that renamed the in-tree zconf.h during configure was removed,
-# because it modified a tracked file. Non-MSVC builds find the generated zconf.h in the binary dir
-# first; MSVC builds may use the stock in-tree zconf.h, as zlib's own MSVC makefiles do.
+# because it modified a tracked file. The stock in-tree zconf.h is used instead; the
+# definitions it lacks are passed on the command line below.
 
 set(ZLIB_PC ${CMAKE_CURRENT_BINARY_DIR}/zlib.pc)
 configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/zlib.pc.cmakein
@@ -145,6 +145,13 @@ add_library(zlib SHARED ${ZLIB_SRCS} ${ZLIB_DLL_SRCS} ${ZLIB_PUBLIC_HDRS} ${ZLIB
 target_include_directories(zlib PUBLIC ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
 add_library(zlibstatic STATIC ${ZLIB_SRCS} ${ZLIB_PUBLIC_HDRS} ${ZLIB_PRIVATE_HDRS})
 target_include_directories(zlibstatic PUBLIC ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+# Play!: zlib's sources include "zconf.h" with quotes, so they get the stock in-tree
+# copy, not the generated one (see above). Pass on what the generated header
+# would have defined, so that unistd.h (write, close, lseek) is included.
+if(Z_HAVE_UNISTD_H)
+    target_compile_definitions(zlib PUBLIC Z_HAVE_UNISTD_H)
+    target_compile_definitions(zlibstatic PUBLIC Z_HAVE_UNISTD_H)
+endif()
 set_target_properties(zlib PROPERTIES DEFINE_SYMBOL ZLIB_DLL)
 set_target_properties(zlib PROPERTIES SOVERSION 1)
 
