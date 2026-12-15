@@ -3,7 +3,8 @@ name: Build Linux
 on: [push, pull_request]
 jobs:
   build_linux:
-    runs-on: ubuntu-latest
+    # gcc-9 is not available in Ubuntu 26.04, which ubuntu-latest now is
+    runs-on: ubuntu-24.04
     steps:
     - name: Install Vulkan SDK
       run: |
