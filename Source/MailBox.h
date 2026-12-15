@@ -5,6 +5,7 @@
 #include <mutex>
 #include <condition_variable>
 #include <future>
+#include <atomic>
 
 class CMailBox
 {
@@ -17,6 +18,7 @@ public:
 	void SendCall(FunctionType&&);
 	void FlushCalls();
 
+	//Safe to call from any thread without holding the lock.
 	bool IsPending() const;
 	void ReceiveCall();
 	void WaitForCall();
@@ -50,6 +52,8 @@ private:
 	typedef std::deque<MESSAGE> FunctionCallQueue;
 
 	FunctionCallQueue m_calls;
+	//Mirrors m_calls.size(), so IsPending() can be read without the lock.
+	std::atomic<size_t> m_pendingCount = 0;
 	std::mutex m_callMutex;
 	std::condition_variable m_waitCondition;
 #ifdef __EMSCRIPTEN__

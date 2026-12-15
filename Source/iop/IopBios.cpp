@@ -492,7 +492,11 @@ void CIopBios::RequestModuleStart(MODULESTARTREQUEST_SOURCE requestSource, bool 
 	strncpy(moduleStartRequest->path, path, MODULESTARTREQUEST::MAX_PATH_SIZE);
 	moduleStartRequest->path[MODULESTARTREQUEST::MAX_PATH_SIZE - 1] = 0;
 
-	memcpy(moduleStartRequest->args, args, argsLength);
+	if(argsLength != 0)
+	{
+		//memcpy must not be given a null pointer, even for 0 bytes
+		memcpy(moduleStartRequest->args, args, argsLength);
+	}
 	moduleStartRequest->argsLength = argsLength;
 
 	uint32 moduleStarterThreadId = TriggerCallback(m_moduleStarterProcAddress);
