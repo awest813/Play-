@@ -14,6 +14,7 @@ set(CMAKE_MODULE_PATH
 	${CMAKE_MODULE_PATH}
 )
 include(Header)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PlaySanitizers.cmake)
 
 set(BUILD_PLAY ON CACHE BOOL "Build Play! Emulator")
 set(BUILD_PSFPLAYER OFF CACHE BOOL "Build PsfPlayer")

@@ -1,4 +1,5 @@
 #include "BasicBlock.h"
+#include <cstring>
 #include "MemStream.h"
 #include "offsetof_def.h"
 #include "MipsJitter.h"
@@ -410,7 +411,8 @@ void CBasicBlock::LinkBlock(LINK_SLOT linkSlot, CBasicBlock* otherBlock)
 	auto patchValue = reinterpret_cast<uintptr_t>(otherBlock->m_function.GetCode());
 	auto code = reinterpret_cast<uint8*>(m_function.GetCode());
 	m_function.BeginModify();
-	*reinterpret_cast<uintptr_t*>(code + m_linkBlockTrampolineOffset[linkSlot]) = patchValue;
+	//The patched immediate is not aligned: write it with memcpy to avoid undefined behaviour
+	memcpy(code + m_linkBlockTrampolineOffset[linkSlot], &patchValue, sizeof(patchValue));
 	m_function.EndModify();
 #endif //!AOT_ENABLED && !__EMSCRIPTEN__
 }
@@ -428,7 +430,8 @@ void CBasicBlock::UnlinkBlock(LINK_SLOT linkSlot)
 	auto patchValue = (linkSlot == LINK_SLOT_NEXT) ? reinterpret_cast<uintptr_t>(&NextBlockTrampoline) : reinterpret_cast<uintptr_t>(&BranchBlockTrampoline);
 	auto code = reinterpret_cast<uint8*>(m_function.GetCode());
 	m_function.BeginModify();
-	*reinterpret_cast<uintptr_t*>(code + m_linkBlockTrampolineOffset[linkSlot]) = patchValue;
+	//The patched immediate is not aligned: write it with memcpy to avoid undefined behaviour
+	memcpy(code + m_linkBlockTrampolineOffset[linkSlot], &patchValue, sizeof(patchValue));
 	m_function.EndModify();
 #endif //!AOT_ENABLED && !__EMSCRIPTEN__
 }
