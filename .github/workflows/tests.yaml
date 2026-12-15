@@ -44,7 +44,9 @@ jobs:
     - uses: actions/checkout@v7
     - name: Install dependencies
       run: |
-        sudo apt-get update
+        # A third-party repository on the runner can fail to refresh. That
+        # doesn't matter for the Ubuntu packages installed here.
+        sudo apt-get update || echo "::warning::apt-get update reported errors"
         sudo apt-get install -y $APT_PACKAGES
     - name: Configure
       run: >
@@ -72,7 +74,9 @@ jobs:
     - uses: actions/checkout@v7
     - name: Install dependencies
       run: |
-        sudo apt-get update
+        # A third-party repository on the runner can fail to refresh. That
+        # doesn't matter for the Ubuntu packages installed here.
+        sudo apt-get update || echo "::warning::apt-get update reported errors"
         sudo apt-get install -y $APT_PACKAGES
     - name: Configure
       run: cmake --preset asan
@@ -90,7 +94,9 @@ jobs:
     - uses: actions/checkout@v7
     - name: Install dependencies
       run: |
-        sudo apt-get update
+        # A third-party repository on the runner can fail to refresh. That
+        # doesn't matter for the Ubuntu packages installed here.
+        sudo apt-get update || echo "::warning::apt-get update reported errors"
         sudo apt-get install -y $APT_PACKAGES
     # ThreadSanitizer needs a smaller address-space randomization range than
     # recent runner kernels use, or it fails to start.
@@ -114,7 +120,9 @@ jobs:
     - uses: actions/checkout@v7
     - name: Install dependencies
       run: |
-        sudo apt-get update
+        # A third-party repository on the runner can fail to refresh. That
+        # doesn't matter for the Ubuntu packages installed here.
+        sudo apt-get update || echo "::warning::apt-get update reported errors"
         sudo apt-get install -y $APT_PACKAGES
     - name: Configure
       run: cmake --preset fuzz

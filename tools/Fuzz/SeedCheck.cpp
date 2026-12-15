@@ -10,8 +10,7 @@
 #include "StdStreamUtils.h"
 #include "discimages/CsoImageStream.h"
 #include "discimages/IszImageStream.h"
-
-namespace fs = std::filesystem;
+#include "filesystem_def.h"
 
 static int g_failures = 0;
 
