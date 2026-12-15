@@ -230,6 +230,20 @@
             "cacheVariables": {
                 "PLAY_SANITIZERS": "thread"
             }
+        },
+        {
+            "name": "fuzz",
+            "displayName": "libFuzzer fuzz targets (with ASan + UBSan)",
+            "inherits": [
+                "SANITIZER"
+            ],
+            "cacheVariables": {
+                "PLAY_SANITIZERS": "address;undefined",
+                "PLAY_BUILD_FUZZERS": {
+                    "type": "BOOL",
+                    "value": "ON"
+                }
+            }
         }
     ],
     "buildPresets": [
@@ -294,6 +308,10 @@
         {
             "name": "tsan",
             "configurePreset": "tsan"
+        },
+        {
+            "name": "fuzz",
+            "configurePreset": "fuzz"
         }
     ],
     "testPresets": [
@@ -316,6 +334,22 @@
             },
             "environment": {
                 "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1:report_signal_unsafe=0"
+            }
+        },
+        {
+            "name": "fuzz",
+            "configurePreset": "fuzz",
+            "output": {
+                "outputOnFailure": true
+            },
+            "filter": {
+                "include": {
+                    "name": "^Fuzz"
+                }
+            },
+            "environment": {
+                "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1",
+                "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
             }
         }
     ]

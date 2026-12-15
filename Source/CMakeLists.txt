@@ -134,6 +134,11 @@ if(NOT TARGET libchdr)
 	)
 endif()
 list(APPEND PROJECT_LIBS chdr-static)
+if(TARGET lzma AND "undefined" IN_LIST PLAY_SANITIZERS AND NOT MSVC)
+	# The LZMA SDK reads and writes unaligned words on purpose on CPUs that allow
+	# it (MY_CPU_LE_UNALIGN in CpuArch.h), which UBSan's alignment check reports.
+	target_compile_options(lzma PRIVATE -fno-sanitize=alignment)
+endif()
 
 if(NOT (TARGET_PLATFORM_ANDROID OR TARGET_PLATFORM_IOS))
 	set(THREADS_PREFER_PTHREAD_FLAG ON)

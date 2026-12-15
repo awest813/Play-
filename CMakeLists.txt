@@ -15,6 +15,7 @@ set(CMAKE_MODULE_PATH
 )
 include(Header)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PlaySanitizers.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PlayFuzzing.cmake)
 
 set(BUILD_PLAY ON CACHE BOOL "Build Play! Emulator")
 set(BUILD_PSFPLAYER OFF CACHE BOOL "Build PsfPlayer")
@@ -89,6 +90,10 @@ if(BUILD_TESTS)
 	add_subdirectory(tools/SpuTest/)
 	add_subdirectory(tools/VuTest/)
 	add_subdirectory(deps/Framework/build_cmake/Tests)
+endif()
+
+if(BUILD_TESTS OR PLAY_BUILD_FUZZERS)
+	add_subdirectory(tools/Fuzz)
 endif()
 
 add_subdirectory(tools/NamcoSys147NANDTools)

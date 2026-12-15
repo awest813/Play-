@@ -46,3 +46,7 @@ AutoTest uses a fresh settings directory for every run, so your own Play! settin
 ## Private game corpus
 
 The same `--goldens` mechanism works for commercial games (overhaul plan step 0.3b). Their disc images and golden records must stay in private storage, never in this repository.
+
+## Fuzzing corpora
+
+`tests/fuzz` holds the seed inputs and crash repros for the disc-image and ELF parser fuzzers. Every test build replays them through the `Fuzz*Corpus` tests. See [`fuzz/README.md`](fuzz/README.md).
