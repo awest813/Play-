@@ -21,7 +21,7 @@ using namespace Ee;
 
 #define MC_PORT 0
 
-#define MCSERV_CMD(a) (Iop::CMcServ::a | Iop::CMcServ::CMD_FLAG_DIRECT)
+#define MCSERV_CMD(a) (static_cast<uint32>(Iop::CMcServ::a) | static_cast<uint32>(Iop::CMcServ::CMD_FLAG_DIRECT))
 
 #define SIGNALSEMA_SYSCALL 0x42
 #define WAITSEMA_SYSCALL 0x44

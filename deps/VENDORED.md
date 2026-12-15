@@ -24,5 +24,6 @@ Imported revisions:
 ## Local changes
 
 - `deps/libchdr/deps/zlib-1.3.1/CMakeLists.txt`: removed the configure step that renamed the in-tree `zconf.h`, so building no longer changes tracked files.
+- `CMAKE_CXX_STANDARD` raised from 17 to 20 in `Dependencies/cmake-modules/Header.cmake`, `CodeGen/CMakeLists.txt`, `Framework/build_cmake/Framework_Common.cmake` and `Nuanceur/build_cmake/CMakeLists.txt`, so the whole build uses C++20.
 
 Later local changes are recorded in git history. To compare one of these directories with its upstream, check out the commit listed above into a separate directory and diff the two.

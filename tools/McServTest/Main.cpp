@@ -11,7 +11,7 @@
 #include "StdStreamUtils.h"
 #include "GameTestSheet.h"
 
-#define MCSERV_CMD(a) (Iop::CMcServ::a | Iop::CMcServ::CMD_FLAG_DIRECT)
+#define MCSERV_CMD(a) (static_cast<uint32>(Iop::CMcServ::a) | static_cast<uint32>(Iop::CMcServ::CMD_FLAG_DIRECT))
 
 #define CHECK(condition)        \
 	if(!(condition))            \

@@ -119,7 +119,7 @@ void CCdrom0Device::Save()
 bool CCdrom0Device::RequestModification(QWidget* parent)
 {
 	auto vfsds = new VFSDiscSelectorDialog(m_imagePath, m_bindingType, parent);
-	VFSDiscSelectorDialog::connect(vfsds, &VFSDiscSelectorDialog::onFinish, [=](QString res, BINDINGTYPE type) {
+	VFSDiscSelectorDialog::connect(vfsds, &VFSDiscSelectorDialog::onFinish, [this](QString res, BINDINGTYPE type) {
 		m_bindingType = type;
 		m_imagePath = res.toStdString();
 	});

@@ -20,9 +20,9 @@ CVpu::CVpu(unsigned int number, const VPUINIT& vpuInit, CGIF& gif, CINTC& intc, 
     : m_number(number)
     , m_vif((number == 0) ? std::make_unique<CVif>(0, *this, intc, ram, spr) : std::make_unique<CVif1>(1, *this, gif, intc, ram, spr))
     , m_microMem(vpuInit.microMem)
-    , m_microMemSize((number == 0) ? PS2::MICROMEM0SIZE : PS2::MICROMEM1SIZE)
+    , m_microMemSize((number == 0) ? static_cast<uint32>(PS2::MICROMEM0SIZE) : static_cast<uint32>(PS2::MICROMEM1SIZE))
     , m_vuMem(vpuInit.vuMem)
-    , m_vuMemSize((number == 0) ? PS2::VUMEM0SIZE : PS2::VUMEM1SIZE)
+    , m_vuMemSize((number == 0) ? static_cast<uint32>(PS2::VUMEM0SIZE) : static_cast<uint32>(PS2::VUMEM1SIZE))
     , m_ctx(vpuInit.context)
     , m_gif(gif)
     , m_vuProfilerZone(CProfiler::GetInstance().RegisterZone("VU"))
@@ -217,7 +217,7 @@ void CVpu::ExecuteMicroProgram(uint32 nAddress)
 
 void CVpu::InvalidateMicroProgram()
 {
-	m_ctx->m_executor->ClearActiveBlocksInRange(0, (m_number == 0) ? PS2::MICROMEM0SIZE : PS2::MICROMEM1SIZE, false);
+	m_ctx->m_executor->ClearActiveBlocksInRange(0, (m_number == 0) ? static_cast<uint32>(PS2::MICROMEM0SIZE) : static_cast<uint32>(PS2::MICROMEM1SIZE), false);
 }
 
 void CVpu::InvalidateMicroProgram(uint32 start, uint32 end)

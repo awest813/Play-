@@ -213,13 +213,13 @@ uint32 CSpeed::ReadRegister(uint32 address)
 		break;
 	}
 
-	if((address >= REG_SMAP_BD_TX_BASE) && (address < (REG_SMAP_BD_TX_BASE + SMAP_BD_SIZE)))
+	if((address >= REG_SMAP_BD_TX_BASE) && (address < (REG_SMAP_BD_TX_BASE + static_cast<uint32>(SMAP_BD_SIZE))))
 	{
 		uint32 regOffset = address - REG_SMAP_BD_TX_BASE;
 		assert(regOffset < SMAP_BD_SIZE);
 		result = *reinterpret_cast<uint16*>(m_smapBdTx + regOffset);
 	}
-	else if((address >= REG_SMAP_BD_RX_BASE) && (address < (REG_SMAP_BD_RX_BASE + SMAP_BD_SIZE)))
+	else if((address >= REG_SMAP_BD_RX_BASE) && (address < (REG_SMAP_BD_RX_BASE + static_cast<uint32>(SMAP_BD_SIZE))))
 	{
 		uint32 regOffset = address - REG_SMAP_BD_RX_BASE;
 		assert(regOffset < SMAP_BD_SIZE);
@@ -287,13 +287,13 @@ void CSpeed::WriteRegister(uint32 address, uint32 value)
 		break;
 	}
 
-	if((address >= REG_SMAP_BD_TX_BASE) && (address < (REG_SMAP_BD_TX_BASE + SMAP_BD_SIZE)))
+	if((address >= REG_SMAP_BD_TX_BASE) && (address < (REG_SMAP_BD_TX_BASE + static_cast<uint32>(SMAP_BD_SIZE))))
 	{
 		uint32 regOffset = address - REG_SMAP_BD_TX_BASE;
 		assert(regOffset < SMAP_BD_SIZE);
 		*reinterpret_cast<uint16*>(m_smapBdTx + regOffset) = static_cast<uint16>(value);
 	}
-	else if((address >= REG_SMAP_BD_RX_BASE) && (address < (REG_SMAP_BD_RX_BASE + SMAP_BD_SIZE)))
+	else if((address >= REG_SMAP_BD_RX_BASE) && (address < (REG_SMAP_BD_RX_BASE + static_cast<uint32>(SMAP_BD_SIZE))))
 	{
 		uint32 regOffset = address - REG_SMAP_BD_RX_BASE;
 		assert(regOffset < SMAP_BD_SIZE);
@@ -340,13 +340,13 @@ void CSpeed::LogRead(uint32 address)
 		CLog::GetInstance().Print(LOG_NAME, "= " #registerId "\r\n"); \
 		break;
 
-	if((address >= REG_SMAP_BD_TX_BASE) && (address < (REG_SMAP_BD_TX_BASE + SMAP_BD_SIZE)))
+	if((address >= REG_SMAP_BD_TX_BASE) && (address < (REG_SMAP_BD_TX_BASE + static_cast<uint32>(SMAP_BD_SIZE))))
 	{
 		LogBdRead("REG_SMAP_BD_TX", REG_SMAP_BD_TX_BASE, address);
 		return;
 	}
 
-	if((address >= REG_SMAP_BD_RX_BASE) && (address < (REG_SMAP_BD_RX_BASE + SMAP_BD_SIZE)))
+	if((address >= REG_SMAP_BD_RX_BASE) && (address < (REG_SMAP_BD_RX_BASE + static_cast<uint32>(SMAP_BD_SIZE))))
 	{
 		LogBdRead("REG_SMAP_BD_RX", REG_SMAP_BD_RX_BASE, address);
 		return;
@@ -382,13 +382,13 @@ void CSpeed::LogWrite(uint32 address, uint32 value)
 		CLog::GetInstance().Print(LOG_NAME, #registerId " = 0x%08X\r\n", value); \
 		break;
 
-	if((address >= REG_SMAP_BD_TX_BASE) && (address < (REG_SMAP_BD_TX_BASE + SMAP_BD_SIZE)))
+	if((address >= REG_SMAP_BD_TX_BASE) && (address < (REG_SMAP_BD_TX_BASE + static_cast<uint32>(SMAP_BD_SIZE))))
 	{
 		LogBdWrite("REG_SMAP_BD_TX", REG_SMAP_BD_TX_BASE, address, value);
 		return;
 	}
 
-	if((address >= REG_SMAP_BD_RX_BASE) && (address < (REG_SMAP_BD_RX_BASE + SMAP_BD_SIZE)))
+	if((address >= REG_SMAP_BD_RX_BASE) && (address < (REG_SMAP_BD_RX_BASE + static_cast<uint32>(SMAP_BD_SIZE))))
 	{
 		LogBdWrite("REG_SMAP_BD_RX", REG_SMAP_BD_RX_BASE, address, value);
 		return;

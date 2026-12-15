@@ -40,3 +40,6 @@ xcuserdata
 
 # npm
 node_modules
+
+# Written by McServTest when it runs
+tools/McServTest/memorycard/
