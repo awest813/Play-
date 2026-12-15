@@ -1,0 +1,149 @@
+name: Tests
+
+# Overhaul plan step 0.5: the regression suite, sanitizer builds and fuzzing on
+# Linux. These jobs build only the headless core and tests, not the frontends.
+#
+# On every push and pull request:
+#   regression  unit tests, AutoTest golden records and the fuzz corpus replay
+#   asan        the same tests under AddressSanitizer + UndefinedBehaviorSanitizer
+#   fuzz        a short libFuzzer run of every parser target
+# Nightly and on manual runs, in addition:
+#   tsan        the tests under ThreadSanitizer
+#   fuzz        a longer libFuzzer run
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '47 10 * * *'
+  workflow_dispatch:
+    inputs:
+      fuzz_seconds:
+        description: 'Seconds to fuzz each target'
+        required: false
+        default: '600'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
+permissions:
+  contents: read
+
+env:
+  # "clang" is Clang 18 on Ubuntu 24.04, which the sanitizer presets use.
+  # libclang-rt provides its sanitizer and libFuzzer runtimes.
+  APT_PACKAGES: clang libclang-rt-18-dev ninja-build libbz2-dev libcurl4-openssl-dev libicu-dev libssl-dev zlib1g-dev
+
+jobs:
+  regression:
+    name: Regression suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y $APT_PACKAGES
+    - name: Configure
+      run: >
+        cmake -S . -B build -G Ninja
+        -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+        -DBUILD_PLAY=OFF -DBUILD_PSFPLAYER=OFF -DBUILD_TESTS=ON
+    - name: Build
+      run: cmake --build build -j $(nproc)
+    - name: Test
+      run: ctest --test-dir build --output-on-failure
+    - name: Upload AutoTest results
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: autotest-results
+        path: build/tools/AutoTest/results
+        if-no-files-found: ignore
+
+  asan:
+    name: AddressSanitizer + UBSan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y $APT_PACKAGES
+    - name: Configure
+      run: cmake --preset asan
+    - name: Build
+      run: cmake --build --preset asan -j $(nproc)
+    - name: Test
+      run: ctest --preset asan
+
+  tsan:
+    name: ThreadSanitizer
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y $APT_PACKAGES
+    # ThreadSanitizer needs a smaller address-space randomization range than
+    # recent runner kernels use, or it fails to start.
+    - name: Lower ASLR entropy
+      run: sudo sysctl vm.mmap_rnd_bits=28
+    - name: Configure
+      run: cmake --preset tsan
+    - name: Build
+      run: cmake --build --preset tsan -j $(nproc)
+    - name: Test
+      run: ctest --preset tsan
+
+  fuzz:
+    name: Fuzzing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      # 60 seconds per target on pushes and pull requests, longer otherwise.
+      FUZZ_SECONDS: ${{ github.event.inputs.fuzz_seconds || (github.event_name == 'schedule' && '1200') || '60' }}
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y $APT_PACKAGES
+    - name: Configure
+      run: cmake --preset fuzz
+    - name: Build
+      run: cmake --build --preset fuzz -j $(nproc)
+    - name: Replay committed corpus
+      run: ctest --preset fuzz
+    # The corpus a run grows is kept in the cache for the next run to start from.
+    # It holds only inputs derived from tests/fuzz, so it is safe to keep.
+    - name: Restore corpus from earlier runs
+      uses: actions/cache/restore@v4
+      with:
+        path: fuzz-work/corpus
+        key: fuzz-corpus-${{ github.run_id }}
+        restore-keys: fuzz-corpus-
+    - name: Fuzz
+      run: tools/Fuzz/RunFuzzers.sh build_cmake/build/fuzz "$FUZZ_SECONDS" fuzz-work
+    - name: Save corpus
+      if: always()
+      uses: actions/cache/save@v4
+      with:
+        path: fuzz-work/corpus
+        key: fuzz-corpus-${{ github.run_id }}
+    - name: Upload findings
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: fuzz-findings
+        path: |
+          fuzz-work/artifacts
+          fuzz-work/*.log
+        if-no-files-found: ignore

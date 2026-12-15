@@ -47,7 +47,19 @@ mkdir -p /tmp/corpus-chd
 ./fuzz_chd -max_total_time=600 -timeout=10 -malloc_limit_mb=512 /tmp/corpus-chd ../../../../../tests/fuzz/chd
 ```
 
-Use `-jobs=N -workers=N` to fuzz on several cores. `-malloc_limit_mb` turns a huge allocation caused by a corrupt header into a reported failure. Without it, such an allocation would just slow everything down.
+To run every target for a fixed time, several at once, the way CI does:
+
+```
+tools/Fuzz/RunFuzzers.sh build_cmake/build/fuzz 300 /tmp/fuzz-work
+```
+
+It keeps each target's growing corpus in the work directory, which you can reuse between runs. It also prints any findings and exits with 1 if there are some.
+
+## In CI
+
+The `fuzz` job in `.github/workflows/tests.yaml` replays this directory, then runs `RunFuzzers.sh`: 60 seconds per target on every push and pull request, and 20 minutes nightly. The corpus it grows is cached between runs. When the job fails, download its `fuzz-findings` artifact, then follow the steps below.
+
+When running a target by hand, use `-jobs=N -workers=N` to fuzz on several cores. `-malloc_limit_mb` turns a huge allocation caused by a corrupt header into a reported failure. Without it, such an allocation would just slow everything down.
 
 ## When a fuzzer finds something
 
