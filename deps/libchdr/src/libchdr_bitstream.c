@@ -52,7 +52,7 @@ uint32_t bitstream_peek(struct bitstream* bitstream, int numbits)
 		while (bitstream->bits <= 24)
 		{
 			if (bitstream->doffset < bitstream->dlength)
-				bitstream->buffer |= bitstream->read[bitstream->doffset] << (24 - bitstream->bits);
+				bitstream->buffer |= (uint32_t)bitstream->read[bitstream->doffset] << (24 - bitstream->bits);
 			bitstream->doffset++;
 			bitstream->bits += 8;
 		}
@@ -71,8 +71,17 @@ uint32_t bitstream_peek(struct bitstream* bitstream, int numbits)
 
 void bitstream_remove(struct bitstream* bitstream, int numbits)
 {
-	bitstream->buffer <<= numbits;
+	/* Play!: a corrupt huffman table can ask to remove more bits than were
+	   peeked: refill first, and never shift by the buffer's width or more */
+	if (numbits > bitstream->bits)
+		bitstream_peek(bitstream, numbits > 24 ? 24 : numbits);
+	if (numbits >= 32)
+		bitstream->buffer = 0;
+	else
+		bitstream->buffer <<= numbits;
 	bitstream->bits -= numbits;
+	if (bitstream->bits < 0)
+		bitstream->bits = 0;
 }
 
 
@@ -83,7 +92,15 @@ void bitstream_remove(struct bitstream* bitstream, int numbits)
 
 uint32_t bitstream_read(struct bitstream* bitstream, int numbits)
 {
-	uint32_t result = bitstream_peek(bitstream, numbits);
+	uint32_t result;
+	/* Play!: the 32-bit buffer only holds 25 or more bits after a refill, so
+	   split wide reads instead of shifting past the end of the buffer */
+	if (numbits > 24)
+	{
+		result = bitstream_read(bitstream, numbits - 16) << 16;
+		return result | bitstream_read(bitstream, 16);
+	}
+	result = bitstream_peek(bitstream, numbits);
 	bitstream_remove(bitstream, numbits);
 	return result;
 }

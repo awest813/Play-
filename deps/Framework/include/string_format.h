@@ -12,7 +12,11 @@ static std::string string_format_internal(const char* format, va_list ap)
 	while(1)
 	{
 		result.resize(size);
-		int n = vsnprintf(const_cast<char*>(result.data()), size, format, ap);
+		//vsnprintf consumes the va_list, so each attempt needs its own copy.
+		va_list apCopy;
+		va_copy(apCopy, ap);
+		int n = vsnprintf(const_cast<char*>(result.data()), size, format, apCopy);
+		va_end(apCopy);
 		if((n > -1) && (n < size))
 		{
 			result.resize(n);
@@ -38,7 +42,10 @@ static std::wstring string_format_internal(const wchar_t* format, va_list ap)
 	while(1)
 	{
 		result.resize(size);
-		int n = vswprintf(const_cast<wchar_t*>(result.c_str()), size, format, ap);
+		va_list apCopy;
+		va_copy(apCopy, ap);
+		int n = vswprintf(const_cast<wchar_t*>(result.data()), size, format, apCopy);
+		va_end(apCopy);
 		if((n > -1) && (n < size))
 		{
 			result.resize(n);

@@ -25,5 +25,17 @@ Imported revisions:
 
 - `deps/libchdr/deps/zlib-1.3.1/CMakeLists.txt`: removed the configure step that renamed the in-tree `zconf.h`, so building no longer changes tracked files.
 - `CMAKE_CXX_STANDARD` raised from 17 to 20 in `Dependencies/cmake-modules/Header.cmake`, `CodeGen/CMakeLists.txt`, `Framework/build_cmake/Framework_Common.cmake` and `Nuanceur/build_cmake/CMakeLists.txt`, so the whole build uses C++20.
+- Hardening found by fuzzing (overhaul plan step 0.4, see `tests/fuzz/README.md`). Changes in libchdr are marked with a `Play!:` comment.
+  - `libchdr/src/libchdr_bitstream.c`: shifts done on `uint32_t`. Reads wider than 24 bits are split in two. `bitstream_remove` refills before removing and never shifts by 32 or more.
+  - `libchdr/src/libchdr_chd.c`:
+    - `get_bigendian_uint32_t` shifts are done on `uint32_t`.
+    - The v5 map size is capped at 256 MB.
+    - Map bit widths over 32 are rejected.
+    - A legacy (v1–v4) map must fit in the file.
+    - Self-references must point to an earlier hunk.
+    - A missing parent returns `CHDERR_REQUIRES_PARENT` instead of dereferencing null.
+    - The metadata list walk stops after 65536 entries, so a list that loops back on itself can't hang.
+  - `Framework/include/string_format.h`: each `vsnprintf` attempt uses its own `va_list` copy. Reusing the list after the first attempt was undefined behaviour for strings over 256 characters.
+  - `Framework/src/PtrStream.cpp`: `Read` returns early for zero bytes, so it never passes a null pointer to `memcpy`.
 
 Later local changes are recorded in git history. To compare one of these directories with its upstream, check out the commit listed above into a separate directory and diff the two.

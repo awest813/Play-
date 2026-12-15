@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 #include "Types.h"
 #include "Stream.h"
 
@@ -8,7 +9,7 @@ class CCsoImageStream : public Framework::CStream
 {
 public:
 	CCsoImageStream(std::unique_ptr<Framework::CStream> baseStream);
-	virtual ~CCsoImageStream();
+	virtual ~CCsoImageStream() = default;
 
 	virtual void Seek(int64 pos, Framework::STREAM_SEEK_DIRECTION whence) override;
 	virtual uint64 Tell() override;
@@ -25,13 +26,13 @@ private:
 	void DecompressFrame(uint32 frame, uint64 readBufferSize);
 
 	std::unique_ptr<Framework::CStream> m_baseStream;
-	uint32 m_frameSize;
-	uint8 m_frameShift;
-	uint8 m_indexShift;
-	uint8* m_readBuffer;
-	uint8* m_zlibBuffer;
-	uint32 m_zlibBufferFrame;
-	uint32* m_index;
-	uint64 m_totalSize;
-	uint64 m_position;
+	uint32 m_frameSize = 0;
+	uint8 m_frameShift = 0;
+	uint8 m_indexShift = 0;
+	std::vector<uint8> m_readBuffer;
+	std::vector<uint8> m_zlibBuffer;
+	uint32 m_zlibBufferFrame = 0;
+	std::vector<uint32> m_index;
+	uint64 m_totalSize = 0;
+	uint64 m_position = 0;
 };

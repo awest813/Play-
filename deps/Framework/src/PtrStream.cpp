@@ -51,6 +51,7 @@ uint64 CPtrStream::Read(void* buffer, uint64 size)
 	{
 		size = (m_size - m_position);
 	}
+	if(size == 0) return 0;
 	memcpy(buffer, m_data + m_position, (size_t)size);
 	m_position += size;
 	return size;

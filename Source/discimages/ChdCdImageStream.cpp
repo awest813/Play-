@@ -1,5 +1,6 @@
 #include "ChdCdImageStream.h"
 #include <libchdr/chd.h>
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <stdexcept>
@@ -77,7 +78,8 @@ void CChdCdImageStream::ReadMetadata()
 		int trackPos = 0;
 		while(1)
 		{
-			metadata[outlen] = 0;
+			//outlen is the full metadata length, which can exceed the buffer.
+			metadata[std::min<uint32_t>(outlen, bufferSize - 1)] = 0;
 			int track = 0, frames = 0, preGap = 0, postGap = 0;
 			char type[bufferSize], subType[bufferSize], pgType[bufferSize], pgSub[bufferSize];
 			if(sscanf(metadata, CDROM_TRACK_METADATA2_FORMAT, &track, type, subType, &frames, &preGap, pgType, pgSub, &postGap) == 8)
@@ -85,6 +87,11 @@ void CChdCdImageStream::ReadMetadata()
 				if(track != (trackIndex + 1))
 				{
 					throw std::runtime_error("Inconsistent track order.");
+				}
+				//A CD holds at most 99 tracks and well under 2^24 frames
+				if((track > 99) || (frames < 0) || (frames >= 0x1000000))
+				{
+					throw std::runtime_error("Invalid track metadata.");
 				}
 				type[bufferSize - 1] = 0;
 				DATA_TYPE trackDataType = getTrackDataType(type);
@@ -112,6 +119,10 @@ void CChdCdImageStream::ReadMetadata()
 				trackPos = (trackPos + 0x03) & ~0x03;
 			}
 			trackIndex++;
+			if(trackIndex >= 99)
+			{
+				break;
+			}
 			chd_error result = chd_get_metadata(m_chd, CDROM_TRACK_METADATA2_TAG, trackIndex, &metadata, sizeof(metadata), &outlen, nullptr, nullptr);
 			if(result != CHDERR_NONE)
 			{

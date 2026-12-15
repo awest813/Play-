@@ -689,16 +689,23 @@ int32 CIopBios::LoadModuleFromHost(uint8* modulePtr)
 int32 CIopBios::LoadModule(CELF32& elf, const char* path, uint32 loadAddress, bool ownsMemory)
 {
 	//Find .iopmod section
-	const auto& header = elf.GetHeader();
-	const IOPMOD* iopMod = NULL;
-	for(unsigned int i = 0; i < header.nSectHeaderCount; i++)
+	//Copy it out, since the section can be shorter than the structure (the name is NUL-terminated)
+	IOPMOD iopModInfo = {};
+	const IOPMOD* iopMod = nullptr;
+	std::string moduleName;
+	for(unsigned int i = 0; i < elf.GetSectionHeaderCount(); i++)
 	{
 		auto sectionHeader = elf.GetSection(i);
 		if(sectionHeader->nType != IOPMOD_SECTION_ID) continue;
-		iopMod = reinterpret_cast<const IOPMOD*>(elf.GetSectionData(i));
+		iopModInfo = {};
+		size_t copySize = std::min<size_t>(sectionHeader->nSize, sizeof(IOPMOD));
+		memcpy(&iopModInfo, elf.GetSectionData(i), copySize);
+		iopMod = &iopModInfo;
+		size_t nameOffset = offsetof(IOPMOD, moduleName);
+		size_t nameLength = (copySize > nameOffset) ? strnlen(iopModInfo.moduleName, copySize - nameOffset) : 0;
+		moduleName = std::string(iopModInfo.moduleName, nameLength);
 	}
 
-	std::string moduleName = iopMod ? iopMod->moduleName : "";
 	if(moduleName.empty())
 	{
 		moduleName = path;
@@ -748,7 +755,7 @@ int32 CIopBios::LoadModule(CELF32& elf, const char* path, uint32 loadAddress, bo
 
 	//Fill in module info
 	strncpy(loadedModule->name, moduleName.c_str(), LOADEDMODULE::MAX_NAME_SIZE);
-	loadedModule->version = iopMod->moduleVersion;
+	loadedModule->version = iopMod ? iopMod->moduleVersion : 0;
 	loadedModule->start = moduleRange.first;
 	loadedModule->end = moduleRange.second;
 	loadedModule->entryPoint = entryPoint;

@@ -1457,7 +1457,7 @@ static inline void put_bigendian_uint48(uint8_t *base, uint64_t value)
 
 static inline uint32_t get_bigendian_uint32_t(const uint8_t *base)
 {
-	return (base[0] << 24) | (base[1] << 16) | (base[2] << 8) | base[3];
+	return ((uint32_t)base[0] << 24) | ((uint32_t)base[1] << 16) | ((uint32_t)base[2] << 8) | (uint32_t)base[3];
 }
 
 /*-------------------------------------------------
@@ -1619,6 +1619,9 @@ static inline int chd_compressed(chd_header* header) {
 	decompress_v5_map - decompress the v5 map
 -------------------------------------------------*/
 
+/* 256 MB of map entries: over 20 million hunks, far beyond any disc image */
+#define CHD_MAX_V5_MAP_SIZE (256 * 1024 * 1024)
+
 static chd_error decompress_v5_map(chd_file* chd, chd_header* header)
 {
 	int result = 0;
@@ -1641,6 +1644,10 @@ static chd_error decompress_v5_map(chd_file* chd, chd_header* header)
 	uint64_t curoffset;
 	int rawmapsize = map_size_v5(header);
 	if (rawmapsize < 0)
+		return CHDERR_INVALID_FILE;
+	/* Play!: a compressed map can describe far more hunks than the file holds,
+	   so cap it rather than trust a corrupt header's hunk count */
+	if (rawmapsize > CHD_MAX_V5_MAP_SIZE)
 		return CHDERR_INVALID_FILE;
 
 	if (!chd_compressed(header))
@@ -1665,6 +1672,10 @@ static chd_error decompress_v5_map(chd_file* chd, chd_header* header)
 	lengthbits = rawbuf[12];
 	selfbits = rawbuf[13];
 	parentbits = rawbuf[14];
+
+	/* Play!: the bitstream reads at most 32 bits at a time */
+	if (lengthbits > 32 || selfbits > 32 || parentbits > 32)
+		return CHDERR_INVALID_FILE;
 
 	/* now read the map */
 	if ((header->mapoffset + mapbytes) < header->mapoffset || (header->mapoffset + mapbytes) >= chd->file_size)
@@ -2862,6 +2873,10 @@ static chd_error hunk_read_into_memory(chd_file *chd, uint32_t hunknum, uint8_t 
 {
 	chd_error err;
 
+	/* Play!: a corrupt map can point at a parent that was never opened */
+	if (chd == NULL)
+		return CHDERR_REQUIRES_PARENT;
+
 	/* punt if no file */
 	if (chd->file == NULL)
 		return CHDERR_INVALID_FILE;
@@ -2924,6 +2939,9 @@ static chd_error hunk_read_into_memory(chd_file *chd, uint32_t hunknum, uint8_t 
 				if (chd->cachehunk == entry->offset && dest == chd->cache)
 					break;
 #endif
+				/* Play!: only earlier hunks can be referenced; anything else could recurse forever */
+				if (entry->offset >= hunknum)
+					return CHDERR_DECOMPRESSION_ERROR;
 				return hunk_read_into_memory(chd, entry->offset, dest);
 
 			/* parent-referenced data */
@@ -3044,6 +3062,9 @@ static chd_error hunk_read_into_memory(chd_file *chd, uint32_t hunknum, uint8_t 
 				return CHDERR_NONE;
 
 			case COMPRESSION_SELF:
+				/* Play!: only earlier hunks can be referenced; anything else could recurse forever */
+				if (blockoffs >= hunknum)
+					return CHDERR_DECOMPRESSION_ERROR;
 				return hunk_read_into_memory(chd, blockoffs, dest);
 
 			case COMPRESSION_PARENT:
@@ -3099,6 +3120,10 @@ static chd_error map_read(chd_file *chd)
 	uint32_t count;
 	chd_error err;
 	uint32_t i;
+
+	/* Play!: the map is stored uncompressed after the header, so it must fit in the file */
+	if ((uint64_t)chd->header.totalhunks * entrysize > chd->file_size - chd->header.length || chd->header.length > chd->file_size)
+		return CHDERR_INVALID_FILE;
 
 	/* first allocate memory */
 	chd->map = (map_entry *)malloc(sizeof(chd->map[0]) * chd->header.totalhunks);
@@ -3177,12 +3202,16 @@ cleanup:
 
 static chd_error metadata_find_entry(chd_file *chd, uint32_t metatag, uint32_t metaindex, metadata_entry *metaentry)
 {
+	/* Play!: a corrupt list can loop back on itself. Real files hold a few
+	   entries (one per CD track and a handful more), so stop well past that */
+	uint32_t entries_left = 65536;
+
 	/* start at the beginning */
 	metaentry->offset = chd->header.metaoffset;
 	metaentry->prev = 0;
 
 	/* loop until we run out of options */
-	while (metaentry->offset != 0)
+	while (metaentry->offset != 0 && entries_left-- != 0)
 	{
 		uint8_t	raw_meta_header[METADATA_HEADER_SIZE];
 		uint32_t	count;

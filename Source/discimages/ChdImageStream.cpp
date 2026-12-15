@@ -1,4 +1,5 @@
 #include "ChdImageStream.h"
+#include <algorithm>
 #include <cstring>
 #include <cassert>
 #include <stdexcept>
@@ -20,6 +21,11 @@ CChdImageStream::CChdImageStream(std::unique_ptr<Framework::CStream> baseStream)
 	m_unitCount = header->unitcount;
 	m_unitSize = header->unitbytes;
 	m_hunkSize = header->hunkbytes;
+	if((m_hunkSize == 0) || (m_unitSize == 0))
+	{
+		chd_close(m_chd);
+		throw std::runtime_error("Invalid CHD hunk or unit size.");
+	}
 	m_hunkBuffer.resize(m_hunkSize);
 }
 
@@ -61,18 +67,33 @@ bool CChdImageStream::IsEOF()
 
 uint64 CChdImageStream::Read(void* buffer, uint64 size)
 {
-	uint32 hunkPosition = m_position % m_hunkSize;
-	assert((hunkPosition + size) <= m_hunkSize);
-	uint32 hunkIdx = m_position / m_hunkSize;
-	if(hunkIdx != m_hunkBufferIdx)
+	//Reads may span several hunks and are clamped to the end of the image.
+	auto output = reinterpret_cast<uint8*>(buffer);
+	uint64 totalSize = GetTotalSize();
+	if(m_position >= totalSize) return 0;
+	size = std::min<uint64>(size, totalSize - m_position);
+	uint64 readSize = size;
+	while(size != 0)
 	{
-		FRAMEWORK_MAYBE_UNUSED chd_error error = chd_read(m_chd, hunkIdx, m_hunkBuffer.data());
-		assert(error == CHDERR_NONE);
-		m_hunkBufferIdx = hunkIdx;
+		uint32 hunkPosition = static_cast<uint32>(m_position % m_hunkSize);
+		uint64 hunkIdx = m_position / m_hunkSize;
+		if(hunkIdx != m_hunkBufferIdx)
+		{
+			chd_error error = chd_read(m_chd, static_cast<uint32>(hunkIdx), m_hunkBuffer.data());
+			if(error != CHDERR_NONE)
+			{
+				//Corrupted hunk: give back zeros rather than stale data from another hunk.
+				std::fill(m_hunkBuffer.begin(), m_hunkBuffer.end(), 0);
+			}
+			m_hunkBufferIdx = static_cast<uint32>(hunkIdx);
+		}
+		uint64 copySize = std::min<uint64>(size, m_hunkSize - hunkPosition);
+		memcpy(output, m_hunkBuffer.data() + hunkPosition, copySize);
+		output += copySize;
+		m_position += copySize;
+		size -= copySize;
 	}
-	memcpy(buffer, m_hunkBuffer.data() + hunkPosition, size);
-	m_position += size;
-	return size;
+	return readSize;
 }
 
 uint64 CChdImageStream::Write(const void* buffer, uint64 size)

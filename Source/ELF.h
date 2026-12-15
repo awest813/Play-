@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <cassert>
 #include <functional>
+#include <cstring>
 #include "Types.h"
 #include "ElfDefs.h"
 #include "PtrStream.h"
@@ -45,6 +46,7 @@ public:
 
 	CELF(uint8* content, uint64 contentSize = ~0ULL)
 	    : m_content(content)
+	    , m_contentSize(contentSize)
 	{
 		Framework::CPtrStream stream(m_content, contentSize);
 
@@ -79,6 +81,7 @@ public:
 
 		ReadProgramHeaders(stream);
 		ReadSectionHeaders(stream);
+		ClampToContent();
 	}
 
 	CELF(const CELF&) = delete;
@@ -119,11 +122,22 @@ public:
 
 	const char* GetSectionName(unsigned int sectionIndex)
 	{
-		auto stringTableData = reinterpret_cast<const char*>(GetSectionData(m_header.nSectHeaderStringTableIndex));
-		if(stringTableData == nullptr) return nullptr;
 		auto sectionHeader = GetSection(sectionIndex);
 		if(sectionHeader == nullptr) return nullptr;
-		return stringTableData + sectionHeader->nStringTableIndex;
+		return GetString(m_header.nSectHeaderStringTableIndex, sectionHeader->nStringTableIndex);
+	}
+
+	//Returns the NUL-terminated string at 'offset' in string table section 'tableIndex',
+	//or nullptr if the table doesn't exist or the string runs past its end.
+	const char* GetString(unsigned int tableIndex, uint64 offset) const
+	{
+		auto table = GetSection(tableIndex);
+		if(table == nullptr) return nullptr;
+		if(table->nType == ELF::SHT_NOBITS) return nullptr;
+		if(offset >= table->nSize) return nullptr;
+		auto tableData = reinterpret_cast<const char*>(m_content + table->nOffset);
+		if(memchr(tableData + offset, 0, table->nSize - offset) == nullptr) return nullptr;
+		return tableData + offset;
 	}
 
 	const SECTIONHEADER* FindSection(const char* requestedSectionName) const
@@ -135,12 +149,11 @@ public:
 
 	unsigned int FindSectionIndex(const char* requestedSectionName) const
 	{
-		auto stringTableData = reinterpret_cast<const char*>(GetSectionData(m_header.nSectHeaderStringTableIndex));
-		if(stringTableData == nullptr) return 0;
 		for(unsigned int i = 0; i < GetSectionHeaderCount(); i++)
 		{
 			auto sectionHeader = GetSection(i);
-			auto sectionName = stringTableData + sectionHeader->nStringTableIndex;
+			auto sectionName = GetString(m_header.nSectHeaderStringTableIndex, sectionHeader->nStringTableIndex);
+			if(sectionName == nullptr) continue;
 			if(!strcmp(sectionName, requestedSectionName))
 			{
 				return i;
@@ -168,7 +181,7 @@ public:
 	uint64 GetSymbolCount() const
 	{
 		auto symbolTable = FindSection(".symtab");
-		if(!symbolTable) return 0;
+		if(!symbolTable || (symbolTable->nType == ELF::SHT_NOBITS)) return 0;
 		return symbolTable->nSize / sizeof(SYMBOL);
 	}
 
@@ -177,17 +190,17 @@ public:
 	void EnumerateSymbols(const SymbolEnumerationCallback& callback) const
 	{
 		auto symbolTable = FindSection(".symtab");
-		if(!symbolTable) return;
+		if(!symbolTable || (symbolTable->nType == ELF::SHT_NOBITS)) return;
 
-		auto stringTable = reinterpret_cast<const char*>(GetSectionData(symbolTable->nIndex));
-		if(!stringTable) return;
+		if(!GetSection(symbolTable->nIndex)) return;
 
-		auto symbols = reinterpret_cast<const SYMBOL*>(FindSectionData(".symtab"));
-		unsigned int symbolCount = symbolTable->nSize / sizeof(SYMBOL);
+		auto symbols = m_content + symbolTable->nOffset;
+		uint64 symbolCount = symbolTable->nSize / sizeof(SYMBOL);
 
-		for(unsigned int i = 0; i < symbolCount; i++)
+		for(uint64 i = 0; i < symbolCount; i++)
 		{
-			auto symbol = symbols[i];
+			SYMBOL symbol;
+			memcpy(&symbol, symbols + i * sizeof(SYMBOL), sizeof(SYMBOL));
 
 			if(m_header.nId[ELF::EI_DATA] == ELF::ELFDATA2MSB)
 			{
@@ -199,8 +212,8 @@ public:
 
 			uint8 symbolType = symbol.nInfo & 0x0F;
 			uint8 symbolBinding = (symbol.nInfo >> 4) & 0x0F;
-			auto symbolName = stringTable + symbol.nName;
-			callback(symbol, symbolType, symbolBinding, symbolName);
+			auto symbolName = GetString(symbolTable->nIndex, symbol.nName);
+			callback(symbol, symbolType, symbolBinding, symbolName ? symbolName : "");
 		}
 	}
 
@@ -232,6 +245,17 @@ private:
 			sectionHeaderCount = m_header.nSectHeaderCount;
 		}
 
+		//Don't trust the count further than the headers that are actually there
+		if(m_header.nSectHeaderStart >= m_contentSize)
+		{
+			sectionHeaderCount = 0;
+		}
+		else
+		{
+			uint64 maxCount = (m_contentSize - m_header.nSectHeaderStart) / sizeof(SECTIONHEADER);
+			if(sectionHeaderCount > maxCount) sectionHeaderCount = maxCount;
+		}
+
 		m_sections.resize(sectionHeaderCount);
 		stream.Seek(m_header.nSectHeaderStart, Framework::STREAM_SEEK_SET);
 		for(auto& section : m_sections)
@@ -251,6 +275,32 @@ private:
 				Framework::CEndian::FromMSBF(section.nAlignment);
 				Framework::CEndian::FromMSBF(section.nOther);
 			}
+		}
+	}
+
+	//Shrinks sections and program segments so that their file data lies inside the content.
+	//Truncated files exist in the wild, so this is more useful than rejecting them.
+	void ClampToContent()
+	{
+		const auto clamp = [this](auto& offset, auto& size) {
+			if(offset > m_contentSize)
+			{
+				offset = 0;
+				size = 0;
+			}
+			else if(size > m_contentSize - offset)
+			{
+				size = m_contentSize - offset;
+			}
+		};
+		for(auto& section : m_sections)
+		{
+			if(section.nType == ELF::SHT_NOBITS) continue;
+			clamp(section.nOffset, section.nSize);
+		}
+		for(auto& program : m_programs)
+		{
+			clamp(program.nOffset, program.nFileSize);
 		}
 	}
 
@@ -277,6 +327,7 @@ private:
 
 	HEADER m_header;
 	uint8* m_content = nullptr;
+	uint64 m_contentSize = 0;
 
 	std::vector<SECTIONHEADER> m_sections;
 	std::vector<PROGRAMHEADER> m_programs;

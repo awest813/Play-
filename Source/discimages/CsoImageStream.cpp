@@ -9,6 +9,10 @@ typedef uint32 uint32_le;
 typedef uint64 uint64_le;
 
 static const uint32 CSO_READ_BUFFER_SIZE = 256 * 1024;
+//Limits on header fields, far above what CSO writers produce, so that a corrupt
+//header can't make us allocate or shift by absurd amounts.
+static const uint32 CSO_MAX_FRAME_SIZE = 16 * 1024 * 1024;
+static const uint8 CSO_MAX_INDEX_SHIFT = 16;
 
 struct CsoHeader
 {
@@ -23,10 +27,6 @@ struct CsoHeader
 
 CCsoImageStream::CCsoImageStream(std::unique_ptr<CStream> baseStream)
     : m_baseStream(std::move(baseStream))
-    , m_readBuffer(nullptr)
-    , m_zlibBuffer(nullptr)
-    , m_index(nullptr)
-    , m_position(0)
 {
 	if(!m_baseStream)
 	{
@@ -35,13 +35,6 @@ CCsoImageStream::CCsoImageStream(std::unique_ptr<CStream> baseStream)
 
 	ReadFileHeader();
 	InitializeBuffers();
-}
-
-CCsoImageStream::~CCsoImageStream()
-{
-	delete[] m_readBuffer;
-	delete[] m_zlibBuffer;
-	delete[] m_index;
 }
 
 void CCsoImageStream::ReadFileHeader()
@@ -72,6 +65,14 @@ void CCsoImageStream::ReadFileHeader()
 	{
 		throw std::runtime_error("CSO frame size must be at least one sector.");
 	}
+	if(m_frameSize > CSO_MAX_FRAME_SIZE)
+	{
+		throw std::runtime_error("CSO frame size is too large.");
+	}
+	if(hdr.align > CSO_MAX_INDEX_SHIFT)
+	{
+		throw std::runtime_error("CSO index alignment is too large.");
+	}
 
 	// Determine the translation from bytes to frame.
 	m_frameShift = 0;
@@ -86,23 +87,29 @@ void CCsoImageStream::ReadFileHeader()
 
 void CCsoImageStream::InitializeBuffers()
 {
-	uint32 numFrames = static_cast<uint32>((m_totalSize + m_frameSize - 1) / m_frameSize);
+	const uint64 numFrames = (m_totalSize / m_frameSize) + (((m_totalSize % m_frameSize) != 0) ? 1 : 0);
+	if(numFrames >= 0xFFFFFFFF)
+	{
+		throw std::runtime_error("CSO has too many frames.");
+	}
+	const uint64 indexSize = numFrames + 1;
+
+	// The index follows the header, so it can't be bigger than the file.
+	const uint64 baseLength = m_baseStream->GetLength();
+	if((baseLength < sizeof(CsoHeader)) || (indexSize > (baseLength - sizeof(CsoHeader)) / sizeof(uint32)))
+	{
+		throw std::runtime_error("CSO index is larger than the file.");
+	}
 
 	// We might read a bit of alignment too, so be prepared.
-	if(m_frameSize + (1 << m_indexShift) < CSO_READ_BUFFER_SIZE)
-	{
-		m_readBuffer = new uint8[CSO_READ_BUFFER_SIZE];
-	}
-	else
-	{
-		m_readBuffer = new uint8[m_frameSize + (1 << m_indexShift)];
-	}
-	m_zlibBuffer = new uint8[m_frameSize + (1 << m_indexShift)];
-	m_zlibBufferFrame = numFrames;
+	const uint32 frameBufferSize = m_frameSize + (1U << m_indexShift);
+	m_readBuffer.resize(std::max(frameBufferSize, CSO_READ_BUFFER_SIZE));
+	m_zlibBuffer.resize(frameBufferSize);
+	m_zlibBufferFrame = static_cast<uint32>(numFrames);
 
-	const uint32 indexSize = numFrames + 1;
-	m_index = new uint32[indexSize];
-	if(m_baseStream->Read(m_index, sizeof(uint32) * indexSize) != sizeof(uint32) * indexSize)
+	m_index.resize(indexSize);
+	m_baseStream->Seek(sizeof(CsoHeader), Framework::STREAM_SEEK_SET);
+	if(m_baseStream->Read(m_index.data(), sizeof(uint32) * indexSize) != sizeof(uint32) * indexSize)
 	{
 		throw std::runtime_error("Unable to read CSO index.");
 	}
@@ -166,7 +173,7 @@ uint32 CCsoImageStream::ReadFromNextFrame(uint8* dest, uint64 maxBytes)
 	assert(!IsEOF());
 
 	const uint32 frame = static_cast<uint32>(m_position >> m_frameShift);
-	const uint32 offset = static_cast<uint32>(m_position - (frame << m_frameShift));
+	const uint32 offset = static_cast<uint32>(m_position & (m_frameSize - 1));
 	// This is how many bytes we will actually be reading from this frame.
 	const uint32 bytes = static_cast<uint32>(std::min(maxBytes, static_cast<uint64>(m_frameSize - offset)));
 
@@ -177,7 +184,12 @@ uint32 CCsoImageStream::ReadFromNextFrame(uint8* dest, uint64 maxBytes)
 
 	// Calculate where the compressed payload is (if compressed.)
 	const uint64 frameRawPos = static_cast<uint64>(index0) << m_indexShift;
-	const uint64 frameRawSize = (index1 - index0) << m_indexShift;
+	if(index1 < index0)
+	{
+		throw std::runtime_error("CSO index is not in ascending order.");
+	}
+	// A compressed frame never needs more than the frame plus its alignment padding.
+	const uint64 frameRawSize = std::min<uint64>(static_cast<uint64>(index1 - index0) << m_indexShift, m_readBuffer.size());
 
 	if(!compressed)
 	{
@@ -194,12 +206,12 @@ uint32 CCsoImageStream::ReadFromNextFrame(uint8* dest, uint64 maxBytes)
 		{
 			// This might be less bytes than frameRawSize in case of padding on the last frame.
 			// This is because the index positions must be aligned.
-			const uint64 readRawBytes = ReadBaseAt(frameRawPos, m_readBuffer, frameRawSize);
+			const uint64 readRawBytes = ReadBaseAt(frameRawPos, m_readBuffer.data(), frameRawSize);
 			DecompressFrame(frame, readRawBytes);
 		}
 
 		// Now we just copy the offset data from the cache.
-		memcpy(dest, m_zlibBuffer + offset, bytes);
+		memcpy(dest, m_zlibBuffer.data() + offset, bytes);
 	}
 
 	return bytes;
@@ -216,9 +228,9 @@ void CCsoImageStream::DecompressFrame(uint32 frame, uint64 readBufferSize)
 		throw std::runtime_error("Unable to initialize zlib for CSO decompression.");
 	}
 
-	z.next_in = m_readBuffer;
+	z.next_in = m_readBuffer.data();
 	z.avail_in = static_cast<uint32>(readBufferSize);
-	z.next_out = m_zlibBuffer;
+	z.next_out = m_zlibBuffer.data();
 	z.avail_out = m_frameSize;
 
 	int status = inflate(&z, Z_FINISH);

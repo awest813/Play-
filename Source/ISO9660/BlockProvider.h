@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <cassert>
+#include <cstring>
 #include "Types.h"
 #include "Stream.h"
 
@@ -20,6 +21,17 @@ namespace ISO9660
 		virtual void ReadMediaBlock(uint32, void*) = 0;
 		virtual uint32 GetBlockCount() = 0;
 		virtual uint32 GetMediaBlockSize() const = 0;
+
+	protected:
+		//Blocks past the end of the image read as zeros rather than leaving the caller's buffer as it was
+		static void ReadFully(Framework::CStream& stream, void* block, uint64 size)
+		{
+			uint64 amountRead = stream.Read(block, size);
+			if(amountRead < size)
+			{
+				memset(reinterpret_cast<uint8*>(block) + amountRead, 0, size - amountRead);
+			}
+		}
 	};
 
 	class CBlockProvider2048 : public CBlockProvider
@@ -36,7 +48,7 @@ namespace ISO9660
 		void ReadBlock(uint32 address, void* block) override
 		{
 			m_stream->Seek(static_cast<uint64>(address + m_offset) * BLOCKSIZE, Framework::STREAM_SEEK_SET);
-			m_stream->Read(block, BLOCKSIZE);
+			ReadFully(*m_stream, block, BLOCKSIZE);
 		}
 
 		void ReadMediaBlock(uint32 address, void* block) override
@@ -79,13 +91,13 @@ namespace ISO9660
 		void ReadBlock(uint32 address, void* block) override
 		{
 			m_stream->Seek((static_cast<uint64>(address) * INTERNAL_BLOCKSIZE) + BLOCKHEADER_SIZE, Framework::STREAM_SEEK_SET);
-			m_stream->Read(block, BLOCKSIZE);
+			ReadFully(*m_stream, block, BLOCKSIZE);
 		}
 
 		void ReadMediaBlock(uint32 address, void* block) override
 		{
 			m_stream->Seek(static_cast<uint64>(address) * INTERNAL_BLOCKSIZE, Framework::STREAM_SEEK_SET);
-			m_stream->Read(block, MEDIA_BLOCKSIZE);
+			ReadFully(*m_stream, block, MEDIA_BLOCKSIZE);
 		}
 
 		uint32 GetBlockCount() override

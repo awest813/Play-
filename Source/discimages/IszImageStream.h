@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 #include "Types.h"
 #include "Stream.h"
 
@@ -8,7 +9,7 @@ class CIszImageStream : public Framework::CStream
 {
 public:
 	CIszImageStream(std::unique_ptr<Framework::CStream>);
-	virtual ~CIszImageStream();
+	virtual ~CIszImageStream() = default;
 
 	virtual void Seek(int64, Framework::STREAM_SEEK_DIRECTION) override;
 	virtual uint64 Tell() override;
@@ -48,6 +49,7 @@ private:
 
 	struct BLOCKDESCRIPTOR
 	{
+		uint64 offset;
 		uint32 size;
 		uint8 storageType;
 	};
@@ -78,12 +80,13 @@ private:
 	void ReadDataBlock(uint32);
 	void ReadGzipBlock(uint32);
 	void ReadBz2Block(uint32);
+	void ReadCompressedData(uint32);
 
 	std::unique_ptr<Framework::CStream> m_baseStream;
-	HEADER m_header;
-	BLOCKDESCRIPTOR* m_blockDescriptorTable = nullptr;
+	HEADER m_header = {};
+	std::vector<BLOCKDESCRIPTOR> m_blockDescriptorTable;
 	int64 m_cachedBlockNumber = -1;
-	uint8* m_cachedBlock = nullptr;
-	uint8* m_readBuffer = nullptr;
+	std::vector<uint8> m_cachedBlock;
+	std::vector<uint8> m_readBuffer;
 	uint64 m_position = 0;
 };

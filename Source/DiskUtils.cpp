@@ -13,6 +13,7 @@
 #include "discimages/MultiImageStream.h"
 #include "StdStream.h"
 #include "StdStreamUtils.h"
+#include "PtrStream.h"
 #include "StringUtils.h"
 #ifdef HAS_AMAZON_S3
 #include "s3stream/S3ObjectStream.h"
@@ -292,9 +293,16 @@ DiskUtils::OpticalMediaPtr DiskUtils::CreateOpticalMediaFromPath(const fs::path&
 
 DiskUtils::SystemConfigMap DiskUtils::ParseSystemConfigFile(Framework::CStream* systemCnfFile)
 {
+	//Real SYSTEM.CNF files are a few lines long. Only parse the start of the file,
+	//so that a corrupt one claiming to be huge doesn't take forever.
+	static const size_t maxSystemCnfSize = 0x10000;
+	std::vector<uint8> contents(maxSystemCnfSize);
+	contents.resize(systemCnfFile->Read(contents.data(), contents.size()));
+	Framework::CPtrStream contentsStream(contents.data(), contents.size());
+
 	SystemConfigMap result;
-	auto line = systemCnfFile->ReadLine();
-	while(!systemCnfFile->IsEOF())
+	auto line = contentsStream.ReadLine();
+	while(!contentsStream.IsEOF())
 	{
 		auto trimmedEnd = std::remove_if(line.begin(), line.end(), isspace);
 		auto trimmedLine = std::string(line.begin(), trimmedEnd);
@@ -303,7 +311,7 @@ DiskUtils::SystemConfigMap DiskUtils::ParseSystemConfigFile(Framework::CStream* 
 		{
 			result.insert(std::make_pair(components[0], components[1]));
 		}
-		line = systemCnfFile->ReadLine();
+		line = contentsStream.ReadLine();
 	}
 	return result;
 }
