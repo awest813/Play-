@@ -1,0 +1,11 @@
+# Play! AutoTest golden record. Regenerate with 'autotest --goldens <dir> --update-goldens <testdir>'.
+version 1
+outcome exited
+expected match
+output b951852d40c965c7
+eeram afd76b6fd2b334ec
+iopram b2285d407c461408
+spuram 94e26d8e04364852
+frames 1
+# frame gs spu
+0 2d06800538d394c2 2d06800538d394c2

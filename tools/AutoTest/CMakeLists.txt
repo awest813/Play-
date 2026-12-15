@@ -33,7 +33,24 @@ if(TARGET_PLATFORM_WIN32)
 endif()
 
 add_executable(autotest
+	GoldenRecord.cpp
+	GoldenRecord.h
 	JUnitTestReportWriter.cpp
 	Main.cpp
+	TraceRecorder.cpp
+	TraceRecorder.h
 )
 target_link_libraries(autotest PlayCore ${AUTOTEST_PROJECT_LIBS})
+
+# Runs the ps2autotests corpus and compares every test with its golden record.
+# To accept a change in behaviour, regenerate the records (see tests/README.md).
+set(AUTOTEST_CORPUS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/ps2autotests/tests)
+set(AUTOTEST_GOLDENS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/goldens/ps2autotests)
+if(EXISTS ${AUTOTEST_CORPUS_DIR})
+	add_test(NAME AutoTestGoldens
+		COMMAND autotest
+			--outdir ${CMAKE_CURRENT_BINARY_DIR}/results
+			--goldens ${AUTOTEST_GOLDENS_DIR}
+			${AUTOTEST_CORPUS_DIR}
+	)
+endif()

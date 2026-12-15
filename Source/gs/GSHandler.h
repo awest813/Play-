@@ -819,6 +819,17 @@ public:
 	typedef std::vector<RegisterWrite> RegisterWriteList;
 	typedef std::function<CGSHandler*()> FactoryFunction;
 
+	//Observes everything the EE sends to the GS, in the order the EE sends it.
+	//All methods are called on the emulation thread. Used by AutoTest to hash GS traffic.
+	class TraceListener
+	{
+	public:
+		virtual ~TraceListener() = default;
+		virtual void OnRegisterWrites(const RegisterWrite*, uint32 count) = 0;
+		virtual void OnImageData(const uint8*, uint32 length) = 0;
+		virtual void OnPrivRegisterWrite(uint32 address, uint32 value) = 0;
+	};
+
 	typedef std::function<void(const CFrameDump&)> FrameDumpCallback;
 
 	typedef Framework::CSignal<void()> FlipCompleteEvent;
@@ -848,6 +859,9 @@ public:
 
 	void WritePrivRegister(uint32, uint32);
 	uint32 ReadPrivRegister(uint32);
+
+	//Only change the listener while the emulation thread is paused.
+	void SetTraceListener(TraceListener*);
 
 	void SetLoggingEnabled(bool);
 	static std::string DisassembleWrite(uint8, uint64);
@@ -1151,6 +1165,7 @@ protected:
 	CINTC* m_intc = nullptr;
 	bool m_gsThreaded = true;
 	bool m_flipped = false;
+	TraceListener* m_traceListener = nullptr;
 
 private:
 	CMailBox m_mailBox;

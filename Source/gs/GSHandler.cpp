@@ -494,8 +494,17 @@ uint32 CGSHandler::ReadPrivRegister(uint32 nAddress)
 	return nData;
 }
 
+void CGSHandler::SetTraceListener(TraceListener* listener)
+{
+	m_traceListener = listener;
+}
+
 void CGSHandler::WritePrivRegister(uint32 nAddress, uint32 nData)
 {
+	if(m_traceListener)
+	{
+		m_traceListener->OnPrivRegisterWrite(nAddress, nData);
+	}
 	switch(nAddress & ~0x0F)
 	{
 	case GS_PMODE:
@@ -659,6 +668,10 @@ uint64 CGSHandler::GetBUSDIR() const
 
 void CGSHandler::FeedImageData(const void* data, uint32 length)
 {
+	if(m_traceListener)
+	{
+		m_traceListener->OnImageData(reinterpret_cast<const uint8*>(data), length);
+	}
 	assert(m_writeBufferProcessIndex == m_writeBufferSize);
 	SubmitWriteBuffer();
 
@@ -697,6 +710,10 @@ void CGSHandler::ProcessWriteBuffer(const CGsPacketMetadata* metadata)
 {
 	assert(m_writeBufferProcessIndex <= m_writeBufferSize);
 	assert(m_writeBufferSubmitIndex <= m_writeBufferProcessIndex);
+	if(m_traceListener && (m_writeBufferSize != m_writeBufferProcessIndex))
+	{
+		m_traceListener->OnRegisterWrites(m_currentWriteBuffer + m_writeBufferProcessIndex, m_writeBufferSize - m_writeBufferProcessIndex);
+	}
 #ifdef DEBUGGER_INCLUDED
 	if(uint32 packetSize = m_writeBufferSize - m_writeBufferProcessIndex; packetSize != 0)
 	{
