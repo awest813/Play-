@@ -35,6 +35,7 @@ Imported revisions:
     - Self-references must point to an earlier hunk.
     - A missing parent returns `CHDERR_REQUIRES_PARENT` instead of dereferencing null.
     - The metadata list walk stops after 65536 entries, so a list that loops back on itself can't hang.
+    - A legacy "mini" hunk fills hunks shorter than its 8-byte pattern without writing past them.
   - `Framework/include/string_format.h`: each `vsnprintf` attempt uses its own `va_list` copy. Reusing the list after the first attempt was undefined behaviour for strings over 256 characters.
   - `Framework/src/PtrStream.cpp`: `Read` returns early for zero bytes, so it never passes a null pointer to `memcpy`.
 

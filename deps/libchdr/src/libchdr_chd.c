@@ -2928,10 +2928,14 @@ static chd_error hunk_read_into_memory(chd_file *chd, uint32_t hunknum, uint8_t 
 
 			/* mini-compressed data */
 			case V34_MAP_ENTRY_TYPE_MINI:
-				put_bigendian_uint64_t(&dest[0], entry->offset);
-				for (bytes = 8; bytes < chd->header.hunkbytes; bytes++)
-					dest[bytes] = dest[bytes - 8];
+			{
+				/* Play!: a corrupt header can declare hunks smaller than the 8-byte pattern */
+				uint8_t pattern[8];
+				put_bigendian_uint64_t(pattern, entry->offset);
+				for (bytes = 0; bytes < chd->header.hunkbytes; bytes++)
+					dest[bytes] = pattern[bytes % 8];
 				break;
+			}
 
 			/* self-referenced data */
 			case V34_MAP_ENTRY_TYPE_SELF_HUNK:
