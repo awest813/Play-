@@ -1,6 +1,6 @@
 # Play! Overhaul: Audit and Plan
 
-_Status: proposal · Date: 2026-12-15_
+_Status: approved direction · Date: 2026-12-15 · Decisions recorded in §6_
 
 This document audits the current emulator and lays out a phased plan to overhaul it. Each phase ends with exit criteria you can check. Phases are ordered so that every later change can be measured against a regression baseline built first.
 
@@ -47,6 +47,7 @@ There are seven frontends (Qt desktop, libretro, web/Emscripten, Android, iOS, P
   - `IopBios.cpp:1311/1324`: there is no real wait state when a thread is relinked.
   - `Iop_Ioman.cpp:157/882`: file handles leak on failure.
 - Fully HLE has a cost: compatibility depends on how faithfully each SDK module is reimplemented, and there is no LLE fallback to compare against.
+- **Gaps that block a real-BIOS (LLE) option.** The EE BIOS address range (`0x1FC00000`) is mapped in `Ee_SubSystem.cpp:88/102`, but it holds the built-in HLE stub code, not a user-supplied ROM. CDVD exists only as the HLE `cdvdman`/`cdvdfsv` modules; the CDVD hardware register block (`0x1F402000`) and the MechaCon/NVRAM aren't emulated. SIO2 has a register interface (`Iop_Sio2.h`), but how complete it is at hardware level needs checking.
 
 ### 1.5 GS / rendering
 
@@ -81,12 +82,16 @@ There are seven frontends (Qt desktop, libretro, web/Emscripten, Android, iOS, P
 
 ## 2. Goals of the overhaul
 
+This fork is diverging from upstream `jpd002/Play-` for good, so upstream compatibility is not a constraint on any of the goals below.
+
+
 1. **Measurable:** every change runs against an automated compatibility and regression baseline.
 2. **One core, many shells:** a small, documented core API that every frontend uses, with no reaching into internals.
 3. **Accuracy without per-game hacks:** an event scheduler and correct VU/VIF/GIF behaviour replace most `GameConfig.xml` workarounds.
 4. **Performance:** VU1 runs on its own thread, the GS has fewer synchronisation stalls, and the JIT improves.
 5. **Fewer back ends, better each:** one primary renderer, one audio stack and one desktop input stack.
-6. **Durable user data:** save states are versioned and can be migrated, and settings are typed and per-game.
+6. **BIOS choice:** the built-in HLE BIOS stays the default, and users can boot with their own BIOS dump (LLE) instead.
+7. **Durable user data:** save states are versioned and can be migrated, and settings are typed and per-game.
 
 ---
 
@@ -98,14 +103,16 @@ Rough effort is given for one experienced contributor. Phases 2–5 can overlap 
 
 | # | Work | Files / areas |
 |---|---|---|
+| 0.0 | **Vendor the submodules** (`deps/CodeGen`, `Framework`, `Nuanceur`, `libchdr`, `AltKit`, `Dependencies`) into this repository with `git subtree` or a plain import, keeping each one's licence file. Remove `.gitmodules`. JIT, Framework and shader changes can then land in the same PR as the code that uses them. | `deps/`, `.gitmodules`, all workflows |
 | 0.1 | Pin `CMAKE_CXX_STANDARD 20` and turn warnings into errors for new code; add `CMakePresets` for asan/ubsan/tsan | `CMakeLists.txt`, `CMakePresets.json` |
 | 0.2 | **Golden regression suite:** extend `AutoTest` to run a homebrew/test-ELF corpus headless with `GSH_Null` plus frame dumps, and record per-frame GS-RAM/framebuffer hashes and SPU output hashes. Fail on any difference. Store goldens in-repo or as a CI artifact. | `tools/AutoTest`, `FrameDump.*`, `gs/GSH_Null.*` |
-| 0.3 | Add a `ps2tests`-style CPU/VU/DMA/timer conformance corpus (open-source homebrew tests only) | new `tests/` |
+| 0.3 | Add a `ps2tests`-style CPU/VU/DMA/timer conformance corpus of open-source homebrew tests, kept in the repository | new `tests/` |
+| 0.3b | **Commercial-game corpus:** pick about 30–50 titles that stress different subsystems (VU-heavy 3D, FMV/IPU, streaming audio, multitap, memory-card heavy). Store disc images from discs you own, and their golden hashes, in **private storage** (a private bucket or self-hosted runner disk), never in the repository or its public CI artifacts. Run them on a self-hosted runner for each PR and nightly. Store a short scripted input sequence per title so it reaches gameplay. | `tools/AutoTest`, private storage, new self-hosted workflow |
 | 0.4 | libFuzzer targets for ISO9660, CHD, CSO/ISZ, and ELF parsing | `discimages/`, `ISO9660/`, `ElfFile.*` |
 | 0.5 | Run the regression suite and one sanitizer build in CI on Linux | `.github/workflows/` |
 | 0.6 | Performance baseline: headless runs with the frame limiter off, reporting frames per second and EE/IOP/VU/GS time per frame from `CProfiler` | `Profiler.*`, AutoTest |
 
-**Exit:** CI fails on any rendering, audio or timing change in the corpus, and a fps baseline is recorded.
+**Exit:** the build has no submodules, CI fails on any rendering, audio or timing change in either corpus, and a fps baseline is recorded.
 
 ### Phase 1: Core boundary and lifecycle (4–6 weeks)
 
@@ -138,7 +145,7 @@ Rough effort is given for one experienced contributor. Phases 2–5 can overlap 
 | 3.2 | Finish VU flag and pipeline modelling: the `TODO: Write A/CF/P` items, the cross-block hazard in `VuBasicBlock.cpp:388/513`, and the Q/P pipeline. Grow `VuTest` for each fix. Remove `Vu1BlockNoClamping` entries once they are no longer needed. |
 | 3.3 | Arbitrate VIF/GIF paths correctly: `MSCALF` waits for PATH1/2 and FIFO reset happens on `FBRST` (`Vif.cpp:213-220, 536`). Model GIF PATH3 masking. |
 | 3.4 | EE FPU: make clamping and rounding modes per-block analysis results instead of per-game patches, and add a "full IEEE-compatible" slow path for debugging |
-| 3.5 | JIT (`deps/CodeGen`): block linking, register caching across blocks, and a block-invalidation audit on self-modifying code. Coordinate this with the CodeGen repository. |
+| 3.5 | JIT (vendored `deps/CodeGen`): block linking, register caching across blocks, and a block-invalidation audit on self-modifying code |
 | 3.6 | IPU: move MPEG decode off the EE thread and verify it against reference output |
 
 **Exit:** VuTest and the regression suite pass, and 3D-heavy test scenes speed up measurably.
@@ -150,9 +157,25 @@ Rough effort is given for one experienced contributor. Phases 2–5 can overlap 
 | 4.1 | Split `PS2OS.cpp` and `IopBios.cpp` into per-domain units (threads, semaphores/events, alarms/timers, memory, module loader, interrupts). Behaviour must stay identical, enforced by the goldens. |
 | 4.2 | Fix the known HLE defects: alarm cancel race (`IopBios.cpp:1374`), module unload (`795-801`), thread relink wait state (`1311/1324`), ioman handle leaks (`Iop_Ioman.cpp:157/882`), and McServ operations beyond rename (`Iop_McServ.cpp:860`) |
 | 4.3 | Build a syscall trace/diff tool that runs a title, logs HLE syscalls with arguments and results, and diffs two builds |
-| 4.4 | **Decision needed:** whether to add an optional LLE BIOS path. It is a large project and would change the project's "no BIOS needed" promise. The recommendation is to defer it and reconsider after Phase 4.3 shows where HLE fidelity is lacking. |
+| 4.4 | Put the HLE BIOS behind a `BiosProvider` interface (EE kernel syscalls, IOP module set, boot sequence) so Phase 4b can add a second provider without touching the HLE code |
 
 **Exit:** no kernel source file over about 1,000 lines, and the regression suite is unchanged or improved.
+
+### Phase 4b: Optional real-BIOS (LLE) boot (12–20 weeks, after Phases 2 and 4)
+
+The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in: the user selects a BIOS dump from their own console. **The project never ships, downloads or links to BIOS files.**
+
+| # | Work |
+|---|---|
+| 4b.1 | **BIOS management:** a setting for the BIOS directory, plus detection of region and version by hashing known dumps, with clear errors for bad dumps. Global setting with per-game override: `Built-in (HLE)` / `Console BIOS (LLE)`. |
+| 4b.2 | **ROM mapping:** map the user's ROM0 at `0x1FC00000` for both the EE and IOP, and ROM1/ROM2/EROM where present. Reset vectors start in the ROM, and the HLE syscall hooks and module substitutions are turned off in LLE mode. |
+| 4b.3 | **Hardware the HLE path skips:** the CDVD register block at `0x1F402000` with MechaCon commands, NVRAM (stored per BIOS dump), and S-commands such as the RTC; SIO2 at full hardware level for pads and memory cards (including memory-card authentication); SIF hardware handshake; IOP DMA channels and interrupt controller; DEV9 and SPEED stubs; GS privileged registers during BIOS boot. |
+| 4b.4 | **Boot paths:** a "fast boot" option that skips the BIOS logo/menu and boots the disc directly, plus a "full boot" option that runs the browser, so memory-card management and system configuration can use the real OSD |
+| 4b.5 | **Hybrid mode (stretch goal):** a real IOP running the BIOS's own modules with the HLE EE kernel, or the reverse. Useful for isolating HLE bugs. |
+| 4b.6 | **HLE vs LLE diffing:** use the syscall trace tool (4.3) to run a title in both modes and report where HLE results diverge. This turns LLE into a tool for improving HLE accuracy. |
+| 4b.7 | Save states record which BIOS mode and dump hash they were made with, and refuse to load across modes |
+
+**Exit:** a representative slice of the commercial corpus boots and passes its goldens in LLE mode, fast boot and full boot both work, and HLE results are unchanged.
 
 ### Phase 5: Graphics (10–16 weeks)
 
@@ -171,7 +194,7 @@ Rough effort is given for one experienced contributor. Phases 2–5 can overlap 
 
 | # | Work |
 |---|---|
-| 6.1 | Replace OpenAL, WaveOut and XAudio2 with **one cross-platform back end** (cubeb or SDL3 audio). Keep libretro and web as host-provided sinks. |
+| 6.1 | Replace OpenAL, WaveOut and XAudio2 with **SDL3 audio** on desktop. SDL3 is already needed for input (6.3), so one dependency covers both, and SDL3 also handles device hot-swap. Keep libretro, web and the mobile platforms as host-provided sinks. |
 | 6.2 | Add a resampler and **time-stretching** so audio stays clean below full speed. Make latency a setting. |
 | 6.3 | Replace evdev, macOS HID, DirectInput and XInput with **SDL3 gamepad** on desktop. This gives hot-plug, a controller database, rumble, gyro, and pressure-sensitive buttons where the hardware supports them. |
 | 6.4 | Audit the SPU2 TODOs (`Iop_SpuBase.cpp:818`) and extend `SpuTest` |
@@ -196,12 +219,14 @@ Rough effort is given for one experienced contributor. Phases 2–5 can overlap 
 
 ## 4. Suggested sequence of first PRs
 
-1. `build: pin C++20 and add sanitizer presets` (0.1)
-2. `autotest: headless golden-hash mode with GSH_Null + frame dumps` (0.2)
-3. `ci: run regression corpus and ASan build on Linux` (0.5)
-4. `fuzz: libFuzzer targets for ISO9660/CHD/ELF` (0.4)
-5. `states: add v2 manifest with versioning, keep v1 loader` (1.4)
-6. `core: introduce PlayCore API and migrate AutoTest as first consumer` (1.1/1.2)
+1. `deps: vendor submodules into the repository` (0.0)
+2. `build: pin C++20 and add sanitizer presets` (0.1)
+3. `autotest: headless golden-hash mode with GSH_Null + frame dumps` (0.2)
+4. `ci: run homebrew corpus and ASan build on Linux` (0.5)
+5. `ci: self-hosted commercial-corpus job reading from private storage` (0.3b)
+6. `fuzz: libFuzzer targets for ISO9660/CHD/ELF` (0.4)
+7. `states: add v2 manifest with versioning, keep v1 loader` (1.4)
+8. `core: introduce PlayCore API and migrate AutoTest as first consumer` (1.1/1.2)
 
 Each of these is small, can be reviewed on its own, and does not change emulation behaviour.
 
@@ -210,14 +235,17 @@ Each of these is small, can be reviewed on its own, and does not change emulatio
 | Risk | Mitigation |
 |---|---|
 | Changes to the scheduler and VU threading cause widespread regressions | Phase 0 goldens are required, and new behaviour sits behind settings until it reaches parity |
-| JIT and Framework changes span submodule repositories owned upstream | Decide early whether to vendor the submodules into this fork or coordinate upstream (see §6) |
+| Fixes made upstream after the fork are no longer picked up automatically | Review upstream commits monthly and cherry-pick compatibility fixes by hand |
 | Dropping D3D9 and the native input/audio stacks affects some users | Give one release of deprecation warnings, and choose SDL3 and Vulkan for their broad platform coverage |
-| Diverging from upstream `jpd002/Play-` makes merges painful | Land behaviour-preserving refactors first, in small PRs, so they can also be offered upstream |
+| Commercial disc images or BIOS files leak through CI | Keep them only in private storage on a self-hosted runner, never upload them as artifacts, and keep logs to hashes and titles |
+| LLE work turns into a second emulator | Build it on the Phase 4 `BiosProvider` seam, and measure progress against the corpus instead of trying for full LLE coverage up front |
 
-## 6. Decisions needed from the maintainer
+## 6. Decisions (recorded 2026-12-15)
 
-1. **Fork or upstream:** will this fork diverge for good, or should changes stay upstreamable? This decides whether to vendor `deps/*`.
-2. **Back-end cuts:** are you happy to drop D3D9 and GL-Win32, and to standardise on Vulkan (desktop/Android/Apple via MoltenVK) plus GLES/WebGL?
-3. **Audio and input dependency:** SDL3 for both, or cubeb for audio and SDL3 for input only?
-4. **LLE BIOS:** stay HLE-only (recommended for now), or add an optional LLE path?
-5. **Test corpus licensing:** only open-source homebrew in-repo, or also private commercial-game traces in CI storage?
+| # | Question | Decision | Effect on the plan |
+|---|---|---|---|
+| 1 | Fork or upstream? | **This fork diverges for good.** | Vendor all submodules (0.0). No need to keep changes upstreamable. |
+| 2 | Drop D3D9 and GL-Win32, standardise on Vulkan + GLES/WebGL? | **Yes.** | Phase 5.1 as written. |
+| 3 | Audio and input dependency? | **SDL3 for both** (maintainer left the choice open). | One dependency instead of two. It also brings hot-plug for audio devices and controllers. Phase 6. |
+| 4 | LLE BIOS? | **Add it as an option.** HLE stays the default. | New Phase 4b, built on the `BiosProvider` seam (4.4). |
+| 5 | Limit the test corpus to homebrew? | **No.** Commercial games are included. | New 0.3b: commercial-game corpus in private storage on a self-hosted runner. |
