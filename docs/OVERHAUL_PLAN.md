@@ -132,10 +132,10 @@ Rough effort is given for one experienced contributor. Phases 2–5 can overlap 
 
 | # | Work |
 |---|---|
-| 2.1 | Replace the fixed 4800-cycle slices in `CPS2VM::EmuThread` with an **event scheduler** (a priority queue keyed by EE cycle). Timers, hblank/vblank, DMA completion, SPU ticks, CDVD seeks and SIF transfers become scheduled events. The JIT exits at the next-event deadline. |
-| 2.2 | Make EE↔IOP synchronisation deadline-based (IOP runs at EE/8 between events) instead of using interleaved fixed steps |
-| 2.3 | Model CDVD read and seek timing explicitly. Many HLE timing workarounds exist only because disc reads complete too quickly. |
-| 2.4 | Remove `IdleLoopBlock` and frequency-scale entries from `GameConfig.xml` once the corresponding titles pass without them |
+| 2.1 | Replace the fixed 4800-cycle slices in `CPS2VM::EmuThread` with an **event scheduler** (a priority queue keyed by EE cycle). Timers, hblank/vblank, DMA completion, SPU ticks, CDVD seeks and SIF transfers become scheduled events. The JIT exits at the next-event deadline. Done: `CEventScheduler` (`Source/EventScheduler.h`) drives the SPU update, hblank and vblank, and each slice now ends at the next event (*exact event timing*, a per-game setting, on by default). The EE timers, the IOP root counters, pending disc commands and delayed IOP threads report when they next need attention, and the slice ends there too. The SIF needs no events: its countdowns are polled status and a bind timeout. EE DMA still completes at once; timing it is DMA accuracy work (phase 3). Every golden change was reviewed (`docs/TIMING.md`): RAM contents moved, frame output didn't, and the same 47 of 78 tests match the hardware. Cost: about 1.3% more instructions. |
+| 2.2 | ✅ **Done.** Make EE↔IOP synchronisation deadline-based (IOP runs at EE/8 between events) instead of using interleaved fixed steps. Done with 2.1: after each slice the IOP runs an eighth of the EE cycles that actually ran (frequency scale included, remainder carried), instead of a fixed 600, and IOP deadlines are converted to EE time. |
+| 2.3 | 🔶 **Model in place.** Model CDVD read and seek timing explicitly. Many HLE timing workarounds exist only because disc reads complete too quickly. Done: `CCdvdDriveModel` tracks the head and times reads (4x DVD, 24x CD) and seeks (by distance), for cdvdman and cdvdfsv. It is behind a per-game setting, off by default, because it has not been tried on games. Still to do: try it on the private corpus (0.3b) and turn it on. |
+| 2.4 | ⏸ **Blocked on 0.3b.** Remove `IdleLoopBlock` and frequency-scale entries from `GameConfig.xml` once the corresponding titles pass without them. Each entry names a commercial game, so checking it needs the private game corpus. |
 
 **Exit:** goldens are unchanged or improved (any change is reviewed and accepted), most timing workarounds are deleted, and fps is within 5% of baseline.
 
