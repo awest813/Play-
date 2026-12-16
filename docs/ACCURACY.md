@@ -34,6 +34,7 @@ applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
 | EE: a branch in another branch's delay slot. When both are taken, one instruction runs at the first target, then the second branch is taken; when the first isn't taken, the second runs as an ordinary branch | `cpu/ee/branchdelay`; `bc1tl` in `cpu/ee_fpu/branchdelay` | 56 |
 | EE MMI: add the missing `PADSBH` (it was decoded as illegal) | `cpu/ee_simd/arithmetic` | 57 |
 | EE MMI: add the missing `PMADDW`, `PMSUBW`, `PMADDUW`, `PMSUBH`, `PDIVUW`, `PMTHL.LW` and `PMFHL.SLW` (saturates HI:LO to a signed 32-bit value); `PHMADH`/`PHMSBH` leave the upper product (inverted for `PHMSBH`) in the second word of LO/HI, as on hardware | `cpu/ee_simd/muldiv` | 58 |
+| VIF FIFO: when the VIF stalls on an `i` bit, the DMA keeps filling the FIFO (8 qwords on VIF0, 16 on VIF1) and can finish; the FIFO is drained when `FBRST.STC` clears the stall or the next transfer arrives. `FBRST.RST` empties the FIFO | `dma/vif/intstall` | 59 |
 
 ## Known failures
 
@@ -43,5 +44,4 @@ applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
 | `cpu/ee_cop0/performance` | Performance counters only update between blocks | 3.5 |
 | `cpu/ee_fpu/*` | FPU rounding, clamping and flag differences | 3.4 |
 | `vu/lower/efu`, `vu/games/triace` | EFU series precision, last-bit rounding of the VU multiply/add, exponent-255 operands | 3.2 / 3.4 |
-| `dma/vif/intstall` | On hardware the DMA finishes into the VIF FIFO while the VIF is stalled on an `i` bit; Play stops the DMA | 3.3 |
 | `cpu/iop/lsudelay`, IOP kernel tests | IOP load delay and HLE kernel behaviour | Phase 4 |

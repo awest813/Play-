@@ -129,7 +129,8 @@ protected:
 
 	enum
 	{
-		FIFO_SIZE = 0x100
+		FIFO_SIZE = 0x100,
+		VIF0_FIFO_CAPACITY = 0x80,
 	};
 
 	class CFifoStream
@@ -326,6 +327,8 @@ protected:
 	};
 
 	void ProcessFifoWrite(uint32, uint32);
+	void ProcessFifo();
+	uint32 FillFifo(uint32, uint32, bool);
 
 	void ProcessPacket(StreamType&);
 	virtual void ExecuteCommand(StreamType&, CODE);

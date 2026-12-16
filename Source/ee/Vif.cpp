@@ -218,10 +218,11 @@ void CVif::SetRegister(uint32 address, uint32 value)
 		case VIF1_FBRST:
 			if(value & FBRST_RST)
 			{
-				//TODO: Reset FIFO
 				m_CODE <<= 0;
 				m_STAT <<= 0;
 				m_NUM = 0;
+				m_fifoIndex = 0;
+				m_stream.Reset();
 			}
 			if(value & FBRST_FBK || value & FBRST_STP)
 			{
@@ -237,6 +238,11 @@ void CVif::SetRegister(uint32 address, uint32 value)
 				m_STAT.nINT = 0;
 				m_STAT.nER0 = 0;
 				m_STAT.nER1 = 0;
+				if(m_fifoIndex != 0)
+				{
+					//Resume with the data the DMA left in the FIFO while we were stalled
+					ProcessFifo();
+				}
 			}
 			break;
 		case VIF0_ERR:
@@ -376,6 +382,17 @@ uint32 CVif::ReceiveDMA(uint32 address, uint32 qwc, uint32 unused, bool tagInclu
 	                          m_number, address, qwc, static_cast<int>(tagIncluded));
 #endif
 
+	if(m_fifoIndex != 0)
+	{
+		//Data that went into the FIFO earlier comes before this transfer
+		ProcessFifo();
+		if(m_fifoIndex != 0)
+		{
+			//Still stalled, keep filling the FIFO
+			return FillFifo(address, qwc, tagIncluded);
+		}
+	}
+
 	m_stream.SetDmaParams(address, qwc * 0x10, tagIncluded);
 
 	ProcessPacket(m_stream);
@@ -384,7 +401,53 @@ uint32 CVif::ReceiveDMA(uint32 address, uint32 qwc, uint32 unused, bool tagInclu
 	assert((remainingSize & 0x0F) == 0);
 	remainingSize /= 0x10;
 
-	return qwc - remainingSize;
+	uint32 transferred = qwc - remainingSize;
+	if((remainingSize != 0) && m_STAT.nVIS && !m_stream.IsTagIncluded())
+	{
+		//Stalled on an interrupt: the DMA keeps going until the FIFO is full
+		//(ps2autotests dma/vif/intstall)
+		transferred += FillFifo(address + (transferred * 0x10), remainingSize, false);
+	}
+
+	return transferred;
+}
+
+uint32 CVif::FillFifo(uint32 address, uint32 qwc, bool tagIncluded)
+{
+	if(tagIncluded)
+	{
+		//The FIFO holds VIF data only, leave the tag's qword to the DMA
+		return 0;
+	}
+	uint32 fifoCapacity = (m_number == 0) ? VIF0_FIFO_CAPACITY : FIFO_SIZE;
+	assert(m_fifoIndex <= fifoCapacity);
+	uint32 count = std::min<uint32>(qwc, (fifoCapacity - m_fifoIndex) / 0x10);
+	if(count == 0)
+	{
+		return 0;
+	}
+	const uint8* source = nullptr;
+	if(address & 0x80000000)
+	{
+		source = m_spr + (address & (PS2::EE_SPR_SIZE - 1));
+	}
+	else
+	{
+		source = m_ram + (address & (PS2::EE_RAM_SIZE - 1));
+	}
+	memcpy(m_fifoBuffer + m_fifoIndex, source, count * 0x10);
+	m_fifoIndex += count * 0x10;
+	return count;
+}
+
+void CVif::ProcessFifo()
+{
+	m_stream.SetFifoParams(m_fifoBuffer, m_fifoIndex);
+	ProcessPacket(m_stream);
+	uint32 newIndex = m_stream.GetRemainingDmaTransferSize();
+	uint32 discardSize = m_fifoIndex - newIndex;
+	memmove(m_fifoBuffer, m_fifoBuffer + discardSize, newIndex);
+	m_fifoIndex = newIndex;
 }
 
 bool CVif::IsWaitingForProgramEnd() const
@@ -404,12 +467,7 @@ void CVif::ProcessFifoWrite(uint32 address, uint32 value)
 	if(index == 3)
 	{
 		m_fifoIndex += 0x10;
-		m_stream.SetFifoParams(m_fifoBuffer, m_fifoIndex);
-		ProcessPacket(m_stream);
-		uint32 newIndex = m_stream.GetRemainingDmaTransferSize();
-		uint32 discardSize = m_fifoIndex - newIndex;
-		memmove(m_fifoBuffer, m_fifoBuffer + discardSize, newIndex);
-		m_fifoIndex = newIndex;
+		ProcessFifo();
 	}
 }
 
