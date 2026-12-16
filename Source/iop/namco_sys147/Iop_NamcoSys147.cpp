@@ -5,6 +5,7 @@
 #include "PathUtils.h"
 #include "AppConfig.h"
 #include "PS2VM_Preferences.h"
+#include "core/Settings.h"
 
 using namespace Iop;
 using namespace Iop::Namco;
@@ -60,10 +61,10 @@ CSys147::CSys147(CSifMan& sifMan, const std::string& gameId)
 	sifMan.RegisterModule(MODULE_ID_201, &m_module201);
 	sifMan.RegisterModule(MODULE_ID_99, &m_module99);
 
-	if(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_PS2_ARCADE_IO_SERVER_ENABLED))
+	if(Play::Settings::Get(Play::Settings::ARCADE_IO_SERVER_ENABLED))
 	{
 		fs::path logPath = CAppConfig::GetInstance().GetBasePath() / "arcade_io_server.log";
-		uint16 port = CAppConfig::GetInstance().GetPreferenceInteger(PREF_PS2_ARCADE_IO_SERVER_PORT);
+		uint16 port = Play::Settings::Get(Play::Settings::ARCADE_IO_SERVER_PORT);
 		m_ioServer = std::make_unique<Framework::CHttpServer>(port, std::bind(&CSys147::HandleIoServerRequest, this, std::placeholders::_1), logPath);
 	}
 }

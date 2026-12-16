@@ -24,6 +24,7 @@ endif()
 add_executable(PlayUnitTests
 	ArcadeDefinitionTests.cpp
 	CoreTests.cpp
+	SettingsTests.cpp
 	Main.cpp
 	SaveStateTests.cpp
 	StateManifestTests.cpp

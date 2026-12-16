@@ -11,6 +11,7 @@
 #include "GsPixelFormats.h"
 #include "string_format.h"
 #include "ThreadUtils.h"
+#include "../core/Settings.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -81,7 +82,7 @@ CGSHandler::CGSHandler(bool gsThreaded)
 {
 	RegisterPreferences();
 
-	m_presentationParams.mode = static_cast<PRESENTATION_MODE>(CAppConfig::GetInstance().GetPreferenceInteger(PREF_CGSHANDLER_PRESENTATION_MODE));
+	m_presentationParams.mode = static_cast<PRESENTATION_MODE>(Play::Settings::Get(Play::Settings::PRESENTATION_MODE));
 	m_presentationParams.windowWidth = 512;
 	m_presentationParams.windowHeight = 384;
 
@@ -166,9 +167,7 @@ CGSHandler::~CGSHandler()
 
 void CGSHandler::RegisterPreferences()
 {
-	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_CGSHANDLER_PRESENTATION_MODE, CGSHandler::PRESENTATION_MODE_FIT);
-	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREF_CGSHANDLER_GS_RAM_READS_ENABLED, true);
-	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREF_CGSHANDLER_WIDESCREEN, false);
+	Play::Settings::RegisterAll();
 }
 
 void CGSHandler::NotifyPreferencesChanged()
@@ -238,7 +237,7 @@ CGSHandler::PRESENTATION_VIEWPORT CGSHandler::GetPresentationViewport() const
 {
 	PRESENTATION_VIEWPORT viewport;
 	auto sourceSize = std::make_pair(GetCrtWidth(), GetCrtHeight());
-	if(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_CGSHANDLER_WIDESCREEN))
+	if(Play::Settings::Get(Play::Settings::WIDESCREEN))
 	{
 		sourceSize = std::make_pair(1920, 1080);
 	}

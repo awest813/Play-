@@ -3,6 +3,7 @@
 #include <list>
 #include <unordered_map>
 #include "../GSHandler.h"
+#include "../../core/Settings.h"
 #include "../GsDebuggerInterface.h"
 #include "../GsCachedArea.h"
 #include "../GsTextureCache.h"
@@ -11,8 +12,9 @@
 #include "opengl/Shader.h"
 #include "opengl/Resource.h"
 
-#define PREF_CGSH_OPENGL_RESOLUTION_FACTOR "renderer.opengl.resfactor"
-#define PREF_CGSH_OPENGL_FORCEBILINEARTEXTURES "renderer.opengl.forcebilineartextures"
+//Keys of typed settings (see core/Settings.h).
+#define PREF_CGSH_OPENGL_RESOLUTION_FACTOR (Play::Settings::RESOLUTION_FACTOR.key)
+#define PREF_CGSH_OPENGL_FORCEBILINEARTEXTURES (Play::Settings::FORCE_BILINEAR_TEXTURES.key)
 
 #if !defined(GLES_COMPATIBILITY) && !defined(__APPLE__)
 //- Dual source blending is disabled on macOS because it seems to be problematic on

@@ -25,6 +25,7 @@
 #include "EeExecutor.h"
 #include "AppConfig.h"
 #include "PS2VM_Preferences.h"
+#include "core/Settings.h"
 
 #define BIOS_ADDRESS_STATE_BASE 0x4000
 #define BIOS_ADDRESS_STATE_ITEM(a) (BIOS_ADDRESS_STATE_BASE + offsetof(BIOS_STATE, a))
@@ -237,7 +238,7 @@ CPS2OS::CPS2OS(CMIPS& ee, uint8* ram, uint8* bios, uint8* spr, CGSHandler*& gs, 
 	static_assert((BIOS_ADDRESS_INTERRUPT_THREAD_CONTEXT + STACKRES) <= BIOS_ADDRESS_DECI2HANDLER_BASE);
 	static_assert((BIOS_ADDRESS_SEMAPHORE_BASE + (sizeof(SEMAPHORE) * MAX_SEMAPHORE)) <= BIOS_ADDRESS_CUSTOMSYSCALL_BASE, "Semaphore overflow");
 
-	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_SYSTEM_LANGUAGE, static_cast<uint32>(OSD_LANGUAGE::JAPANESE));
+	Play::Settings::RegisterAll();
 }
 
 CPS2OS::~CPS2OS()
@@ -2856,8 +2857,8 @@ void CPS2OS::sc_ReferSemaStatus()
 //4B
 void CPS2OS::sc_GetOsdConfigParam()
 {
-	auto language = static_cast<OSD_LANGUAGE>(CAppConfig::GetInstance().GetPreferenceInteger(PREF_SYSTEM_LANGUAGE));
-	auto widescreenOutput = CAppConfig::GetInstance().GetPreferenceBoolean(PREF_CGSHANDLER_WIDESCREEN);
+	auto language = static_cast<OSD_LANGUAGE>(Play::Settings::Get(Play::Settings::SYSTEM_LANGUAGE));
+	auto widescreenOutput = Play::Settings::Get(Play::Settings::WIDESCREEN);
 
 	auto configParam = make_convertible<OSDCONFIGPARAM>(0);
 	configParam.version = static_cast<uint32>(OSD_VERSION::V2_EXT);

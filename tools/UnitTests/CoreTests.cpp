@@ -6,6 +6,7 @@
 #include <thread>
 #include "MemStream.h"
 #include "core/Core.h"
+#include "core/Settings.h"
 #include "gs/GSH_Null.h"
 #include "TestEnvironment.h"
 //Last: doctest defines short macros (MESSAGE...) that clash with Play's names.
@@ -223,4 +224,12 @@ TEST_CASE("CCore saves and loads states through streams")
 	broken.Seek(0, Framework::STREAM_SEEK_SET);
 	CHECK_FALSE(fixture.m_core.LoadStateFromStream(broken));
 	CHECK(!fixture.m_core.GetLastStateError().empty());
+}
+
+TEST_CASE("Booting a program makes its settings current")
+{
+	CCoreFixture fixture;
+	REQUIRE(fixture.m_core.BootElf(GetBenchProgramPath("ee_int.elf")));
+	CHECK(Play::Settings::GetCurrentGame() == "ee_int.elf");
+	Play::Settings::SetCurrentGame("");
 }

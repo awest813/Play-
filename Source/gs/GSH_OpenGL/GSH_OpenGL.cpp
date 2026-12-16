@@ -7,6 +7,7 @@
 #include "../GsPixelFormats.h"
 #include "../GsTransferRange.h"
 #include "GSH_OpenGL.h"
+#include "../../core/Settings.h"
 
 #ifdef USE_DUALSOURCE_BLENDING
 //Dual source blending constants
@@ -256,8 +257,6 @@ void CGSH_OpenGL::LoadState(Framework::CZipArchiveReader& archive)
 void CGSH_OpenGL::RegisterPreferences()
 {
 	CGSHandler::RegisterPreferences();
-	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_CGSH_OPENGL_RESOLUTION_FACTOR, 1);
-	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREF_CGSH_OPENGL_FORCEBILINEARTEXTURES, false);
 }
 
 void CGSH_OpenGL::NotifyPreferencesChangedImpl()
@@ -272,8 +271,8 @@ void CGSH_OpenGL::NotifyPreferencesChangedImpl()
 
 void CGSH_OpenGL::LoadPreferences()
 {
-	m_fbScale = CAppConfig::GetInstance().GetPreferenceInteger(PREF_CGSH_OPENGL_RESOLUTION_FACTOR);
-	m_forceBilinearTextures = CAppConfig::GetInstance().GetPreferenceBoolean(PREF_CGSH_OPENGL_FORCEBILINEARTEXTURES);
+	m_fbScale = Play::Settings::Get(Play::Settings::RESOLUTION_FACTOR);
+	m_forceBilinearTextures = Play::Settings::Get(Play::Settings::FORCE_BILINEAR_TEXTURES);
 }
 
 void CGSH_OpenGL::InitializeRC()

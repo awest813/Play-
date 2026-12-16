@@ -32,6 +32,7 @@
 #include "Log.h"
 #include "DiskUtils.h"
 #include "GameConfig.h"
+#include "core/Settings.h"
 #ifdef __ANDROID__
 #include "android/JavaVM.h"
 #endif
@@ -93,14 +94,9 @@ CPS2VM::CPS2VM()
 
 	Framework::PathUtils::EnsurePathExists(GetStateDirectoryPath());
 
-	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE, true);
+	Play::Settings::RegisterAll();
 	ReloadFrameRateLimitImpl();
-
-	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_AUDIO_SPUBLOCKCOUNT, 100);
 	ReloadSpuBlockCountImpl();
-
-	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREF_PS2_ARCADE_IO_SERVER_ENABLED, false);
-	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_PS2_ARCADE_IO_SERVER_PORT, 9876);
 }
 
 //////////////////////////////////////////////////
@@ -244,7 +240,7 @@ void CPS2VM::ReloadFrameRateLimitImpl()
 		hRefreshRate = m_ee->m_gs->GetCrtHSyncFrequency();
 		vRefreshRate = m_ee->m_gs->GetCrtFrameRate();
 	}
-	bool limitFrameRate = CAppConfig::GetInstance().GetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE);
+	bool limitFrameRate = Play::Settings::Get(Play::Settings::LIMIT_FRAMERATE);
 	m_frameLimiter.SetFrameRate(limitFrameRate ? vRefreshRate : 0);
 
 	//At 1x scale, IOP runs 8 times slower than EE
@@ -814,7 +810,7 @@ void CPS2VM::ReloadSpuBlockCountImpl()
 {
 	ValidateThreadContext();
 	m_currentSpuBlock = 0;
-	auto spuBlockCount = CAppConfig::GetInstance().GetPreferenceInteger(PREF_AUDIO_SPUBLOCKCOUNT);
+	auto spuBlockCount = Play::Settings::Get(Play::Settings::SPU_BLOCK_COUNT);
 	assert(spuBlockCount <= MAX_BLOCK_COUNT);
 	spuBlockCount = std::min<int>(spuBlockCount, MAX_BLOCK_COUNT);
 	m_spuBlockCount = spuBlockCount;
@@ -1001,6 +997,14 @@ void CPS2VM::ReloadExecutable(const char* executablePath, const CPS2OS::Argument
 void CPS2VM::OnExecutableChange()
 {
 	CGameConfig::ApplyGameConfig(*this);
+	//The game's own settings apply on top of the global ones (step 1.5).
+	Play::Settings::SetCurrentGame(m_ee->m_os->GetExecutableName());
+	ReloadFrameRateLimitImpl();
+	ReloadSpuBlockCount();
+	if(m_ee->m_gs)
+	{
+		m_ee->m_gs->NotifyPreferencesChanged();
+	}
 }
 
 void CPS2VM::OnCrtModeChange()

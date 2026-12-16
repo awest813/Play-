@@ -13,6 +13,7 @@
 #include "vulkan/StructDefs.h"
 #include "vulkan/StructChain.h"
 #include "vulkan/Utils.h"
+#include "../../core/Settings.h"
 
 #define LOG_NAME ("gsh_vulkan")
 
@@ -1468,7 +1469,7 @@ void CGSH_Vulkan::ProcessHostToLocalTransfer()
 
 void CGSH_Vulkan::ProcessLocalToHostTransfer()
 {
-	bool readsEnabled = CAppConfig::GetInstance().GetPreferenceBoolean(PREF_CGSHANDLER_GS_RAM_READS_ENABLED);
+	bool readsEnabled = Play::Settings::Get(Play::Settings::GS_RAM_READS_ENABLED);
 	if(readsEnabled)
 	{
 		m_draw->FlushRenderPass();

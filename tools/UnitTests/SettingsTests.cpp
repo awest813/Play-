@@ -1,0 +1,134 @@
+//Typed settings registry (overhaul plan step 1.5).
+#include <fstream>
+#include <set>
+#include <sstream>
+#include "AppConfig.h"
+#include "PS2VM_Preferences.h"
+#include "core/Settings.h"
+//Last: doctest defines short macros (MESSAGE...) that clash with Play's names.
+#include <doctest/doctest.h>
+
+using namespace Play;
+
+namespace
+{
+	//Restores the global value and the current game after a test.
+	class CSettingsFixture
+	{
+	public:
+		CSettingsFixture()
+		{
+			Settings::RegisterAll();
+			m_limitFrameRate = Settings::Get(Settings::LIMIT_FRAMERATE);
+			m_spuBlockCount = Settings::Get(Settings::SPU_BLOCK_COUNT);
+		}
+
+		~CSettingsFixture()
+		{
+			Settings::SetCurrentGame("");
+			Settings::Set(Settings::LIMIT_FRAMERATE, m_limitFrameRate);
+			Settings::Set(Settings::SPU_BLOCK_COUNT, m_spuBlockCount);
+		}
+
+	private:
+		bool m_limitFrameRate = true;
+		int32 m_spuBlockCount = 0;
+	};
+}
+
+TEST_CASE("Settings keep the keys of the old preferences")
+{
+	//Existing configuration files store values under these keys.
+	CHECK(std::string(Settings::LIMIT_FRAMERATE.key) == PREF_PS2_LIMIT_FRAMERATE);
+	CHECK(std::string(Settings::SPU_BLOCK_COUNT.key) == PREF_AUDIO_SPUBLOCKCOUNT);
+	CHECK(std::string(Settings::SYSTEM_LANGUAGE.key) == PREF_SYSTEM_LANGUAGE);
+	CHECK(std::string(Settings::RESOLUTION_FACTOR.key) == "renderer.opengl.resfactor");
+
+	std::set<std::string> keys;
+	for(const auto& setting : Settings::GetAll())
+	{
+		CHECK(keys.insert(setting.key).second);
+	}
+}
+
+TEST_CASE("Settings read the global value")
+{
+	CSettingsFixture fixture;
+	Settings::Set(Settings::LIMIT_FRAMERATE, false);
+	CHECK_FALSE(Settings::Get(Settings::LIMIT_FRAMERATE));
+	CHECK_FALSE(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE));
+	Settings::Set(Settings::LIMIT_FRAMERATE, true);
+	CHECK(Settings::Get(Settings::LIMIT_FRAMERATE));
+}
+
+TEST_CASE("A game's overrides apply while it runs")
+{
+	CSettingsFixture fixture;
+	const std::string gameId = "SLUS_999.99";
+	fs::remove(Settings::GetGameSettingsPath(gameId));
+
+	Settings::Set(Settings::SPU_BLOCK_COUNT, 100);
+	Settings::SetCurrentGame(gameId);
+	CHECK(Settings::GetCurrentGame() == gameId);
+	CHECK_FALSE(Settings::HasGameOverride(Settings::SPU_BLOCK_COUNT.key));
+
+	Settings::SetGameOverride(Settings::SPU_BLOCK_COUNT, 44);
+	CHECK(Settings::Get(Settings::SPU_BLOCK_COUNT) == 44);
+	//The global value is untouched.
+	CHECK(CAppConfig::GetInstance().GetPreferenceInteger(PREF_AUDIO_SPUBLOCKCOUNT) == 100);
+
+	//Saved at once, and read back when the game runs again.
+	REQUIRE(fs::exists(Settings::GetGameSettingsPath(gameId)));
+	Settings::SetCurrentGame("");
+	CHECK(Settings::Get(Settings::SPU_BLOCK_COUNT) == 100);
+	Settings::SetCurrentGame(gameId);
+	CHECK(Settings::Get(Settings::SPU_BLOCK_COUNT) == 44);
+
+	Settings::ClearGameOverride(Settings::SPU_BLOCK_COUNT.key);
+	CHECK(Settings::Get(Settings::SPU_BLOCK_COUNT) == 100);
+	fs::remove(Settings::GetGameSettingsPath(gameId));
+}
+
+TEST_CASE("Global-only settings cannot be overridden per game")
+{
+	CSettingsFixture fixture;
+	CHECK_THROWS(Settings::SetGameOverride(Settings::LIMIT_FRAMERATE, false)); //No game running
+	Settings::SetCurrentGame("SLUS_999.98");
+	CHECK_THROWS(Settings::SetGameOverride(Settings::ARCADE_IO_SERVER_PORT, 1234));
+	CHECK_FALSE(fs::exists(Settings::GetGameSettingsPath("SLUS_999.98")));
+}
+
+TEST_CASE("A game's settings file is plain TOML and survives bad input")
+{
+	CSettingsFixture fixture;
+	const std::string gameId = "SLES_123.45";
+	auto path = Settings::GetGameSettingsPath(gameId);
+	fs::create_directories(path.parent_path());
+	{
+		std::ofstream output(path);
+		output << "[settings]\n\"ps2.limitframerate\" = false\n\"some.future.key\" = 3\n\"audio.spublockcount\" = \"not a number\"\n";
+	}
+	Settings::Set(Settings::SPU_BLOCK_COUNT, 100);
+	Settings::SetCurrentGame(gameId);
+	CHECK_FALSE(Settings::Get(Settings::LIMIT_FRAMERATE));
+	//A value of the wrong type is ignored.
+	CHECK(Settings::Get(Settings::SPU_BLOCK_COUNT) == 100);
+
+	//Keys this build does not know survive a save.
+	Settings::SetGameOverride(Settings::WIDESCREEN, true);
+	std::stringstream text;
+	text << std::ifstream(path).rdbuf();
+	CHECK(text.str().find("some.future.key") != std::string::npos);
+
+	//A damaged file is ignored, not fatal.
+	{
+		std::ofstream output(path);
+		output << "this is [ not toml";
+	}
+	Settings::SetCurrentGame(gameId);
+	CHECK(Settings::Get(Settings::LIMIT_FRAMERATE) == CAppConfig::GetInstance().GetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE));
+	fs::remove(path);
+
+	//Game ids become safe file names.
+	CHECK(Settings::GetGameSettingsPath("../evil/SLUS;1").filename() == ".._evil_SLUS_1.toml");
+}
