@@ -91,6 +91,9 @@ namespace Play
 		BOOT_RESULT BootDisc(const fs::path&);
 		//Runs an IOP module (.irx) on its own, as the test tools do.
 		BOOT_RESULT BootIopModule(const fs::path&);
+		//Boots an arcade machine from its definition, a file name in the app's
+		//arcadedefs directory (see core/arcade/ArcadeMachine.h).
+		BOOT_RESULT BootArcade(const fs::path& arcadeDefFilename);
 
 		void Resume();
 		void Pause();

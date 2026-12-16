@@ -3,7 +3,7 @@
 #include "AppConfig.h"
 #include "PS2VM.h"
 #include "PS2VM_Preferences.h"
-#include "../ArcadeDefinition.h"
+#include "ArcadeDefinition.h"
 
 #include "iop/namco_sys147/Iop_NamcoNANDDevice.h"
 #include "iop/namco_sys147/Iop_NamcoSys147.h"

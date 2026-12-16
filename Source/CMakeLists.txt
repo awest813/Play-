@@ -140,6 +140,21 @@ if(TARGET lzma AND "undefined" IN_LIST PLAY_SANITIZERS AND NOT MSVC)
 	target_compile_options(lzma PRIVATE -fno-sanitize=alignment)
 endif()
 
+# Arcade machine definitions (core/arcade) are JSON.
+find_package(nlohmann_json QUIET)
+if(NOT nlohmann_json_FOUND)
+	if(NOT TARGET nlohmann_json)
+		add_subdirectory(
+			${CMAKE_CURRENT_SOURCE_DIR}/../deps/Dependencies/nlohmann_json
+			${CMAKE_CURRENT_BINARY_DIR}/nlohmann_json
+			EXCLUDE_FROM_ALL
+		)
+	endif()
+	list(APPEND PROJECT_LIBS nlohmann_json)
+else()
+	list(APPEND PROJECT_LIBS nlohmann_json::nlohmann_json)
+endif()
+
 if(NOT TARGET tomlplusplus)
 	add_subdirectory(
 		${CMAKE_CURRENT_SOURCE_DIR}/../deps/tomlplusplus/
@@ -550,6 +565,14 @@ set(COMMON_SRC_FILES
 	states/RegisterStateCollectionFile.h
 	states/RegisterStateFile.cpp
 	states/RegisterStateFile.h
+	core/arcade/ArcadeDefinition.h
+	core/arcade/ArcadeDriver.h
+	core/arcade/ArcadeMachine.cpp
+	core/arcade/ArcadeMachine.h
+	core/arcade/NamcoSys147Driver.cpp
+	core/arcade/NamcoSys147Driver.h
+	core/arcade/NamcoSys246Driver.cpp
+	core/arcade/NamcoSys246Driver.h
 	core/Core.cpp
 	core/Core.h
 	states/StateManifest.cpp

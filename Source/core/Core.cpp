@@ -7,6 +7,7 @@
 #include "StdStreamUtils.h"
 #include "ee/PS2OS.h"
 #include "iop/IopBios.h"
+#include "arcade/ArcadeMachine.h"
 
 using namespace Play;
 
@@ -126,6 +127,24 @@ CCore::BOOT_RESULT CCore::BootIopModule(const fs::path& path)
 		                });
 		            iopBios->StartModule(CIopBios::MODULESTARTREQUEST_SOURCE::REMOTE, rootModuleId, "", nullptr, 0);
 	            });
+}
+
+CCore::BOOT_RESULT CCore::BootArcade(const fs::path& arcadeDefFilename)
+{
+	CCore::BOOT_RESULT result;
+	m_virtualMachine->Pause();
+	m_moduleStartedConnection.reset();
+	try
+	{
+		//Resets the machine itself, with the arcade boards' larger memories.
+		ArcadeMachine::Boot(m_virtualMachine.get(), arcadeDefFilename);
+		result.succeeded = true;
+	}
+	catch(const std::exception& exception)
+	{
+		result.error = exception.what();
+	}
+	return result;
 }
 
 void CCore::Resume()
