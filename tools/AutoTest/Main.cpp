@@ -1,12 +1,12 @@
 #include <algorithm>
+#include <cstring>
 #include <random>
-#include "PS2VM.h"
-#include "PS2VM_Preferences.h"
+#include <set>
 #include "AppConfig.h"
+#include "core/Core.h"
 #include "filesystem_def.h"
 #include "StdStream.h"
 #include "StdStreamUtils.h"
-#include "iop/IopBios.h"
 #include "string_format.h"
 #include "JUnitTestReportWriter.h"
 #include "GoldenRecord.h"
@@ -158,79 +158,45 @@ uint64 HashFile(const fs::path& path)
 	return XXH3_64bits(data.data(), data.size());
 }
 
-//Runs the emulator until the recorder stops, then shuts it down.
-void RunVirtualMachine(CPS2VM& virtualMachine, CTraceRecorder& recorder)
+enum class TEST_KIND
 {
-	virtualMachine.Resume();
-	recorder.WaitForStop();
-	virtualMachine.Pause();
-	virtualMachine.GetGSHandler()->SetTraceListener(nullptr);
-	virtualMachine.DestroySoundHandler();
-	virtualMachine.DestroyGSHandler();
-	virtualMachine.Destroy();
-}
+	EE_PROGRAM,
+	IOP_MODULE,
+};
 
-void SetupVirtualMachine(CPS2VM& virtualMachine, CTraceRecorder& recorder, const std::string& gsHandlerName)
+void ExecuteTest(TEST_KIND kind, const fs::path& testFilePath, const fs::path& resultFilePath, const OPTIONS& options, CTraceRecorder& recorder)
 {
+	Play::CCore core;
 	//Speed only: results do not depend on the frame limiter.
-	//Set before Initialize(): the emulation thread reads it when it starts.
-	CAppConfig::GetInstance().SetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE, false);
-	virtualMachine.Initialize();
-	virtualMachine.CreateGSHandler(GetGsHandlerFactoryFunction(gsHandlerName));
-	virtualMachine.CreateSoundHandler([&recorder]() { return new CHashingSoundHandler(recorder); });
-	virtualMachine.GetGSHandler()->SetTraceListener(&recorder);
+	core.SetFrameRateUnlimited(true);
+	core.SetVideoHandler(GetGsHandlerFactoryFunction(options.gsHandlerName));
+	core.SetAudioHandler([&recorder]() { return new CHashingSoundHandler(recorder); });
+	core.GetVideoHandler()->SetTraceListener(&recorder);
+
+	auto frameConnection = core.OnNewFrame.Connect([&]() { recorder.OnNewFrame(core); });
+	auto exitConnection = core.OnProgramExit.Connect([&]() { recorder.Stop(core, TEST_OUTCOME::EXITED); });
+
+	auto bootResult = (kind == TEST_KIND::EE_PROGRAM) ? core.BootElf(testFilePath) : core.BootIopModule(testFilePath);
+	if(!bootResult)
+	{
+		throw std::runtime_error(string_format("Failed to boot '%s': %s", testFilePath.string().c_str(), bootResult.error.c_str()));
+	}
+	core.SetProgramOutput(std::make_unique<Framework::CStdStream>(resultFilePath.string().c_str(), "wb"));
+
+	core.Resume();
+	recorder.WaitForStop();
+	core.Pause();
+	core.GetVideoHandler()->SetTraceListener(nullptr);
 }
 
 void ExecuteEeTest(const fs::path& testFilePath, const fs::path& resultFilePath, const OPTIONS& options, CTraceRecorder& recorder)
 {
-	auto resultStream = new Framework::CStdStream(resultFilePath.string().c_str(), "wb");
-
-	CPS2VM virtualMachine;
-	SetupVirtualMachine(virtualMachine, recorder, options.gsHandlerName);
-	auto frameConnection = virtualMachine.OnNewFrame.Connect(
-	    [&]() { recorder.OnNewFrame(virtualMachine); });
-	auto exitConnection = virtualMachine.m_ee->m_os->OnRequestExit.Connect(
-	    [&]() { recorder.Stop(virtualMachine, TEST_OUTCOME::EXITED); });
-	virtualMachine.m_ee->m_os->BootFromFile(testFilePath);
-	{
-		auto iopOs = dynamic_cast<CIopBios*>(virtualMachine.m_iop->m_bios.get());
-		iopOs->GetIoman()->SetFileStream(Iop::CIoman::FID_STDOUT, resultStream);
-	}
-	RunVirtualMachine(virtualMachine, recorder);
+	ExecuteTest(TEST_KIND::EE_PROGRAM, testFilePath, resultFilePath, options, recorder);
 }
 
 void ExecuteIopTest(const fs::path& testFilePath, const fs::path& resultFilePath, const OPTIONS& options, CTraceRecorder& recorder)
 {
-	//Read in the module data
-	std::vector<uint8> moduleData;
-	{
-		auto moduleStream = Framework::CreateInputStdStream(testFilePath.native());
-		auto length = moduleStream.GetLength();
-		moduleData.resize(length);
-		moduleStream.Read(moduleData.data(), length);
-	}
-
-	auto resultStream = new Framework::CStdStream(resultFilePath.string().c_str(), "wb");
-
-	CIopBios::ModuleStartedEvent::Connection moduleConnection;
-	CPS2VM virtualMachine;
-	SetupVirtualMachine(virtualMachine, recorder, options.gsHandlerName);
-	auto frameConnection = virtualMachine.OnNewFrame.Connect(
-	    [&]() { recorder.OnNewFrame(virtualMachine); });
-	{
-		auto iopOs = dynamic_cast<CIopBios*>(virtualMachine.m_iop->m_bios.get());
-		int32 rootModuleId = iopOs->LoadModuleFromHost(moduleData.data());
-		moduleConnection = iopOs->OnModuleStarted.Connect(
-		    [&, rootModuleId](uint32 moduleId) {
-			    if(rootModuleId == moduleId)
-			    {
-				    recorder.Stop(virtualMachine, TEST_OUTCOME::EXITED);
-			    }
-		    });
-		iopOs->StartModule(CIopBios::MODULESTARTREQUEST_SOURCE::REMOTE, rootModuleId, "", nullptr, 0);
-		iopOs->GetIoman()->SetFileStream(Iop::CIoman::FID_STDOUT, resultStream);
-	}
-	RunVirtualMachine(virtualMachine, recorder);
+	ExecuteTest(TEST_KIND::IOP_MODULE, testFilePath, resultFilePath, options, recorder);
 }
 
 fs::path GetResultFilePath(const fs::path& testPath, const OPTIONS& options)

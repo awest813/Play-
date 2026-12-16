@@ -1,0 +1,215 @@
+#include "Core.h"
+#include <vector>
+#include "AppConfig.h"
+#include "PS2VM.h"
+#include "PS2VM_Preferences.h"
+#include "Stream.h"
+#include "StdStreamUtils.h"
+#include "ee/PS2OS.h"
+#include "iop/IopBios.h"
+
+using namespace Play;
+
+CCore::CCore()
+    : m_virtualMachine(std::make_unique<CPS2VM>())
+{
+	m_virtualMachine->Initialize();
+	m_connections.push_back(m_virtualMachine->OnNewFrame.Connect([this]() { OnNewFrame(); }));
+	ConnectProgramEvents();
+}
+
+CCore::~CCore()
+{
+	m_virtualMachine->Pause();
+	m_moduleStartedConnection.reset();
+	m_connections.clear();
+	m_virtualMachine->DestroyPadHandler();
+	m_virtualMachine->DestroySoundHandler();
+	m_virtualMachine->DestroyGSHandler();
+	m_virtualMachine->Destroy();
+}
+
+void CCore::ConnectProgramEvents()
+{
+	m_connections.push_back(m_virtualMachine->m_ee->m_os->OnRequestExit.Connect([this]() { OnProgramExit(); }));
+}
+
+void CCore::SetVideoHandler(const CGSHandler::FactoryFunction& factory)
+{
+	if(m_virtualMachine->GetGSHandler()) m_virtualMachine->DestroyGSHandler();
+	m_virtualMachine->CreateGSHandler(factory);
+}
+
+void CCore::SetInputHandler(const CPadHandler::FactoryFunction& factory)
+{
+	if(m_virtualMachine->GetPadHandler()) m_virtualMachine->DestroyPadHandler();
+	m_virtualMachine->CreatePadHandler(factory);
+}
+
+void CCore::SetAudioHandler(const CSoundHandler::FactoryFunction& factory)
+{
+	if(m_virtualMachine->GetSoundHandler()) m_virtualMachine->DestroySoundHandler();
+	m_virtualMachine->CreateSoundHandler(factory);
+}
+
+CGSHandler* CCore::GetVideoHandler()
+{
+	return m_virtualMachine->GetGSHandler();
+}
+
+CPadHandler* CCore::GetInputHandler()
+{
+	return m_virtualMachine->GetPadHandler();
+}
+
+CSoundHandler* CCore::GetAudioHandler()
+{
+	return m_virtualMachine->GetSoundHandler();
+}
+
+template <typename BootFunction>
+static CCore::BOOT_RESULT Boot(CPS2VM& virtualMachine, Framework::CSignal<void(uint32)>::Connection& moduleConnection, const BootFunction& bootFunction)
+{
+	CCore::BOOT_RESULT result;
+	virtualMachine.Pause();
+	moduleConnection.reset();
+	try
+	{
+		virtualMachine.Reset();
+		bootFunction();
+		result.succeeded = true;
+	}
+	catch(const std::exception& exception)
+	{
+		result.error = exception.what();
+	}
+	catch(...)
+	{
+		result.error = "Unknown error.";
+	}
+	return result;
+}
+
+CCore::BOOT_RESULT CCore::BootElf(const fs::path& path)
+{
+	return Boot(*m_virtualMachine, m_moduleStartedConnection,
+	            [&]() { m_virtualMachine->m_ee->m_os->BootFromFile(path); });
+}
+
+CCore::BOOT_RESULT CCore::BootDisc(const fs::path& path)
+{
+	//The reset in Boot() mounts the disc set here.
+	CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, path);
+	return Boot(*m_virtualMachine, m_moduleStartedConnection,
+	            [&]() { m_virtualMachine->m_ee->m_os->BootFromCDROM(); });
+}
+
+CCore::BOOT_RESULT CCore::BootIopModule(const fs::path& path)
+{
+	return Boot(*m_virtualMachine, m_moduleStartedConnection,
+	            [&]() {
+		            std::vector<uint8> moduleData;
+		            {
+			            auto stream = Framework::CreateInputStdStream(path.native());
+			            moduleData.resize(stream.GetLength());
+			            if(!moduleData.empty()) stream.Read(moduleData.data(), moduleData.size());
+		            }
+		            auto iopBios = dynamic_cast<CIopBios*>(m_virtualMachine->m_iop->m_bios.get());
+		            int32 rootModuleId = iopBios->LoadModuleFromHost(moduleData.data());
+		            if(rootModuleId < 0)
+		            {
+			            throw std::runtime_error("Not a valid IOP module.");
+		            }
+		            m_moduleStartedConnection = iopBios->OnModuleStarted.Connect(
+		                [this, rootModuleId](uint32 moduleId) {
+			                if(moduleId == static_cast<uint32>(rootModuleId)) OnProgramExit();
+		                });
+		            iopBios->StartModule(CIopBios::MODULESTARTREQUEST_SOURCE::REMOTE, rootModuleId, "", nullptr, 0);
+	            });
+}
+
+void CCore::Resume()
+{
+	m_virtualMachine->Resume();
+}
+
+void CCore::Pause()
+{
+	m_virtualMachine->Pause();
+}
+
+bool CCore::IsRunning() const
+{
+	return m_virtualMachine->GetStatus() == CVirtualMachine::RUNNING;
+}
+
+void CCore::SetFrameRateUnlimited(bool unlimited)
+{
+	CAppConfig::GetInstance().SetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE, !unlimited);
+	//The emulation thread reads the limit when a program starts and when the
+	//video mode changes. While paused, it can be applied now.
+	//TODO (step 1.3): apply it on the emulation thread at any time.
+	if(!IsRunning()) m_virtualMachine->ReloadFrameRateLimit();
+}
+
+std::future<bool> CCore::SaveState(const fs::path& path)
+{
+	return m_virtualMachine->SaveState(path);
+}
+
+std::future<bool> CCore::LoadState(const fs::path& path)
+{
+	return m_virtualMachine->LoadState(path);
+}
+
+fs::path CCore::GetStateSlotPath(unsigned int slot) const
+{
+	return m_virtualMachine->GenerateStatePath(slot);
+}
+
+std::string CCore::GetLastStateError() const
+{
+	return m_virtualMachine->GetLastStateError();
+}
+
+std::string CCore::GetExecutableName() const
+{
+	return m_virtualMachine->m_ee->m_os->GetExecutableName();
+}
+
+CCore::CPU_UTILISATION CCore::GetCpuUtilisation() const
+{
+	auto info = m_virtualMachine->GetCpuUtilisationInfo();
+	CPU_UTILISATION result;
+	result.eeTotalTicks = info.eeTotalTicks;
+	result.eeIdleTicks = info.eeIdleTicks;
+	result.iopTotalTicks = info.iopTotalTicks;
+	result.iopIdleTicks = info.iopIdleTicks;
+	return result;
+}
+
+CCore::MEMORY_SPAN CCore::GetMemory(MEMORY_REGION region)
+{
+	switch(region)
+	{
+	case MEMORY_REGION::EE_RAM:
+		return {m_virtualMachine->m_ee->m_ram, PS2::EE_BASE_RAM_SIZE};
+	case MEMORY_REGION::IOP_RAM:
+		return {m_virtualMachine->m_iop->m_ram, PS2::IOP_BASE_RAM_SIZE};
+	case MEMORY_REGION::SPU_RAM:
+		return {m_virtualMachine->m_iop->m_spuRam, PS2::SPU_RAM_SIZE};
+	}
+	return {};
+}
+
+void CCore::SetProgramOutput(std::unique_ptr<Framework::CStream> stream)
+{
+	auto iopBios = dynamic_cast<CIopBios*>(m_virtualMachine->m_iop->m_bios.get());
+	//The I/O manager takes ownership of the stream.
+	iopBios->GetIoman()->SetFileStream(Iop::CIoman::FID_STDOUT, stream.release());
+}
+
+CPS2VM& CCore::GetVirtualMachine()
+{
+	return *m_virtualMachine;
+}

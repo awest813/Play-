@@ -550,6 +550,8 @@ set(COMMON_SRC_FILES
 	states/RegisterStateCollectionFile.h
 	states/RegisterStateFile.cpp
 	states/RegisterStateFile.h
+	core/Core.cpp
+	core/Core.h
 	states/StateManifest.cpp
 	states/StateManifest.h
 	states/XmlStateFile.cpp

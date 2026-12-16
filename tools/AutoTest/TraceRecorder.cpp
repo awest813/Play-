@@ -1,7 +1,6 @@
 #include "TraceRecorder.h"
 #include <cassert>
-#include "PS2VM.h"
-#include "Ps2Const.h"
+#include "core/Core.h"
 
 //Each event is hashed with a tag and its length first, so that two different
 //event sequences cannot produce the same byte stream.
@@ -68,13 +67,13 @@ void CTraceRecorder::OnAudio(const int16* samples, unsigned int sampleCount)
 	XXH3_64bits_update(m_spuState, samples, sampleCount * sizeof(int16));
 }
 
-void CTraceRecorder::OnNewFrame(CPS2VM& virtualMachine)
+void CTraceRecorder::OnNewFrame(Play::CCore& core)
 {
 	if(!m_recording) return;
 	FinishFrame();
 	if(m_frames.size() >= m_maxFrames)
 	{
-		Stop(virtualMachine, TEST_OUTCOME::TIMEOUT);
+		Stop(core, TEST_OUTCOME::TIMEOUT);
 	}
 }
 
@@ -88,7 +87,7 @@ void CTraceRecorder::FinishFrame()
 	XXH3_64bits_reset(m_spuState);
 }
 
-void CTraceRecorder::Stop(CPS2VM& virtualMachine, TEST_OUTCOME outcome)
+void CTraceRecorder::Stop(Play::CCore& core, TEST_OUTCOME outcome)
 {
 	if(!m_recording) return;
 
@@ -103,9 +102,13 @@ void CTraceRecorder::Stop(CPS2VM& virtualMachine, TEST_OUTCOME outcome)
 
 	//The memory is hashed here, on the emulation thread, because the emulator keeps
 	//running for a short while until the main thread pauses it.
-	m_eeRamHash = XXH3_64bits(virtualMachine.m_ee->m_ram, PS2::EE_BASE_RAM_SIZE);
-	m_iopRamHash = XXH3_64bits(virtualMachine.m_iop->m_ram, PS2::IOP_BASE_RAM_SIZE);
-	m_spuRamHash = XXH3_64bits(virtualMachine.m_iop->m_spuRam, PS2::SPU_RAM_SIZE);
+	auto hashRegion = [&core](Play::CCore::MEMORY_REGION region) {
+		auto memory = core.GetMemory(region);
+		return XXH3_64bits(memory.data, memory.size);
+	};
+	m_eeRamHash = hashRegion(Play::CCore::MEMORY_REGION::EE_RAM);
+	m_iopRamHash = hashRegion(Play::CCore::MEMORY_REGION::IOP_RAM);
+	m_spuRamHash = hashRegion(Play::CCore::MEMORY_REGION::SPU_RAM);
 
 	{
 		std::lock_guard lock(m_stopMutex);

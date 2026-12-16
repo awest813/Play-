@@ -1,0 +1,136 @@
+#pragma once
+
+#include <future>
+#include <vector>
+#include <memory>
+#include <string>
+#include "filesystem_def.h"
+#include "Types.h"
+#include "signal/Signal.h"
+#include "PadHandler.h"
+#include "gs/GSHandler.h"
+#include "sound/SoundHandler.h"
+
+class CPS2VM;
+
+namespace Framework
+{
+	class CStream;
+}
+
+//The emulator core's public API (overhaul plan step 1.1).
+//
+//Frontends and tools drive the emulator through Play::CCore rather than
+//CPS2VM and the EE/IOP subsystems. The core owns the emulated machine and its
+//emulation thread. The host provides the video (GS), input (pad) and audio
+//(sound) handlers.
+//
+//Threads: call CCore's methods from one host thread (the UI or main thread),
+//never from the emulation thread or from inside an event below. Events fire on
+//the emulation thread, so a handler must be quick and must not call back into
+//CCore.
+namespace Play
+{
+	class CCore
+	{
+	public:
+		struct BOOT_RESULT
+		{
+			bool succeeded = false;
+			std::string error;
+
+			explicit operator bool() const
+			{
+				return succeeded;
+			}
+		};
+
+		enum class MEMORY_REGION
+		{
+			EE_RAM,
+			IOP_RAM,
+			SPU_RAM,
+		};
+
+		struct MEMORY_SPAN
+		{
+			uint8* data = nullptr;
+			size_t size = 0;
+		};
+
+		//Emulated cycles run and idle since the last frame (see CPS2VM).
+		struct CPU_UTILISATION
+		{
+			int32 eeTotalTicks = 0;
+			int32 eeIdleTicks = 0;
+			int32 iopTotalTicks = 0;
+			int32 iopIdleTicks = 0;
+		};
+
+		typedef Framework::CSignal<void()> Event;
+
+		//Creates the machine and starts its emulation thread, paused.
+		CCore();
+		//Stops emulation and destroys the machine and the host's handlers.
+		~CCore();
+
+		CCore(const CCore&) = delete;
+		CCore& operator=(const CCore&) = delete;
+
+		//Host handlers. Setting one replaces the previous one.
+		void SetVideoHandler(const CGSHandler::FactoryFunction&);
+		void SetInputHandler(const CPadHandler::FactoryFunction&);
+		void SetAudioHandler(const CSoundHandler::FactoryFunction&);
+		CGSHandler* GetVideoHandler();
+		CPadHandler* GetInputHandler();
+		CSoundHandler* GetAudioHandler();
+
+		//Boot functions reset the machine and load a program, and leave it paused:
+		//call Resume() to run it. On failure, the error says why.
+		BOOT_RESULT BootElf(const fs::path&);
+		BOOT_RESULT BootDisc(const fs::path&);
+		//Runs an IOP module (.irx) on its own, as the test tools do.
+		BOOT_RESULT BootIopModule(const fs::path&);
+
+		void Resume();
+		void Pause();
+		bool IsRunning() const;
+
+		//Unlimited speed (true) or real time (false, the default).
+		void SetFrameRateUnlimited(bool);
+
+		//Save states. The futures complete once the emulation thread has
+		//saved or loaded; on failure, GetLastStateError() says why.
+		std::future<bool> SaveState(const fs::path&);
+		std::future<bool> LoadState(const fs::path&);
+		fs::path GetStateSlotPath(unsigned int slot) const;
+		std::string GetLastStateError() const;
+
+		std::string GetExecutableName() const;
+		CPU_UTILISATION GetCpuUtilisation() const;
+		//The machine's memory, for tools, cheats and memory viewers. Read it
+		//from an event handler or while paused.
+		MEMORY_SPAN GetMemory(MEMORY_REGION);
+
+		//Where the emulated program's standard output goes (default: the log).
+		//Set it after booting: a boot resets it.
+		void SetProgramOutput(std::unique_ptr<Framework::CStream>);
+
+		//Fires at the start of each vertical blank.
+		Event OnNewFrame;
+		//Fires when the program exits: the EE program calls Exit, or the IOP
+		//module started by BootIopModule returns.
+		Event OnProgramExit;
+
+		//For the debugger, and for frontends not yet moved onto this API
+		//(step 1.2). Not for new code.
+		CPS2VM& GetVirtualMachine();
+
+	private:
+		void ConnectProgramEvents();
+
+		std::unique_ptr<CPS2VM> m_virtualMachine;
+		std::vector<Framework::CSignal<void()>::Connection> m_connections;
+		Framework::CSignal<void(uint32)>::Connection m_moduleStartedConnection;
+	};
+}

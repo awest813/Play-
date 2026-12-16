@@ -9,10 +9,9 @@
 #include <random>
 #include <string>
 #include <vector>
-#include "PS2VM.h"
-#include "PS2VM_Preferences.h"
 #include "AppConfig.h"
 #include "Profiler.h"
+#include "core/Core.h"
 #include "filesystem_def.h"
 #include "string_format.h"
 #include "gs/GSH_Null.h"
@@ -87,8 +86,8 @@ namespace
 	class CFrameCounter
 	{
 	public:
-		CFrameCounter(CPS2VM& virtualMachine, uint32 warmupFrames, uint32 frames)
-		    : m_virtualMachine(virtualMachine)
+		CFrameCounter(Play::CCore& core, uint32 warmupFrames, uint32 frames)
+		    : m_core(core)
 		    , m_warmupFrames(warmupFrames)
 		    , m_frames(frames)
 		{
@@ -106,7 +105,7 @@ namespace
 			if(frame == 0) m_startTime = now;
 			if(frame >= m_warmupFrames + m_frames) return;
 
-			auto utilisation = m_virtualMachine.GetCpuUtilisationInfo();
+			auto utilisation = m_core.GetCpuUtilisation();
 			m_result.eeTotalTicks += utilisation.eeTotalTicks;
 			m_result.eeIdleTicks += utilisation.eeIdleTicks;
 			m_result.iopTotalTicks += utilisation.iopTotalTicks;
@@ -159,7 +158,7 @@ namespace
 		}
 
 	private:
-		CPS2VM& m_virtualMachine;
+		Play::CCore& m_core;
 		uint32 m_warmupFrames = 0;
 		uint32 m_frames = 0;
 		std::atomic<uint32> m_frameIndex = 0;
@@ -338,48 +337,26 @@ namespace
 			return 2;
 		}
 
-		CPS2VM virtualMachine;
-		//After the VM registers its preferences, before Initialize(): the emulation
-		//thread reads it when it starts.
-		CAppConfig::GetInstance().SetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE, false);
-		virtualMachine.Initialize();
-		virtualMachine.CreateGSHandler(CGSH_Null::GetFactoryFunction());
-		virtualMachine.CreateSoundHandler([]() { return new CNullSoundHandler(); });
+		Play::CCore core;
+		core.SetFrameRateUnlimited(true);
+		core.SetVideoHandler(CGSH_Null::GetFactoryFunction());
+		core.SetAudioHandler([]() { return new CNullSoundHandler(); });
 
-		CFrameCounter counter(virtualMachine, options.warmupFrames, options.frames);
-		auto frameConnection = virtualMachine.OnNewFrame.Connect([&]() { counter.OnNewFrame(); });
-		auto exitConnection = virtualMachine.m_ee->m_os->OnRequestExit.Connect(
+		CFrameCounter counter(core, options.warmupFrames, options.frames);
+		auto frameConnection = core.OnNewFrame.Connect([&]() { counter.OnNewFrame(); });
+		auto exitConnection = core.OnProgramExit.Connect(
 		    [&]() { counter.Finish("the program exited before the measurement was over"); });
 
-		std::string bootError;
-		try
-		{
-			if(options.bootType == BOOT_TYPE::ELF)
-			{
-				virtualMachine.m_ee->m_os->BootFromFile(options.programPath);
-			}
-			else
-			{
-				CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, options.programPath);
-				virtualMachine.Reset();
-				virtualMachine.m_ee->m_os->BootFromCDROM();
-			}
-		}
-		catch(const std::exception& exception)
-		{
-			bootError = exception.what();
-		}
+		auto bootResult = (options.bootType == BOOT_TYPE::ELF) ? core.BootElf(options.programPath) : core.BootDisc(options.programPath);
+		std::string bootError = bootResult.error;
 
 		bool finished = false;
-		if(bootError.empty())
+		if(bootResult)
 		{
-			virtualMachine.Resume();
+			core.Resume();
 			finished = counter.Wait(std::chrono::seconds(options.timeoutSeconds));
-			virtualMachine.Pause();
+			core.Pause();
 		}
-		virtualMachine.DestroySoundHandler();
-		virtualMachine.DestroyGSHandler();
-		virtualMachine.Destroy();
 
 		if(!bootError.empty())
 		{

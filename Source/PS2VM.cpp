@@ -327,6 +327,9 @@ void CPS2VM::Initialize()
 	m_nEnd = false;
 	m_thread = std::thread([&]() { EmuThread(); });
 	Framework::ThreadUtils::SetThreadName(m_thread, THREAD_NAME);
+	//The emulation thread creates the machine (CreateVM) before it handles
+	//calls, so once this returns, m_ee and m_iop exist.
+	m_mailBox.SendCall([]() {}, true);
 }
 
 void CPS2VM::Destroy()

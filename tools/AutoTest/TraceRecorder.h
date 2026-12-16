@@ -7,7 +7,10 @@
 #include "GoldenRecord.h"
 #include "xxhash.h"
 
-class CPS2VM;
+namespace Play
+{
+	class CCore;
+}
 
 //Hashes GS traffic and audio frame by frame while a test runs.
 //Everything except WaitForStop() is called on the emulation thread, so the
@@ -29,11 +32,11 @@ public:
 	void OnAudio(const int16*, unsigned int);
 
 	//Call at every vblank. Stops with TIMEOUT once the maximum frame count is reached.
-	void OnNewFrame(CPS2VM&);
+	void OnNewFrame(Play::CCore&);
 
 	//Ends recording: closes the current frame and hashes the final memory state.
 	//Events after this are ignored. Only the first call has an effect.
-	void Stop(CPS2VM&, TEST_OUTCOME);
+	void Stop(Play::CCore&, TEST_OUTCOME);
 
 	//Blocks until Stop() has been called. Safe to call from any thread.
 	void WaitForStop();
