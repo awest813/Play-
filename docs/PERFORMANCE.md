@@ -82,6 +82,11 @@ include a fixed start-up cost of about 170M instructions (VM reset).
 | EE FPU `DIV.S`/`SQRT.S`/`RSQRT.S` through `Ps2Float` (exact hardware rounding) instead of inline host instructions. Accepted for correctness: the benchmark divides and takes a root for every particle every frame | `ee_fpu` | 2,912M | 3,133M | +7.6% |
 | `ps2.ee.fpuaccurate` on (opt-in): every EE FPU add/multiply through `Ps2Float`. The benchmark does about 41M multiplies in 35 frames | `ee_fpu` | 3,133M | about 8,300M | about 2.7× |
 | `ps2.vu.accurateadd` on (opt-in): masked SIMD adds in VU micro mode | `vu1_xform` | 1,186M | 1,460M | +23% |
+| IPU, bit-identical output: VLC codes up to 10 bits found with one table lookup instead of a search per code length; the reference IDCT skips zero rows and is arranged so it vectorises; colour conversion uses precomputed chroma products and reads its input a run of bytes at a time instead of bit by bit. Measured with `PlayUnitTests --no-skip -tc="IPU IDEC benchmark"` (100 pictures of 128×96, 4,800 macroblocks; the test's own stream parsing, about 98M, excluded) | IPU `IDEC` | 773M (161k per macroblock) | 409M (85k per macroblock) | -47% |
+
+For scale: a 640×448 picture is 1,120 macroblocks, so before this change a
+30 fps movie cost about 1 billion host instructions per second on the EE
+thread, and now about half that.
 
 ## Real games
 

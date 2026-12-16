@@ -171,6 +171,9 @@ private:
 		bool TryPeekBits_MSBF(uint8, uint32&) override;
 
 		void SetBitPosition(unsigned int);
+		//Copies up to 'count' whole bytes when the read position is on a byte
+		//boundary, and advances past them. Returns the number of bytes copied.
+		unsigned int ReadAlignedBytes(uint8*, unsigned int count);
 		unsigned int GetSize() const;
 		unsigned int GetAvailableBits() const;
 

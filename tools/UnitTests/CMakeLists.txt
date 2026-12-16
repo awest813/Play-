@@ -26,6 +26,7 @@ add_executable(PlayUnitTests
 	CdvdDriveModelTests.cpp
 	CoreTests.cpp
 	EventSchedulerTests.cpp
+	IpuTests.cpp
 	TimerDeadlineTests.cpp
 	SettingsTests.cpp
 	Main.cpp
@@ -40,6 +41,7 @@ target_include_directories(PlayUnitTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../
 target_compile_definitions(PlayUnitTests PRIVATE PLAY_TEST_BENCH_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench"
 	PLAY_TEST_STATES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/states"
 	PLAY_TEST_AUTOTESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/ps2autotests/tests"
+	PLAY_TEST_IPU_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/ipu"
 	PLAY_TEST_ARCADEDEFS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../arcadedefs")
 
 add_test(NAME PlayUnitTests COMMAND PlayUnitTests)

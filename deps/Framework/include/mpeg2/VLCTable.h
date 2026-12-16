@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vector>
 #include "BitStream.h"
 
 namespace MPEG2
@@ -40,6 +41,18 @@ namespace MPEG2
 		void			ThrowError(DECODE_STATUS);
 
 	private:
+		enum
+		{
+			//Codes up to this length are found with a single table lookup
+			MAX_FAST_BITS = 10,
+		};
+
+		DECODE_STATUS	TryPeekSymbolSlow(Framework::CBitStream*, const VLCTABLEENTRY*&, unsigned int);
+
+		//Entry index + 1 for each value of the next m_fastBits bits, or 0 when
+		//the code there is longer than m_fastBits (or invalid)
+		std::vector<uint16> m_fastTable;
+		unsigned int	m_fastBits = 0;
 		unsigned int	m_maxBits;
 		VLCTABLEENTRY*	m_tableEntry;
 		unsigned int	m_entryCount;

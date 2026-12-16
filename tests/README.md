@@ -4,6 +4,10 @@
 
 `ps2autotests/` is a copy of [ps2autotests](https://github.com/jpd002/ps2autotests) at commit `97469ffbed8631277b94e28d01dabd702aa97ef3`, unchanged. It is ISC-licensed (see `ps2autotests/LICENSE.md`). It contains 78 prebuilt PS2 test programs (`.elf` for the EE, `.irx` for the IOP), each with the output it prints on real hardware (`.expected`).
 
+## IPU streams
+
+`ipu/` holds a small MPEG-1 stream of intra pictures made from ffmpeg's synthetic `testsrc2` pattern, and ffmpeg's decode of it, for the IPU reference test in `tools/UnitTests/IpuTests.cpp`. `ipu/Make.py` regenerates both.
+
 ## Golden records
 
 `goldens/ps2autotests/` holds one golden record per test. A record stores everything AutoTest observed the last time the records were accepted:

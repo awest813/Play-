@@ -54,41 +54,54 @@ void CIEEE1180::PrepareTable()
 
 void CIEEE1180::Transform(const int16* pUV, int16* pXY)
 {
-	int i, j, k, v;
-	double partial_product;
+	//Computes the same sums, in the same order, as the textbook version (every
+	//output is a sum over k = 0..7 starting from 0.0), with the loops arranged
+	//so that the compiler can vectorise across outputs. Rows of zeros are left
+	//out: adding a zero product (+0 or -0) to a sum never changes it, and a sum
+	//of only zero products is +0, so the result is bit-identical.
 	double tmp[64];
+	bool rowIsZero[8];
 
-	for (i=0; i<8; i++)
+	for(int i = 0; i < 8; i++)
 	{
-		for (j=0; j<8; j++)
+		const int16* row = pUV + 8 * i;
+		double acc[8] = {};
+		bool isZero = true;
+		for(int k = 0; k < 8; k++)
 		{
-			partial_product = 0.0;
-
-			for (k=0; k<8; k++)
+			if(row[k] == 0) continue;
+			isZero = false;
+			double coef = row[k];
+			for(int j = 0; j < 8; j++)
 			{
-				partial_product+= m_nC[k][j]*pUV[8*i+k];
+				acc[j] += m_nC[k][j] * coef;
 			}
-
-			tmp[8*i+j] = partial_product;
 		}
-    }
-
-  /* Transpose operation is integrated into address mapping by switching 
-     loop order of i and j */
-
-	for (j=0; j<8; j++)
-	{
-		for (i=0; i<8; i++)
+		rowIsZero[i] = isZero;
+		for(int j = 0; j < 8; j++)
 		{
-			partial_product = 0.0;
+			tmp[8 * i + j] = acc[j];
+		}
+	}
 
-			for (k=0; k<8; k++)
+	/* Transpose operation is integrated into address mapping by switching
+	   loop order of i and j */
+
+	for(int i = 0; i < 8; i++)
+	{
+		double acc[8] = {};
+		for(int k = 0; k < 8; k++)
+		{
+			if(rowIsZero[k]) continue;
+			double coef = m_nC[k][i];
+			for(int j = 0; j < 8; j++)
 			{
-				partial_product+= m_nC[k][i]*tmp[8*k+j];
+				acc[j] += coef * tmp[8 * k + j];
 			}
-
-			v = (int) floor(partial_product+0.5);
-			pXY[8*i+j] = v;
+		}
+		for(int j = 0; j < 8; j++)
+		{
+			pXY[8 * i + j] = static_cast<int16>(static_cast<int>(floor(acc[j] + 0.5)));
 		}
 	}
 }

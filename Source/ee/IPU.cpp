@@ -960,6 +960,24 @@ void CIPU::CINFIFO::SetBitPosition(unsigned int position)
 	m_bitPosition = position;
 }
 
+unsigned int CIPU::CINFIFO::ReadAlignedBytes(uint8* dst, unsigned int count)
+{
+	assert((m_bitPosition % 8) == 0);
+	unsigned int copied = 0;
+	while(copied != count)
+	{
+		//Stay within the current qword so each Advance discards at most one
+		unsigned int available = (m_size * 8 - m_bitPosition) / 8;
+		unsigned int toQwordEnd = 16 - ((m_bitPosition / 8) % 16);
+		unsigned int size = std::min(std::min(available, toQwordEnd), count - copied);
+		if(size == 0) break;
+		memcpy(dst + copied, m_buffer + (m_bitPosition / 8), size);
+		Advance(static_cast<uint8>(size * 8));
+		copied += size;
+	}
+	return copied;
+}
+
 unsigned int CIPU::CINFIFO::GetSize() const
 {
 	return m_size;
@@ -1939,6 +1957,15 @@ bool CIPU::CCSCCommand::Execute()
 			{
 				m_state = STATE_CONVERTBLOCK;
 			}
+			else if((m_IN_FIFO->GetBitIndex() % 8) == 0)
+			{
+				auto copied = m_IN_FIFO->ReadAlignedBytes(m_block + m_currentIndex, BLOCK_SIZE - m_currentIndex);
+				if(copied == 0)
+				{
+					return false;
+				}
+				m_currentIndex += copied;
+			}
 			else
 			{
 				uint32 blockValue = 0;
@@ -1965,17 +1992,36 @@ bool CIPU::CCSCCommand::Execute()
 			uint16 alphaTh0 = (m_TH0 & 0x1FF);
 			uint16 alphaTh1 = (m_TH1 & 0x1FF);
 
+			//Products of the chroma terms, exactly as the per-pixel formula computes them
+			static const auto chromaTables =
+			    [] {
+				    std::array<std::array<float, 256>, 4> tables;
+				    for(unsigned int c = 0; c < 256; c++)
+				    {
+					    float value = static_cast<float>(c);
+					    tables[0][c] = 1.402f * (value - 128);
+					    tables[1][c] = 0.34414f * (value - 128);
+					    tables[2][c] = 0.71414f * (value - 128);
+					    tables[3][c] = 1.772f * (value - 128);
+				    }
+				    return tables;
+			    }();
+			const auto& crToR = chromaTables[0];
+			const auto& cbToG = chromaTables[1];
+			const auto& crToG = chromaTables[2];
+			const auto& cbToB = chromaTables[3];
+
 			for(unsigned int i = 0; i < 16; i++)
 			{
 				for(unsigned int j = 0; j < 16; j++)
 				{
 					float nY = pY[j];
-					float nCb = nBlockCb[pCbCrMap[j]];
-					float nCr = nBlockCr[pCbCrMap[j]];
+					uint8 cb = nBlockCb[pCbCrMap[j]];
+					uint8 cr = nBlockCr[pCbCrMap[j]];
 
-					float nR = nY + 1.402f * (nCr - 128);
-					float nG = nY - 0.34414f * (nCb - 128) - 0.71414f * (nCr - 128);
-					float nB = nY + 1.772f * (nCb - 128);
+					float nR = nY + crToR[cr];
+					float nG = nY - cbToG[cb] - crToG[cr];
+					float nB = nY + cbToB[cb];
 
 					nR = std::clamp(nR, 0.f, 255.f);
 					nG = std::clamp(nG, 0.f, 255.f);

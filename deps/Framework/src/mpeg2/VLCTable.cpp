@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <algorithm>
 #include "mpeg2/VLCTable.h"
 
 using namespace MPEG2;
@@ -10,7 +11,28 @@ CVLCTable::CVLCTable(unsigned int maxBits, VLCTABLEENTRY* tableEntry, unsigned i
 , m_entryCount(entryCount)
 , m_indexTable(indexTable)
 {
-
+	//Same search order as TryPeekSymbolSlow: shorter codes first, then table order
+	m_fastBits = std::min<unsigned int>(maxBits, MAX_FAST_BITS);
+	m_fastTable.resize(1 << m_fastBits);
+	for(unsigned int i = 0; i < m_fastBits; i++)
+	{
+		unsigned int codeLength = i + 1;
+		for(unsigned int j = m_indexTable[i]; j < m_entryCount; j++)
+		{
+			const auto& entry = m_tableEntry[j];
+			if(entry.codeLength != codeLength) break;
+			//A code wider than its length can never match a peeked value
+			if(entry.code >= (1U << codeLength)) continue;
+			assert(j < 0xFFFF);
+			unsigned int shift = m_fastBits - codeLength;
+			uint32 first = entry.code << shift;
+			for(uint32 k = 0; k < (1U << shift); k++)
+			{
+				auto& slot = m_fastTable[first + k];
+				if(slot == 0) slot = static_cast<uint16>(j + 1);
+			}
+		}
+	}
 }
 
 CVLCTable::~CVLCTable()
@@ -20,9 +42,26 @@ CVLCTable::~CVLCTable()
 
 CVLCTable::DECODE_STATUS CVLCTable::TryPeekSymbol(CBitStream* stream, const VLCTABLEENTRY*& result)
 {
+	uint32 value = 0;
+	if(!stream->TryPeekBits_MSBF(m_fastBits, value))
+	{
+		//Near the end of the data: codes shorter than m_fastBits may still be there
+		return TryPeekSymbolSlow(stream, result, 0);
+	}
+	if(auto index = m_fastTable[value])
+	{
+		result = &m_tableEntry[index - 1];
+		return DECODE_STATUS_SUCCESS;
+	}
+	//No code of m_fastBits or fewer bits matches
+	return TryPeekSymbolSlow(stream, result, m_fastBits);
+}
+
+CVLCTable::DECODE_STATUS CVLCTable::TryPeekSymbolSlow(CBitStream* stream, const VLCTABLEENTRY*& result, unsigned int firstLength)
+{
 	result = NULL;
 
-	for(unsigned int i = 0; i < m_maxBits; i++)
+	for(unsigned int i = firstLength; i < m_maxBits; i++)
 	{
 		uint32 value = 0;
 		if(!stream->TryPeekBits_MSBF(i + 1, value))
