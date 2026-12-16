@@ -43,6 +43,7 @@ CEeExecutor::CEeExecutor(CMIPS& context, uint8* ram)
     , m_ram(ram)
 {
 	m_pageSize = framework_getpagesize();
+	m_delaySlotBranches = true;
 }
 
 void CEeExecutor::SetBlockFpRoundingModes(BlockFpRoundingModeMap blockFpRoundingModes)

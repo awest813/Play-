@@ -11,6 +11,122 @@ void CEeBasicBlock::SetIsIdleLoopBlock()
 	m_isIdleLoopBlock = true;
 }
 
+//Marks, in savedIntRegTemp, that a likely branch skipped its delay slot.
+//Any value that isn't a valid PC (they're multiples of 4) or MIPS_INVALID_PC works.
+static constexpr uint32 DELAY_SLOT_SKIPPED = 3;
+
+bool CEeBasicBlock::EndsWithDelaySlotBranch() const
+{
+	if(IsEmpty() || (m_end == m_begin)) return false;
+	uint32 branchAddress = m_end - 4;
+	uint32 branchOpcode = m_context.m_pMemoryMap->GetInstruction(branchAddress);
+	uint32 delaySlotOpcode = m_context.m_pMemoryMap->GetInstruction(m_end);
+	return (m_context.m_pArch->IsInstructionBranch(&m_context, branchAddress, branchOpcode) == MIPS_BRANCH_NORMAL) &&
+	       (m_context.m_pArch->IsInstructionBranch(&m_context, m_end, delaySlotOpcode) == MIPS_BRANCH_NORMAL);
+}
+
+void CEeBasicBlock::CompileRange(CMipsJitter* jitter)
+{
+	if(!EndsWithDelaySlotBranch())
+	{
+		CBasicBlock::CompileRange(jitter);
+		return;
+	}
+
+	//The block ends with a branch whose delay slot holds another branch. The
+	//first branch's outcome is kept in savedIntRegTemp (unused by EE code)
+	//while the second one runs.
+	m_context.m_pArch->SetCompileHints(m_blockCompileHints);
+
+	CompileProlog(jitter);
+	jitter->MarkFirstBlockLabel();
+
+	for(uint32 address = m_begin; address < m_end; address += 4)
+	{
+		if(address == (m_end - 4))
+		{
+			jitter->PushCst(DELAY_SLOT_SKIPPED);
+			jitter->PullRel(offsetof(CMIPS, m_State.savedIntRegTemp));
+		}
+		m_context.m_pArch->CompileInstruction(address, jitter, &m_context, address - m_begin);
+		assert(jitter->IsStackEmpty());
+	}
+
+	jitter->PushRel(offsetof(CMIPS, m_State.nDelayedJumpAddr));
+	jitter->PullRel(offsetof(CMIPS, m_State.savedIntRegTemp));
+	m_context.m_pArch->CompileInstruction(m_end, jitter, &m_context, m_end - m_begin);
+	assert(jitter->IsStackEmpty());
+
+	jitter->MarkLastBlockLabel();
+	CompileDelaySlotBranchEpilog(jitter);
+}
+
+void CEeBasicBlock::CompileDelaySlotBranchEpilog(CMipsJitter* jitter)
+{
+	if(m_fpRoundingMode != DEFAULT_FP_ROUNDING_MODE)
+	{
+		jitter->FP_SetRoundingMode(DEFAULT_FP_ROUNDING_MODE);
+	}
+
+	//Update cycle quota
+	jitter->PushRel(offsetof(CMIPS, m_State.cycleQuota));
+	jitter->PushCst(((m_end - m_begin) / 4) + 1);
+	jitter->Sub();
+	jitter->PullRel(offsetof(CMIPS, m_State.cycleQuota));
+
+	jitter->PushRel(offsetof(CMIPS, m_State.cycleQuota));
+	jitter->PushCst(0);
+	jitter->BeginIf(Jitter::CONDITION_LE);
+	{
+		jitter->PushRel(offsetof(CMIPS, m_State.nHasException));
+		jitter->PushCst(MIPS_EXCEPTION_STATUS_QUOTADONE);
+		jitter->Or();
+		jitter->PullRel(offsetof(CMIPS, m_State.nHasException));
+	}
+	jitter->EndIf();
+
+	//Where to go next, by the first branch's outcome:
+	//- likely and not taken: its delay slot (the second branch) is skipped;
+	//- not taken: the second branch runs as an ordinary branch, so start there;
+	//- taken: go to its target. If the second branch was taken too, its target
+	//  stays pending in nDelayedJumpAddr: the executor runs one instruction at
+	//  the first target, then takes it.
+	jitter->PushRel(offsetof(CMIPS, m_State.savedIntRegTemp));
+	jitter->PushCst(DELAY_SLOT_SKIPPED);
+	jitter->BeginIf(Jitter::CONDITION_EQ);
+	{
+		jitter->PushRel(offsetof(CMIPS, m_State.nPC));
+		jitter->PushCst(m_end - m_begin + 4);
+		jitter->Add();
+		jitter->PullRel(offsetof(CMIPS, m_State.nPC));
+
+		jitter->PushCst(MIPS_INVALID_PC);
+		jitter->PullRel(offsetof(CMIPS, m_State.nDelayedJumpAddr));
+	}
+	jitter->Else();
+	{
+		jitter->PushRel(offsetof(CMIPS, m_State.savedIntRegTemp));
+		jitter->PushCst(MIPS_INVALID_PC);
+		jitter->BeginIf(Jitter::CONDITION_EQ);
+		{
+			jitter->PushRel(offsetof(CMIPS, m_State.nPC));
+			jitter->PushCst(m_end - m_begin);
+			jitter->Add();
+			jitter->PullRel(offsetof(CMIPS, m_State.nPC));
+
+			jitter->PushCst(MIPS_INVALID_PC);
+			jitter->PullRel(offsetof(CMIPS, m_State.nDelayedJumpAddr));
+		}
+		jitter->Else();
+		{
+			jitter->PushRel(offsetof(CMIPS, m_State.savedIntRegTemp));
+			jitter->PullRel(offsetof(CMIPS, m_State.nPC));
+		}
+		jitter->EndIf();
+	}
+	jitter->EndIf();
+}
+
 void CEeBasicBlock::CompileProlog(CMipsJitter* jitter)
 {
 	if(m_fpRoundingMode != DEFAULT_FP_ROUNDING_MODE)

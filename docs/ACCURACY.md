@@ -31,12 +31,13 @@ applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
 | VU EFU: add the missing `EATAN` (it was decoded as illegal), clamp EFU operands, take `ESQRT`/`ERSQRT` of the absolute value, saturate exponent-255 results to ±`0x7FFFFFFF`. VuTest `EfuTest` covers it | `vu/lower/efu` improves from 123 to 88 differing lines; still fails on last-bit precision of the series and on exponent-255 inputs, which need a soft-float path (3.4) | 53 |
 | VU status: `DIV`/`SQRT`/`RSQRT` set I (0/0, root of a negative) or D (x/0) and the IS/DS sticky bits; `CTC2` to the status register keeps US/OS/IS/DS; `CFC2` reads CMSAR0, CMSAR1 and the reserved registers 19 and 24 as on hardware. VuTest `DivFlagsTest` covers the flags | `cpu/vu0_macro/transfer` | 54 |
 | EE FPU: `DIV.S`, `SQRT.S` and `RSQRT.S` set the I/D cause bits and SI/SD sticky bits, and x/0 gives ±`0x7FFFFFFF`. New per-game setting `ps2.ee.fpuoverflow` (off: it costs about 20% on FPU-heavy code) makes `ADD.S`/`SUB.S`/`MUL.S` saturate overflowing results to ±`0x7FFFFFFF` and set O/SO | `cpu/ee_fpu/fcr` (with the setting); `muldiv` 155 to 146 and `sqrt` 37 to 31 differing lines; `arithmetic` 83 to 67 with the setting | 55 |
+| EE: a branch in another branch's delay slot. When both are taken, one instruction runs at the first target, then the second branch is taken; when the first isn't taken, the second runs as an ordinary branch | `cpu/ee/branchdelay`; `bc1tl` in `cpu/ee_fpu/branchdelay` | 56 |
 
 ## Known failures
 
 | Test | Cause | Plan |
 |---|---|---|
-| `cpu/ee/branchdelay`, `cpu/ee_fpu/branchdelay` | A branch in another branch's delay slot: the R5900 runs one instruction at the first target and then takes the second branch | Needs recompiler block changes (3.5) |
+| `cpu/ee_fpu/branchdelay` (`bc1t` only) | A chain of `BC1T`s in each other's delay slots ends at the last target on hardware, unlike other branches | Not planned |
 | `cpu/ee_cop0/performance` | Performance counters only update between blocks | 3.5 |
 | `cpu/ee_fpu/*`, `cpu/ee_simd/*` | FPU rounding, clamping and flag differences | 3.4 |
 | `vu/lower/efu`, `vu/games/triace` | EFU series precision, last-bit rounding of the VU multiply/add, exponent-255 operands | 3.2 / 3.4 |

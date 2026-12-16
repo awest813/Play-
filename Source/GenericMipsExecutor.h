@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <unordered_set>
 #include "MIPS.h"
 #include "BasicBlock.h"
@@ -68,6 +69,11 @@ public:
 			uint32 address = m_context.m_State.nPC & m_addressMask;
 			auto block = m_blockLookup.FindBlockAt(address);
 			block->Execute();
+			if(m_delaySlotBranches && (m_context.m_State.nDelayedJumpAddr != MIPS_INVALID_PC) &&
+			   ((m_context.m_State.nHasException & ~MIPS_EXCEPTION_STATUS_QUOTADONE) == 0))
+			{
+				ExecuteDelaySlot();
+			}
 		}
 		m_context.m_State.nHasException &= ~MIPS_EXCEPTION_STATUS_QUOTADONE;
 #ifdef DEBUGGER_INCLUDED
@@ -90,6 +96,7 @@ public:
 	{
 		m_blockLookup.Clear();
 		m_blocks.clear();
+		m_delaySlotBlocks.clear();
 		m_blockOutLinks.clear();
 #ifdef DEBUGGER_INCLUDED
 		m_mustBreak = false;
@@ -223,14 +230,23 @@ protected:
 				branchAddress = m_context.m_pArch->GetInstructionEffectiveAddress(&m_context, address, opcode);
 				endAddress = address + 4;
 				//Check if the instruction in the delay slot (at address + 4) is a branch
-				//If it is, don't include it in this block. This will make the behavior coherent between linked and non-linked blocks.
-				//Branch instructions don't modify registers, it should be ok not to execute them if they are in a delay slot
 				{
 					uint32 endOpcode = m_context.m_pMemoryMap->GetInstruction(endAddress);
 					auto endBranchType = m_context.m_pArch->IsInstructionBranch(&m_context, endAddress, endOpcode);
 					if(endBranchType == MIPS_BRANCH_NORMAL)
 					{
-						endAddress = address;
+						if(m_delaySlotBranches)
+						{
+							//Keep it: the block works out where to go next itself (see
+							//CEeBasicBlock), and never links to another block.
+							branchAddress = MIPS_INVALID_PC;
+						}
+						else
+						{
+							//Don't include it in this block. This will make the behavior coherent between linked and non-linked blocks.
+							//Branch instructions don't modify registers, it should be ok not to execute them if they are in a delay slot
+							endAddress = address;
+						}
 					}
 				}
 				break;
@@ -315,7 +331,38 @@ protected:
 		{
 			m_blocks.erase(clearedBlock->shared_from_this());
 		}
+
+		for(auto blockIterator = m_delaySlotBlocks.begin(); blockIterator != m_delaySlotBlocks.end();)
+		{
+			if(RangesOverlap(blockIterator->first, blockIterator->first, start, end))
+			{
+				blockIterator = m_delaySlotBlocks.erase(blockIterator);
+			}
+			else
+			{
+				blockIterator++;
+			}
+		}
 	}
+
+	//A branch in a branch's delay slot (only when m_delaySlotBranches is set):
+	//when both are taken, the first block leaves PC at the first target and
+	//the second target pending in nDelayedJumpAddr. Exactly one instruction
+	//runs at the first target (the second branch's delay slot), then the
+	//pending jump is taken. ps2autotests cpu/ee/branchdelay checks this.
+	void ExecuteDelaySlot()
+	{
+		uint32 address = m_context.m_State.nPC & m_addressMask;
+		auto blockIterator = m_delaySlotBlocks.find(address);
+		if(blockIterator == std::end(m_delaySlotBlocks))
+		{
+			blockIterator = m_delaySlotBlocks.emplace(address, BlockFactory(m_context, address, address)).first;
+		}
+		blockIterator->second->Execute();
+	}
+
+	bool m_delaySlotBranches = false;
+	std::map<uint32, BasicBlockPtr> m_delaySlotBlocks;
 
 	BlockStore m_blocks;
 	BasicBlockPtr m_emptyBlock;
