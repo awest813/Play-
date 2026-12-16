@@ -181,3 +181,46 @@ TEST_CASE("CCore replaces and removes host handlers")
 	CHECK_FALSE(fixture.m_core.HasGunListener());
 	CHECK_FALSE(fixture.m_core.HasTouchListener());
 }
+
+TEST_CASE("CCore runs commands at once while paused")
+{
+	//Before step 1.3, a paused machine polled for commands every 100ms.
+	CCoreFixture fixture;
+	REQUIRE(fixture.m_core.BootElf(GetBenchProgramPath("ee_int.elf")));
+	auto start = std::chrono::steady_clock::now();
+	//Each resume waits on the paused thread: 40 of them took 2 to 4s.
+	for(int i = 0; i < 40; i++)
+	{
+		fixture.m_core.Resume();
+		fixture.m_core.Pause();
+	}
+	auto elapsed = std::chrono::steady_clock::now() - start;
+	CHECK(elapsed < std::chrono::milliseconds(1000));
+}
+
+TEST_CASE("CCore saves and loads states through streams")
+{
+	CCoreFixture fixture;
+	REQUIRE(fixture.m_core.BootElf(GetBenchProgramPath("ee_int.elf")));
+	fixture.m_core.Resume();
+	REQUIRE(fixture.WaitForFrames(3));
+
+	//While running: the state is taken on the emulation thread.
+	Framework::CMemStream state;
+	uint32 served = 0;
+	REQUIRE(fixture.m_core.SaveStateToStream(state, [&]() { served++; }));
+	CHECK(state.GetSize() > 0);
+
+	fixture.m_core.Pause();
+	state.Seek(0, Framework::STREAM_SEEK_SET);
+	CHECK(fixture.m_core.LoadStateFromStream(state));
+	fixture.m_core.Resume();
+	CHECK(fixture.WaitForFrames(fixture.m_frames + 2));
+
+	//A broken state is refused, and says why.
+	Framework::CMemStream broken;
+	broken.Write("not a state", 11);
+	broken.Seek(0, Framework::STREAM_SEEK_SET);
+	CHECK_FALSE(fixture.m_core.LoadStateFromStream(broken));
+	CHECK(!fixture.m_core.GetLastStateError().empty());
+}

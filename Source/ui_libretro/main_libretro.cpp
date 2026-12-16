@@ -92,20 +92,28 @@ void SetupVideoHandler()
 	}
 }
 
-//Pauses the machine without deadlocking: the video handler runs on this
-//thread, and the emulation thread can wait on it before it pauses.
+//The video handler runs on this thread, and the emulation thread can wait
+//on it in the middle of a command. While waiting on the core, keep draining
+//the GS mailbox.
+static void ServeVideoHandler()
+{
+	if(auto gsHandler = static_cast<CGSH_OpenGL_Libretro*>(m_core->GetVideoHandler()))
+	{
+		gsHandler->FlushMailBox();
+	}
+}
+
+//Pauses the machine without deadlocking (see ServeVideoHandler).
 static void PauseCore()
 {
 	m_core->PauseAsync();
-	auto gsHandler = static_cast<CGSH_OpenGL_Libretro*>(m_core->GetVideoHandler());
-	// Keep draining the GS mailbox so the VM thread can finish pausing, but
-	// leave GL programs alive until the VM has stopped queueing flips.
+	// Leave GL programs alive until the VM has stopped queueing flips.
 	// Releasing inside the loop frees those programs while a later
 	// FlushMailBox still executes FlipImpl.
 	while(m_core->IsRunning())
 	{
 		std::this_thread::yield();
-		if(gsHandler) gsHandler->FlushMailBox();
+		ServeVideoHandler();
 	}
 }
 
@@ -272,7 +280,7 @@ bool retro_serialize(void* data, size_t size)
 	try
 	{
 		Framework::CMemStream stateStream;
-		if(!m_core->SaveStateToStream(stateStream))
+		if(!m_core->SaveStateToStream(stateStream, ServeVideoHandler))
 		{
 			CLog::GetInstance().Warn(LOG_NAME, "Failed to save state: %s\n", m_core->GetLastStateError().c_str());
 			return false;
@@ -298,7 +306,7 @@ bool retro_unserialize(const void* data, size_t size)
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
 	Framework::CPtrStream stateStream(data, size);
-	if(!m_core->LoadStateFromStream(stateStream))
+	if(!m_core->LoadStateFromStream(stateStream, ServeVideoHandler))
 	{
 		CLog::GetInstance().Warn(LOG_NAME, "Failed to load state: %s\n", m_core->GetLastStateError().c_str());
 		return false;

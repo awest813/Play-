@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <future>
 #include <vector>
 #include <memory>
@@ -25,10 +26,18 @@ namespace Framework
 //emulation thread. The host provides the video (GS), input (pad) and audio
 //(sound) handlers.
 //
-//Threads: call CCore's methods from one host thread (the UI or main thread),
-//never from the emulation thread or from inside an event below. Events fire on
-//the emulation thread, so a handler must be quick and must not call back into
+//Threads (overhaul plan step 1.3; see docs/THREADING.md): call CCore's
+//methods from one host thread (the UI or main thread), never from the
+//emulation thread or from inside an event below. Events fire on the
+//emulation thread, so a handler must be quick and must not call back into
 //CCore.
+//
+//Every call that changes the machine is a command run on the emulation
+//thread, in the order sent. Most wait for it to finish ("sync"): the
+//handler setters, boots, Resume, Pause and the stream state functions.
+//PauseAsync, ReloadSettings and SetFrameRateUnlimited return at once
+//("async"); SaveState and LoadState return a future. While paused, the
+//emulation thread sleeps until a command comes.
 namespace Play
 {
 	class CCore
@@ -107,7 +116,8 @@ namespace Play
 		//True once a program has been booted, until the next reset.
 		bool IsExecutableLoaded() const;
 
-		//Unlimited speed (true) or real time (false, the default).
+		//Unlimited speed (true) or real time (false, the default). Takes
+		//effect at once, running or paused.
 		void SetFrameRateUnlimited(bool);
 
 		//Applies changed preferences that the machine reads once (frame rate
@@ -128,12 +138,13 @@ namespace Play
 		std::future<bool> SaveState(const fs::path&);
 		std::future<bool> LoadState(const fs::path&);
 		fs::path GetStateSlotPath(unsigned int slot) const;
-		//Saves or loads a state on the calling thread. For hosts that drive
-		//the video handler themselves (libretro), where waiting on the
-		//emulation thread could deadlock.
-		//TODO (step 1.3): run these on the emulation thread too.
-		bool SaveStateToStream(Framework::CStream&);
-		bool LoadStateFromStream(Framework::CStream&);
+		//Saves or loads a state through a stream, on the emulation thread,
+		//and returns once it is done. A host that runs the video handler on
+		//its own thread (libretro) passes serveHost, which is called over and
+		//over while waiting, to keep that handler going.
+		typedef std::function<void()> ServeHostFunction;
+		bool SaveStateToStream(Framework::CStream&, const ServeHostFunction& serveHost = ServeHostFunction());
+		bool LoadStateFromStream(Framework::CStream&, const ServeHostFunction& serveHost = ServeHostFunction());
 		std::string GetLastStateError() const;
 
 		std::string GetExecutableName() const;

@@ -94,7 +94,7 @@ CPS2VM::CPS2VM()
 	Framework::PathUtils::EnsurePathExists(GetStateDirectoryPath());
 
 	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE, true);
-	ReloadFrameRateLimit();
+	ReloadFrameRateLimitImpl();
 
 	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_AUDIO_SPUBLOCKCOUNT, 100);
 	ReloadSpuBlockCountImpl();
@@ -225,10 +225,17 @@ void CPS2VM::SetEeFrequencyScale(uint32 numerator, uint32 denominator)
 {
 	m_eeFreqScaleNumerator = numerator;
 	m_eeFreqScaleDenominator = denominator;
-	ReloadFrameRateLimit();
+	ReloadFrameRateLimitImpl();
 }
 
 void CPS2VM::ReloadFrameRateLimit()
+{
+	m_mailBox.SendCall([this]() { ReloadFrameRateLimitImpl(); });
+}
+
+//Runs on the emulation thread, or on another thread while the machine is
+//paused (boot, state load).
+void CPS2VM::ReloadFrameRateLimitImpl()
 {
 	uint32 hRefreshRate = PS2::GS_NTSC_HSYNC_FREQ;
 	uint32 vRefreshRate = 60;
@@ -370,6 +377,28 @@ std::future<bool> CPS2VM::LoadState(const fs::path& statePath)
 	    [this, promise, statePath]() {
 		    auto result = LoadVMState(statePath);
 		    promise->set_value(result);
+	    });
+	return future;
+}
+
+std::future<bool> CPS2VM::SaveState(Framework::CStream& stream)
+{
+	auto promise = std::make_shared<std::promise<bool>>();
+	auto future = promise->get_future();
+	m_mailBox.SendCall(
+	    [this, promise, &stream]() {
+		    promise->set_value(SaveStateToStream(stream));
+	    });
+	return future;
+}
+
+std::future<bool> CPS2VM::LoadState(Framework::CStream& stream)
+{
+	auto promise = std::make_shared<std::promise<bool>>();
+	auto future = promise->get_future();
+	m_mailBox.SendCall(
+	    [this, promise, &stream]() {
+		    promise->set_value(LoadStateFromStream(stream));
 	    });
 	return future;
 }
@@ -681,7 +710,7 @@ void CPS2VM::LoadVMStateImpl(Framework::CStream& stream)
 	{
 		LoadVmTimingState(archive);
 	}
-	ReloadFrameRateLimit();
+	ReloadFrameRateLimitImpl();
 }
 
 void CPS2VM::SaveVmTimingState(Framework::CZipArchiveWriter& archive)
@@ -976,7 +1005,7 @@ void CPS2VM::OnExecutableChange()
 
 void CPS2VM::OnCrtModeChange()
 {
-	ReloadFrameRateLimit();
+	ReloadFrameRateLimitImpl();
 }
 
 void CPS2VM::EmuThread()
@@ -1003,7 +1032,9 @@ void CPS2VM::EmuThread()
 		if(m_nEnd) break;
 		if(m_nStatus == PAUSED)
 		{
-			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			//Only a call can change anything while paused: sleep until one comes.
+			m_mailBox.WaitForCall();
+			continue;
 		}
 		if(m_nStatus == RUNNING)
 		{

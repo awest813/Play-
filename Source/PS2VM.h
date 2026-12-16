@@ -69,17 +69,21 @@ public:
 	void CDROM0_Reset();
 
 	void SetEeFrequencyScale(uint32, uint32);
+	//Applies the frame rate limit preference on the emulation thread.
 	void ReloadFrameRateLimit();
 
 	static fs::path GetStateDirectoryPath();
 	fs::path GenerateStatePath(unsigned int) const;
 
+	//Save or load a state on the emulation thread. A stream must outlive
+	//the returned future.
 	std::future<bool> SaveState(const fs::path&);
 	std::future<bool> LoadState(const fs::path&);
+	std::future<bool> SaveState(Framework::CStream&);
+	std::future<bool> LoadState(Framework::CStream&);
 
-	//Save or load a state synchronously, on the calling thread. Only for a
-	//frontend that calls them while the emulation thread is stopped between
-	//frames (libretro); others use SaveState and LoadState above.
+	//Save or load a state synchronously, on the calling thread. Only while
+	//the emulation thread is paused (tests, tools).
 	bool SaveStateToStream(Framework::CStream&);
 	bool LoadStateFromStream(Framework::CStream&);
 
@@ -162,6 +166,7 @@ private:
 	void DestroySoundHandlerImpl();
 
 	void ReloadSpuBlockCountImpl();
+	void ReloadFrameRateLimitImpl();
 
 	void UpdateEe();
 	void UpdateIop();

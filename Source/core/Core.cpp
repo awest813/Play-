@@ -1,4 +1,6 @@
 #include "Core.h"
+#include <chrono>
+#include <thread>
 #include <vector>
 #include "AppConfig.h"
 #include "PS2VM.h"
@@ -215,10 +217,7 @@ void CCore::ReleaseScreenPosition()
 void CCore::SetFrameRateUnlimited(bool unlimited)
 {
 	CAppConfig::GetInstance().SetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE, !unlimited);
-	//The emulation thread reads the limit when a program starts and when the
-	//video mode changes. While paused, it can be applied now.
-	//TODO (step 1.3): apply it on the emulation thread at any time.
-	if(!IsRunning()) m_virtualMachine->ReloadFrameRateLimit();
+	m_virtualMachine->ReloadFrameRateLimit();
 }
 
 std::future<bool> CCore::SaveState(const fs::path& path)
@@ -236,14 +235,29 @@ fs::path CCore::GetStateSlotPath(unsigned int slot) const
 	return m_virtualMachine->GenerateStatePath(slot);
 }
 
-bool CCore::SaveStateToStream(Framework::CStream& stream)
+static bool WaitServingHost(std::future<bool>& future, const CCore::ServeHostFunction& serveHost)
 {
-	return m_virtualMachine->SaveStateToStream(stream);
+	if(serveHost)
+	{
+		while(future.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
+		{
+			serveHost();
+			std::this_thread::yield();
+		}
+	}
+	return future.get();
 }
 
-bool CCore::LoadStateFromStream(Framework::CStream& stream)
+bool CCore::SaveStateToStream(Framework::CStream& stream, const ServeHostFunction& serveHost)
 {
-	return m_virtualMachine->LoadStateFromStream(stream);
+	auto future = m_virtualMachine->SaveState(stream);
+	return WaitServingHost(future, serveHost);
+}
+
+bool CCore::LoadStateFromStream(Framework::CStream& stream, const ServeHostFunction& serveHost)
+{
+	auto future = m_virtualMachine->LoadState(stream);
+	return WaitServingHost(future, serveHost);
 }
 
 std::string CCore::GetLastStateError() const
