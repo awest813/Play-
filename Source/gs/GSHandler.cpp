@@ -215,6 +215,7 @@ void CGSHandler::ResetBase()
 	m_framesInFlight = 0;
 	m_writeBufferSize = 0;
 	m_writeBufferProcessIndex = 0;
+	m_writeBufferHasEventWrites = false;
 	m_writeBufferSubmitIndex = 0;
 	m_writeBufferIndex = 0;
 	m_currentWriteBuffer = m_writeBuffers[m_writeBufferIndex];
@@ -728,7 +729,7 @@ void CGSHandler::ProcessWriteBuffer(const CGsPacketMetadata* metadata)
 		    });
 	}
 #endif
-	for(uint32 writeIndex = m_writeBufferProcessIndex; writeIndex < m_writeBufferSize; writeIndex++)
+	for(uint32 writeIndex = m_writeBufferProcessIndex; m_writeBufferHasEventWrites && (writeIndex < m_writeBufferSize); writeIndex++)
 	{
 		const auto& write = m_currentWriteBuffer[writeIndex];
 		switch(write.first)
@@ -760,6 +761,7 @@ void CGSHandler::ProcessWriteBuffer(const CGsPacketMetadata* metadata)
 		break;
 		}
 	}
+	m_writeBufferHasEventWrites = false;
 	m_writeBufferProcessIndex = m_writeBufferSize;
 	uint32 submitPending = m_writeBufferProcessIndex - m_writeBufferSubmitIndex;
 	if(submitPending >= REGISTERWRITEBUFFER_SUBMIT_THRESHOLD)
@@ -796,6 +798,7 @@ void CGSHandler::FlushWriteBuffer()
 	SubmitWriteBuffer();
 	m_writeBufferSize = 0;
 	m_writeBufferProcessIndex = 0;
+	m_writeBufferHasEventWrites = false;
 	m_writeBufferSubmitIndex = 0;
 	m_writeBufferIndex++;
 	m_writeBufferIndex %= MAX_INFLIGHT_FRAMES;

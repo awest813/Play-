@@ -873,11 +873,40 @@ public:
 	void FeedImageData(const void*, uint32);
 	void ReadImageData(void*, uint32);
 
+	//Registers whose writes ProcessWriteBuffer acts on (on the emulation thread)
+	static bool IsEventRegister(uint8 reg)
+	{
+		return (reg == GS_REG_SIGNAL) || (reg == GS_REG_FINISH) || (reg == GS_REG_LABEL);
+	}
+
 	inline void WriteRegister(const RegisterWrite& write)
 	{
 		assert(m_writeBufferSize < REGISTERWRITEBUFFER_SIZE);
 		if(m_writeBufferSize == REGISTERWRITEBUFFER_SIZE) return;
 		m_currentWriteBuffer[m_writeBufferSize++] = write;
+		m_writeBufferHasEventWrites |= IsEventRegister(write.first);
+	}
+
+	//Direct access to the write buffer for code that queues many writes in a
+	//loop (the GIF): writes go to GetWriteBufferEnd()[0, GetWriteBufferSpace())
+	//and are committed with CommitWriteBuffer(count).
+	inline RegisterWrite* GetWriteBufferEnd() const
+	{
+		return m_currentWriteBuffer + m_writeBufferSize;
+	}
+
+	inline uint32 GetWriteBufferSpace() const
+	{
+		return REGISTERWRITEBUFFER_SIZE - m_writeBufferSize;
+	}
+
+	//hasEventWrites: whether any of the writes is to a register for which
+	//IsEventRegister is true
+	inline void CommitWriteBuffer(uint32 count, bool hasEventWrites)
+	{
+		assert(count <= GetWriteBufferSpace());
+		m_writeBufferSize += count;
+		m_writeBufferHasEventWrites |= hasEventWrites;
 	}
 
 	void ProcessWriteBuffer(const CGsPacketMetadata*);
@@ -1147,6 +1176,8 @@ protected:
 	RegisterWrite* m_currentWriteBuffer = nullptr;
 	uint32 m_writeBufferIndex = 0;
 	uint32 m_writeBufferSize = 0;
+	//Whether writes after m_writeBufferProcessIndex include SIGNAL, FINISH or LABEL
+	bool m_writeBufferHasEventWrites = false;
 	uint32 m_writeBufferProcessIndex = 0;
 	uint32 m_writeBufferSubmitIndex = 0;
 

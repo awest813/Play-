@@ -106,12 +106,41 @@ uint32 CGIF::ProcessPacked(const uint8* memory, uint32 address, uint32 end)
 {
 	uint32 start = address;
 
-	while((m_loops != 0) && (address < end))
+	//The loop works on local copies of the GIF state and writes straight into the
+	//GS write buffer: going through members (which the compiler must reload after
+	//every buffered write) made this loop about twice as slow.
+	uint32 loops = m_loops;
+	uint32 regs = m_regs;
+	uint32 regsTemp = m_regsTemp;
+	uint64 regList = m_regList;
+	uint32 qtemp = m_qtemp;
+	auto writes = m_gs->GetWriteBufferEnd();
+	uint32 writeSpace = m_gs->GetWriteBufferSpace();
+	uint32 writeCount = 0;
+	bool hasEventWrites = false;
+
+	auto writeRegister =
+	    [&](uint8 reg, uint64 value) {
+		    //Same as CGSHandler::WriteRegister: drop writes once the buffer is full
+		    assert(writeCount < writeSpace);
+		    if(writeCount == writeSpace) return;
+		    writes[writeCount++] = CGSHandler::RegisterWrite(reg, value);
+	    };
+
+	auto saveState =
+	    [&]() {
+		    m_loops = static_cast<uint16>(loops);
+		    m_regsTemp = static_cast<uint8>(regsTemp);
+		    m_qtemp = qtemp;
+		    m_gs->CommitWriteBuffer(writeCount, hasEventWrites);
+	    };
+
+	while((loops != 0) && (address < end))
 	{
-		while((m_regsTemp != 0) && (address < end))
+		while((regsTemp != 0) && (address < end))
 		{
 			uint64 temp = 0;
-			uint32 regDesc = (uint32)((m_regList >> ((m_regs - m_regsTemp) * 4)) & 0x0F);
+			uint32 regDesc = (uint32)((regList >> ((regs - regsTemp) * 4)) & 0x0F);
 
 			uint128 packet = *reinterpret_cast<const uint128*>(memory + address);
 
@@ -119,7 +148,7 @@ uint32 CGIF::ProcessPacked(const uint8* memory, uint32 address, uint32 end)
 			{
 			case 0x00:
 				//PRIM
-				m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_PRIM, packet.nV0));
+				writeRegister(GS_REG_PRIM, packet.nV0);
 				break;
 			case 0x01:
 				//RGBA
@@ -127,19 +156,19 @@ uint32 CGIF::ProcessPacked(const uint8* memory, uint32 address, uint32 end)
 				temp |= (packet.nV[1] & 0xFF) << 8;
 				temp |= (packet.nV[2] & 0xFF) << 16;
 				temp |= (packet.nV[3] & 0xFF) << 24;
-				temp |= ((uint64)m_qtemp << 32);
-				m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_RGBAQ, temp));
+				temp |= ((uint64)qtemp << 32);
+				writeRegister(GS_REG_RGBAQ, temp);
 				break;
 			case 0x02:
 				//ST
-				m_qtemp = packet.nV2;
-				m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_ST, packet.nD0));
+				qtemp = packet.nV2;
+				writeRegister(GS_REG_ST, packet.nD0);
 				break;
 			case 0x03:
 				//UV
 				temp = (packet.nV[0] & 0x7FFF);
 				temp |= (packet.nV[1] & 0x7FFF) << 16;
-				m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_UV, temp));
+				writeRegister(GS_REG_UV, temp);
 				break;
 			case 0x04:
 				//XYZF2
@@ -147,52 +176,38 @@ uint32 CGIF::ProcessPacked(const uint8* memory, uint32 address, uint32 end)
 				temp |= (packet.nV[1] & 0xFFFF) << 16;
 				temp |= (uint64)(packet.nV[2] & 0x0FFFFFF0) << 28;
 				temp |= (uint64)(packet.nV[3] & 0x00000FF0) << 52;
-				if(packet.nV[3] & 0x8000)
-				{
-					m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_XYZF3, temp));
-				}
-				else
-				{
-					m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_XYZF2, temp));
-				}
+				writeRegister((packet.nV[3] & 0x8000) ? GS_REG_XYZF3 : GS_REG_XYZF2, temp);
 				break;
 			case 0x05:
 				//XYZ2
 				temp = (packet.nV[0] & 0xFFFF);
 				temp |= (packet.nV[1] & 0xFFFF) << 16;
 				temp |= (uint64)(packet.nV[2] & 0xFFFFFFFF) << 32;
-				if(packet.nV[3] & 0x8000)
-				{
-					m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_XYZ3, temp));
-				}
-				else
-				{
-					m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_XYZ2, temp));
-				}
+				writeRegister((packet.nV[3] & 0x8000) ? GS_REG_XYZ3 : GS_REG_XYZ2, temp);
 				break;
 			case 0x06:
 				//TEX0_1
-				m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_TEX0_1, packet.nD0));
+				writeRegister(GS_REG_TEX0_1, packet.nD0);
 				break;
 			case 0x07:
 				//TEX0_2
-				m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_TEX0_2, packet.nD0));
+				writeRegister(GS_REG_TEX0_2, packet.nD0);
 				break;
 			case 0x08:
 				//CLAMP_1
-				m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_CLAMP_1, packet.nD0));
+				writeRegister(GS_REG_CLAMP_1, packet.nD0);
 				break;
 			case 0x09:
 				//CLAMP_2
-				m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_CLAMP_2, packet.nD0));
+				writeRegister(GS_REG_CLAMP_2, packet.nD0);
 				break;
 			case 0x0A:
 				//FOG
-				m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_FOG, (packet.nD1 >> 36) << 56));
+				writeRegister(GS_REG_FOG, (packet.nD1 >> 36) << 56);
 				break;
 			case 0x0D:
 				//XYZ3
-				m_gs->WriteRegister(CGSHandler::RegisterWrite(GS_REG_XYZ3, packet.nD0));
+				writeRegister(GS_REG_XYZ3, packet.nD0);
 				break;
 			case 0x0E:
 				//A + D
@@ -206,11 +221,13 @@ uint32 CGIF::ProcessPacked(const uint8* memory, uint32 address, uint32 end)
 						{
 							//If there is, we need to wait for previous signal to be cleared
 							m_signalState = SIGNAL_STATE_PENDING;
+							saveState();
 							return address - start;
 						}
 						m_signalState = SIGNAL_STATE_ENCOUNTERED;
 					}
-					m_gs->WriteRegister(CGSHandler::RegisterWrite(reg, packet.nD0));
+					hasEventWrites |= CGSHandler::IsEventRegister(reg);
+					writeRegister(reg, packet.nD0);
 				}
 				break;
 			case 0x0F:
@@ -222,16 +239,17 @@ uint32 CGIF::ProcessPacked(const uint8* memory, uint32 address, uint32 end)
 			}
 
 			address += 0x10;
-			m_regsTemp--;
+			regsTemp--;
 		}
 
-		if(m_regsTemp == 0)
+		if(regsTemp == 0)
 		{
-			m_loops--;
-			m_regsTemp = m_regs;
+			loops--;
+			regsTemp = regs;
 		}
 	}
 
+	saveState();
 	return address - start;
 }
 
