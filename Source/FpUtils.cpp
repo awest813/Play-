@@ -23,8 +23,6 @@
 #include <pmmintrin.h>
 #endif
 
-#define EXC_FP_MAX 0x7F7FFFFF
-
 void FpUtils::SetDenormalHandlingMode()
 {
 #ifdef DENORM_X86
@@ -82,10 +80,10 @@ void FpUtils::AssertIsNotNaN(CMipsJitter* codeGen, size_t offset)
 	codeGen->EndIf();
 }
 
-void FpUtils::ComputeDivisionByZero(CMipsJitter* codeGen, size_t dividend, size_t divisor)
+void FpUtils::ComputeDivisionByZero(CMipsJitter* codeGen, size_t dividend, size_t divisor, uint32 maxValue)
 {
-	//Return either +/-FP_MAX
-	codeGen->PushCst(EXC_FP_MAX);
+	//Return either +/-maxValue
+	codeGen->PushCst(maxValue);
 	codeGen->PushRel(dividend);
 	codeGen->PushRel(divisor);
 	codeGen->Xor();

@@ -8,6 +8,7 @@ public:
 	enum COMPILEHINT
 	{
 		COMPILEHINT_FPU_USE_ACCURATE_ADD_SUB = (1 << 0),
+		COMPILEHINT_FPU_OVERFLOW_FLAGS = (1 << 1),
 	};
 
 	CMA_EE();

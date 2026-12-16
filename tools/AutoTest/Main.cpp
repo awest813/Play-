@@ -1,9 +1,11 @@
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <random>
 #include <set>
 #include "AppConfig.h"
 #include "core/Core.h"
+#include "core/Settings.h"
 #include "filesystem_def.h"
 #include "StdStream.h"
 #include "StdStreamUtils.h"
@@ -216,8 +218,79 @@ fs::path GetResultFilePath(const fs::path& testPath, const OPTIONS& options)
 }
 
 //Runs one test and returns everything observed. The test's .result file is left on disk.
+//A test can run with settings other than the defaults: "<test>.settings",
+//next to its golden record, holds "key = value" lines (true/false or an
+//integer). They apply to that test only.
+class CTestSettings
+{
+public:
+	CTestSettings(const fs::path& settingsPath)
+	{
+		if(!fs::exists(settingsPath)) return;
+		auto stream = Framework::CreateInputStdStream(settingsPath.native());
+		for(auto line : ReadLines(stream))
+		{
+			auto equals = line.find('=');
+			if(line.empty() || (line[0] == '#') || (equals == std::string::npos)) continue;
+			auto key = Trim(line.substr(0, equals));
+			auto value = Trim(line.substr(equals + 1));
+			const auto* description = Play::Settings::Find(key.c_str());
+			if(!description)
+			{
+				throw std::runtime_error(string_format("Unknown setting '%s' in '%s'.", key.c_str(), settingsPath.string().c_str()));
+			}
+			if(description->type == Play::Settings::TYPE::BOOLEAN)
+			{
+				m_restore.push_back([key, previous = Play::Settings::GetGlobalBoolean(key.c_str())]() { Play::Settings::SetGlobalBoolean(key.c_str(), previous); });
+				Play::Settings::SetGlobalBoolean(key.c_str(), value == "true");
+			}
+			else if(description->type == Play::Settings::TYPE::INTEGER)
+			{
+				m_restore.push_back([key, previous = Play::Settings::GetGlobalInteger(key.c_str())]() { Play::Settings::SetGlobalInteger(key.c_str(), previous); });
+				Play::Settings::SetGlobalInteger(key.c_str(), std::stoi(value));
+			}
+			else
+			{
+				throw std::runtime_error(string_format("Setting '%s' can't be set for a test.", key.c_str()));
+			}
+		}
+	}
+
+	~CTestSettings()
+	{
+		for(auto it = m_restore.rbegin(); it != m_restore.rend(); it++)
+		{
+			(*it)();
+		}
+	}
+
+	CTestSettings(const CTestSettings&) = delete;
+	CTestSettings& operator=(const CTestSettings&) = delete;
+
+private:
+	static std::string Trim(const std::string& value)
+	{
+		auto begin = value.find_first_not_of(" \t\r");
+		if(begin == std::string::npos) return std::string();
+		auto end = value.find_last_not_of(" \t\r");
+		return value.substr(begin, end - begin + 1);
+	}
+
+	std::vector<std::function<void()>> m_restore;
+};
+
+fs::path GetTestSettingsPath(const fs::path& testPath, const OPTIONS& options)
+{
+	if(options.goldensDir.empty()) return fs::path();
+	auto settingsPath = options.goldensDir / fs::relative(testPath, options.testRoot);
+	settingsPath += ".settings";
+	return settingsPath;
+}
+
 GOLDEN_RECORD RunTest(const fs::path& testPath, const OPTIONS& options, TESTRESULT& testResult)
 {
+	CTestSettings testSettings(GetTestSettingsPath(testPath, options));
+
 	auto resultFilePath = GetResultFilePath(testPath, options);
 	auto expectedFilePath = testPath;
 	expectedFilePath.replace_extension(".expected");

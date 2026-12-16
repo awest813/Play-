@@ -56,6 +56,7 @@ namespace Play
 		extern const INTEGER_SETTING SYSTEM_LANGUAGE;
 		extern const BOOLEAN_SETTING EXACT_EVENT_TIMING;
 		extern const BOOLEAN_SETTING REALISTIC_DISC_TIMING;
+		extern const BOOLEAN_SETTING FPU_OVERFLOW_FLAGS;
 		//Video
 		extern const INTEGER_SETTING PRESENTATION_MODE;
 		extern const BOOLEAN_SETTING GS_RAM_READS_ENABLED;
@@ -136,6 +137,8 @@ namespace Play
 		//throw for an unknown key or one of another type.
 		bool GetGlobalBoolean(const char* key);
 		int32 GetGlobalInteger(const char* key);
+		void SetGlobalBoolean(const char* key, bool);
+		void SetGlobalInteger(const char* key, int32);
 		std::optional<bool> GetGameOverrideBoolean(const char* key);
 		std::optional<int32> GetGameOverrideInteger(const char* key);
 		void SetGameOverrideBoolean(const char* key, bool);

@@ -262,7 +262,7 @@ void CCOP_FPU::ADD_S()
 		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
 		m_codeGen->FP_ClampS();
 		m_codeGen->FP_AddS();
-		m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+		PullArithmeticResult(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 	}
 }
 
@@ -285,7 +285,7 @@ void CCOP_FPU::SUB_S()
 		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
 		m_codeGen->FP_ClampS();
 		m_codeGen->FP_SubS();
-		m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+		PullArithmeticResult(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 	}
 }
 
@@ -297,7 +297,7 @@ void CCOP_FPU::MUL_S()
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
 	m_codeGen->FP_ClampS();
 	m_codeGen->FP_MulS();
-	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+	PullArithmeticResult(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 }
 
 //03
@@ -306,13 +306,15 @@ void CCOP_FPU::DIV_S()
 	FpUtils::IsZero(m_codeGen, offsetof(CMIPS, m_State.nCOP1[m_ft]));
 	m_codeGen->BeginIf(Jitter::CONDITION_EQ);
 	{
+		SetDivZeroFlags(m_fs);
 		FpUtils::ComputeDivisionByZero(m_codeGen,
 		                               offsetof(CMIPS, m_State.nCOP1[m_fs]),
-		                               offsetof(CMIPS, m_State.nCOP1[m_ft]));
+		                               offsetof(CMIPS, m_State.nCOP1[m_ft]), FPU_MAX);
 		m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 	}
 	m_codeGen->Else();
 	{
+		SetDivFlags(0);
 		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
 		m_codeGen->FP_ClampS();
 		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
@@ -326,6 +328,7 @@ void CCOP_FPU::DIV_S()
 //04
 void CCOP_FPU::SQRT_S()
 {
+	SetNegativeRootFlags(m_ft);
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
 	m_codeGen->FP_ClampS();
 	m_codeGen->FP_AbsS();
@@ -370,13 +373,15 @@ void CCOP_FPU::RSQRT_S()
 	FpUtils::IsZero(m_codeGen, offsetof(CMIPS, m_State.nCOP1[m_ft]));
 	m_codeGen->BeginIf(Jitter::CONDITION_EQ);
 	{
+		SetDivZeroFlags(m_fs);
 		FpUtils::ComputeDivisionByZero(m_codeGen,
 		                               offsetof(CMIPS, m_State.nCOP1[m_fs]),
-		                               offsetof(CMIPS, m_State.nCOP1[m_ft]));
+		                               offsetof(CMIPS, m_State.nCOP1[m_ft]), FPU_MAX);
 		m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 	}
 	m_codeGen->Else();
 	{
+		SetNegativeRootFlags(m_ft);
 		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
 		m_codeGen->FP_ClampS();
 		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
@@ -533,6 +538,102 @@ void CCOP_FPU::MIN_S()
 //values equal), so the compare is done on integers instead. Each operand is
 //turned into a key that orders like the PS2 value: denormals and -0 become 0,
 //and the sign-magnitude bits become two's complement.
+//With the FPU overflow setting, results that overflow saturate to
+//+/-0x7FFFFFFF and set the O cause bit and the SO sticky bit; other results
+//clear O (ps2autotests cpu/ee_fpu/fcr). The
+//EE thread rounds toward zero, so the host gives +/-FLT_MAX on overflow: that
+//is what is checked for.
+void CCOP_FPU::PullArithmeticResult(size_t offset)
+{
+	m_codeGen->FP_PullRel32(offset);
+
+	//The check costs about 20% on FPU-heavy code, so it's opt-in (per game)
+	if((m_compileHints & CMA_EE::COMPILEHINT_FPU_OVERFLOW_FLAGS) == 0) return;
+
+	m_codeGen->PushRel(offset);
+	m_codeGen->PushCst(0x7FFFFFFF);
+	m_codeGen->And();
+	m_codeGen->PushCst(0x7F7FFFFF);
+	m_codeGen->BeginIf(Jitter::CONDITION_AE);
+	{
+		m_codeGen->PushRel(offset);
+		m_codeGen->PushCst(FPU_MAX);
+		m_codeGen->Or();
+		m_codeGen->PullRel(offset);
+
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nFCSR));
+		m_codeGen->PushCst(FCSR_O | FCSR_SO);
+		m_codeGen->Or();
+		m_codeGen->PullRel(offsetof(CMIPS, m_State.nFCSR));
+	}
+	m_codeGen->Else();
+	{
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nFCSR));
+		m_codeGen->PushCst(~FCSR_O);
+		m_codeGen->And();
+		m_codeGen->PullRel(offsetof(CMIPS, m_State.nFCSR));
+	}
+	m_codeGen->EndIf();
+}
+
+//FCR31 flags set by DIV.S, SQRT.S and RSQRT.S: each clears the I and D
+//cause bits, then sets I (0/0, root of a negative number) or D (x/0) and the
+//matching SI/SD sticky bit (ps2autotests cpu/ee_fpu/fcr).
+void CCOP_FPU::SetDivFlags(uint32 flags)
+{
+	m_codeGen->PushRel(offsetof(CMIPS, m_State.nFCSR));
+	m_codeGen->PushCst(~(FCSR_I | FCSR_D));
+	m_codeGen->And();
+	if(flags != 0)
+	{
+		uint32 sticky = ((flags & FCSR_I) ? FCSR_SI : 0) | ((flags & FCSR_D) ? FCSR_SD : 0);
+		m_codeGen->PushCst(flags | sticky);
+		m_codeGen->Or();
+	}
+	m_codeGen->PullRel(offsetof(CMIPS, m_State.nFCSR));
+}
+
+void CCOP_FPU::SetDivZeroFlags(unsigned int numerator)
+{
+	FpUtils::IsZero(m_codeGen, offsetof(CMIPS, m_State.nCOP1[numerator]));
+	m_codeGen->BeginIf(Jitter::CONDITION_EQ);
+	{
+		SetDivFlags(FCSR_I);
+	}
+	m_codeGen->Else();
+	{
+		SetDivFlags(FCSR_D);
+	}
+	m_codeGen->EndIf();
+}
+
+void CCOP_FPU::SetNegativeRootFlags(unsigned int operand)
+{
+	//I is set for a negative number that isn't (or doesn't read as) zero
+	m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[operand]));
+	m_codeGen->PushCst(0x80000000);
+	m_codeGen->And();
+	m_codeGen->PushCst(0);
+	m_codeGen->BeginIf(Jitter::CONDITION_NE);
+	{
+		FpUtils::IsZero(m_codeGen, offsetof(CMIPS, m_State.nCOP1[operand]));
+		m_codeGen->BeginIf(Jitter::CONDITION_EQ);
+		{
+			SetDivFlags(0);
+		}
+		m_codeGen->Else();
+		{
+			SetDivFlags(FCSR_I);
+		}
+		m_codeGen->EndIf();
+	}
+	m_codeGen->Else();
+	{
+		SetDivFlags(0);
+	}
+	m_codeGen->EndIf();
+}
+
 void CCOP_FPU::PushCompareKey(unsigned int reg)
 {
 	m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[reg]));

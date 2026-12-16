@@ -55,6 +55,15 @@ void CEeExecutor::SetBlockFpUseAccurateAddSub(BlockFpUseAccurateAddSubSet blockF
 	m_blockFpUseAccurateAddSub = std::move(blockFpUseAccurateAddSub);
 }
 
+void CEeExecutor::SetFpuOverflowFlags(bool fpuOverflowFlags)
+{
+	//Applies to blocks compiled from now on. Cached blocks were compiled with
+	//the old value, so they can't be reused.
+	if(m_fpuOverflowFlags == fpuOverflowFlags) return;
+	m_fpuOverflowFlags = fpuOverflowFlags;
+	m_cachedBlocks.clear();
+}
+
 void CEeExecutor::SetIdleLoopBlocks(IdleLoopBlockMap idleLoopBlocks)
 {
 	m_idleLoopBlocks = std::move(idleLoopBlocks);
@@ -225,6 +234,10 @@ BasicBlockPtr CEeExecutor::BlockFactory(CMIPS& context, uint32 start, uint32 end
 	if(fpUseAccurateAddSub)
 	{
 		result->AddBlockCompileHints(CMA_EE::COMPILEHINT_FPU_USE_ACCURATE_ADD_SUB);
+	}
+	if(m_fpuOverflowFlags)
+	{
+		result->AddBlockCompileHints(CMA_EE::COMPILEHINT_FPU_OVERFLOW_FLAGS);
 	}
 
 	result->Compile();

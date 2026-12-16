@@ -14,6 +14,11 @@ build_cmake/build/bench/tools/AutoTest/autotest --outdir OUT \
     --goldens tests/goldens/ps2autotests tests/ps2autotests/tests
 ```
 
+A test can run with settings other than the defaults: a `<test>.settings`
+file next to its golden record holds `key = value` lines, which AutoTest
+applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
+`ps2.ee.fpuoverflow`).
+
 | Change | Tests fixed | Matching (of 78) |
 |---|---|---|
 | Baseline (phase 2 end) | — | 47 |
@@ -25,6 +30,7 @@ build_cmake/build/bench/tools/AutoTest/autotest --outdir OUT \
 | VIF V2 unpacks fill z/w with copies of x/y; VIF1 `NUM` reads 256 for a pending 256-item unpack | `dma/vif/unpack` | 53 |
 | VU EFU: add the missing `EATAN` (it was decoded as illegal), clamp EFU operands, take `ESQRT`/`ERSQRT` of the absolute value, saturate exponent-255 results to ±`0x7FFFFFFF`. VuTest `EfuTest` covers it | `vu/lower/efu` improves from 123 to 88 differing lines; still fails on last-bit precision of the series and on exponent-255 inputs, which need a soft-float path (3.4) | 53 |
 | VU status: `DIV`/`SQRT`/`RSQRT` set I (0/0, root of a negative) or D (x/0) and the IS/DS sticky bits; `CTC2` to the status register keeps US/OS/IS/DS; `CFC2` reads CMSAR0, CMSAR1 and the reserved registers 19 and 24 as on hardware. VuTest `DivFlagsTest` covers the flags | `cpu/vu0_macro/transfer` | 54 |
+| EE FPU: `DIV.S`, `SQRT.S` and `RSQRT.S` set the I/D cause bits and SI/SD sticky bits, and x/0 gives ±`0x7FFFFFFF`. New per-game setting `ps2.ee.fpuoverflow` (off: it costs about 20% on FPU-heavy code) makes `ADD.S`/`SUB.S`/`MUL.S` saturate overflowing results to ±`0x7FFFFFFF` and set O/SO | `cpu/ee_fpu/fcr` (with the setting); `muldiv` 155 to 146 and `sqrt` 37 to 31 differing lines; `arithmetic` 83 to 67 with the setting | 55 |
 
 ## Known failures
 

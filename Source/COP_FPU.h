@@ -51,6 +51,24 @@ private:
 
 	void SetCCBit(bool, uint32);
 	void PushCompareKey(unsigned int);
+	void PullArithmeticResult(size_t);
+	void SetDivFlags(uint32);
+	void SetDivZeroFlags(unsigned int);
+	void SetNegativeRootFlags(unsigned int);
+
+	enum : uint32
+	{
+		FCSR_SU = 0x00000008,
+		FCSR_SO = 0x00000010,
+		FCSR_SD = 0x00000020,
+		FCSR_SI = 0x00000040,
+		FCSR_U = 0x00004000,
+		FCSR_O = 0x00008000,
+		FCSR_D = 0x00010000,
+		FCSR_I = 0x00020000,
+		//Results that overflow (and x/0) saturate to this on the PS2's FPU
+		FPU_MAX = 0x7FFFFFFF,
+	};
 	void CompareS(Jitter::CONDITION);
 	void PushCCBit(uint32);
 

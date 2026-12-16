@@ -213,6 +213,10 @@ void CPS2VM::ReloadFrameRateLimitImpl()
 	}
 	bool limitFrameRate = Play::Settings::Get(Play::Settings::LIMIT_FRAMERATE);
 	m_exactEventTiming = Play::Settings::Get(Play::Settings::EXACT_EVENT_TIMING);
+	if(m_ee)
+	{
+		static_cast<CEeExecutor*>(m_ee->m_EE.m_executor.get())->SetFpuOverflowFlags(Play::Settings::Get(Play::Settings::FPU_OVERFLOW_FLAGS));
+	}
 	m_frameLimiter.SetFrameRate(limitFrameRate ? vRefreshRate : 0);
 
 	//At 1x scale, IOP runs 8 times slower than EE

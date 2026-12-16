@@ -1,0 +1,2 @@
+# Overflow flags are opt-in (the check is slow), and this test checks them.
+ps2.ee.fpuoverflow = true
