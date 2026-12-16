@@ -92,6 +92,14 @@ if(BUILD_TESTS)
 	add_subdirectory(tools/SpuTest/)
 	add_subdirectory(tools/VuTest/)
 	add_subdirectory(deps/Framework/build_cmake/Tests)
+
+	# Phase 1: hosts use Play::CCore, not the machine's internals.
+	find_package(Python3 COMPONENTS Interpreter)
+	if(Python3_Interpreter_FOUND)
+		add_test(NAME CoreBoundary
+			COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/CheckCoreBoundary.py ${CMAKE_CURRENT_SOURCE_DIR}
+		)
+	endif()
 endif()
 
 if(BUILD_TESTS OR PLAY_BUILD_FUZZERS)

@@ -404,7 +404,9 @@ void CCore::SetProgramOutput(std::unique_ptr<Framework::CStream> stream)
 	iopBios->GetIoman()->SetFileStream(Iop::CIoman::FID_STDOUT, stream.release());
 }
 
+#ifdef DEBUGGER_INCLUDED
 CPS2VM& CCore::GetVirtualMachine()
 {
 	return *m_virtualMachine;
 }
+#endif

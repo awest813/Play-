@@ -204,9 +204,11 @@ namespace Play
 		//module started by BootIopModule returns.
 		Event OnProgramExit;
 
-		//For the debugger, and for frontends not yet moved onto this API
-		//(step 1.2). Not for new code.
+#ifdef DEBUGGER_INCLUDED
+		//For the debugger only, which inspects the machine by design.
+		//Hosts use the functions above (see tools/CheckCoreBoundary.py).
 		CPS2VM& GetVirtualMachine();
+#endif
 
 	private:
 		void ConnectProgramEvents();
