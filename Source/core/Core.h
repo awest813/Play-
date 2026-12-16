@@ -106,6 +106,40 @@ namespace Play
 		//arcadedefs directory (see core/arcade/ArcadeMachine.h).
 		BOOT_RESULT BootArcade(const fs::path& arcadeDefFilename);
 
+		//Async commands, for hosts whose thread must never block (the web
+		//build's page thread). Each queues its work and returns at once. The
+		//callback runs on the emulation thread once the work is done. It may
+		//read the handlers (GetVideoHandler() and the like) but must not call
+		//any other CCore function: post what it needs to the host thread.
+		struct HANDLER_FACTORIES
+		{
+			CGSHandler::FactoryFunction video;
+			CPadHandler::FactoryFunction input;
+			CSoundHandler::FactoryFunction audio;
+		};
+		typedef std::function<void()> DoneCallback;
+		typedef std::function<void(const BOOT_RESULT&)> BootCallback;
+
+		struct STATE_RESULT
+		{
+			bool succeeded = false;
+			//Where the slot's state is (or would be), even on failure.
+			fs::path path;
+			std::string error;
+		};
+		typedef std::function<void(const STATE_RESULT&)> StateCallback;
+
+		//Creates the handlers on the emulation thread. The web's video
+		//handler needs that: it makes its WebGL context there.
+		void SetHandlersAsync(const HANDLER_FACTORIES&, DoneCallback);
+		//Boot, then run if the boot succeeded.
+		void BootElfAsync(const fs::path&, BootCallback);
+		void BootDiscAsync(const fs::path&, BootCallback);
+		void SaveStateSlotAsync(unsigned int slot, StateCallback);
+		void LoadStateSlotAsync(unsigned int slot, StateCallback);
+		//Succeeds if the slot holds a state.
+		void QueryStateSlotAsync(unsigned int slot, StateCallback);
+
 		void Resume();
 		void Pause();
 		//Asks the machine to pause and returns at once: IsRunning() turns
@@ -176,6 +210,8 @@ namespace Play
 
 	private:
 		void ConnectProgramEvents();
+		template <typename BootFunction>
+		void BootAsync(BootFunction, BootCallback);
 
 		std::unique_ptr<CPS2VM> m_virtualMachine;
 		std::vector<Framework::CSignal<void()>::Connection> m_connections;

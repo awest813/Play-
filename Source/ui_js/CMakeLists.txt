@@ -46,8 +46,6 @@ add_executable(Play
 	InputProviderEmscripten.cpp
 	InputProviderEmscripten.h
 	Main.cpp
-	Ps2VmJs.cpp
-	Ps2VmJs.h
 )
 target_link_libraries(Play PUBLIC ${UI_JS_PROJECT_LIBS})
 

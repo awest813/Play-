@@ -23,6 +23,13 @@ the emulation thread runs it between execution slices, in the order sent.
 - **Async** calls return at once: `PauseAsync`, `ReloadSettings` and
   `SetFrameRateUnlimited`. A later sync call runs after them.
 - `SaveState` and `LoadState` (files) return a `std::future<bool>`.
+- **Async with a callback**, for hosts whose thread must never block (the
+  web build's page thread): `SetHandlersAsync`, `BootElfAsync`,
+  `BootDiscAsync` (these boot and run), and `SaveStateSlotAsync`,
+  `LoadStateSlotAsync` and `QueryStateSlotAsync`. The callback runs on the
+  emulation thread once the work is done. It may read the handlers, but
+  must not call any other `CCore` function: it posts what it needs to the
+  host thread (the web build uses `MAIN_THREAD_EM_ASM`).
 
 While paused, the emulation thread sleeps on the command queue and wakes
 as soon as a command arrives. Before step 1.3 it polled every 100 ms, so
@@ -56,10 +63,16 @@ call from that thread would then deadlock. Such a host:
 See `PauseCore()` and `ServeVideoHandler()` in
 `Source/ui_libretro/main_libretro.cpp`.
 
+## The web build
+
+The page thread can never block. Blocking it would stop the GS worker
+from presenting, and a disc read can be waiting on the page. So the page
+only sends async commands, and their callbacks report back through
+`Module.onBootResult`, `Module.onStateResult` and `FinishWebStartup`.
+There is no web-specific `CPS2VM` subclass any more. The Wasm function
+registration the recompilers need is part of the core.
+
 ## Still to do
 
-- The web build (`Source/ui_js`, `CPs2VmJs`) still uses its own special
-  cases (`CreateHandlersOnVmThread`, `QueueStartup`). It should move onto
-  `CCore` and the rules above.
 - Some `CPS2VM` calls the debugger uses (stepping, breakpoints) are not
   part of `CCore` yet.

@@ -16,8 +16,17 @@
 #include "FrameLimiter.h"
 #include "Profiler.h"
 
+namespace Play
+{
+	class CCore;
+}
+
 class CPS2VM : public CVirtualMachine
 {
+	//The core's public API (core/Core.h) owns the machine and runs some of
+	//its commands directly on the emulation thread.
+	friend class Play::CCore;
+
 public:
 	struct CPU_UTILISATION_INFO
 	{
@@ -121,15 +130,8 @@ public:
 protected:
 	virtual void CreateVM();
 	void ResumeImpl();
-#ifdef __EMSCRIPTEN__
-	// Runs on the VM thread. The page thread must not wait on this: the GS
-	// thread creates its WebGL context while that call is in progress, and a
-	// blocked page thread never pumps the context.
-	void CreateHandlersOnVmThread(const CGSHandler::FactoryFunction&, const CPadHandler::FactoryFunction&, const CSoundHandler::FactoryFunction&);
-#endif
 
-	// The web player runs these on the VM thread. SaveState() returns a future
-	// that the page must not wait on: a disc read can be blocked on the page.
+	//Run on the emulation thread (see CCore's async commands).
 	bool SaveVMState(const fs::path&);
 	bool LoadVMState(const fs::path&);
 

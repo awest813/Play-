@@ -2,6 +2,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <future>
 #include <mutex>
 #include <thread>
 #include "MemStream.h"
@@ -232,4 +233,53 @@ TEST_CASE("Booting a program makes its settings current")
 	REQUIRE(fixture.m_core.BootElf(GetBenchProgramPath("ee_int.elf")));
 	CHECK(Play::Settings::GetCurrentGame() == "ee_int.elf");
 	Play::Settings::SetCurrentGame("");
+}
+
+TEST_CASE("CCore's async commands call back when done")
+{
+	CCoreFixture fixture;
+
+	//Each callback runs on the emulation thread: hand the result over.
+	auto bootAndWait = [&](auto boot, const fs::path& path) {
+		std::promise<Play::CCore::BOOT_RESULT> promise;
+		(fixture.m_core.*boot)(path, [&](const Play::CCore::BOOT_RESULT& result) { promise.set_value(result); });
+		return promise.get_future().get();
+	};
+	auto stateAndWait = [&](auto command) {
+		std::promise<Play::CCore::STATE_RESULT> promise;
+		(fixture.m_core.*command)(0, [&](const Play::CCore::STATE_RESULT& result) { promise.set_value(result); });
+		return promise.get_future().get();
+	};
+
+	std::promise<bool> handlersPromise;
+	Play::CCore::HANDLER_FACTORIES factories;
+	factories.audio = []() { return new CNullSoundHandler(); };
+	fixture.m_core.SetHandlersAsync(factories, [&]() { handlersPromise.set_value(fixture.m_core.GetAudioHandler() != nullptr); });
+	CHECK(handlersPromise.get_future().get());
+
+	auto failed = bootAndWait(&Play::CCore::BootElfAsync, GetTestDataPath() / "missing.elf");
+	CHECK_FALSE(failed);
+	CHECK(!failed.error.empty());
+	CHECK_FALSE(fixture.m_core.IsRunning());
+
+	//An async boot runs the program.
+	REQUIRE(bootAndWait(&Play::CCore::BootElfAsync, GetBenchProgramPath("ee_int.elf")));
+	CHECK(fixture.m_core.IsRunning());
+	CHECK(fixture.WaitForFrames(fixture.m_frames + 3));
+
+	auto slotPath = fixture.m_core.GetStateSlotPath(0);
+	fs::remove(slotPath);
+	auto query = stateAndWait(&Play::CCore::QueryStateSlotAsync);
+	CHECK_FALSE(query.succeeded);
+	CHECK(query.path == slotPath);
+	CHECK_FALSE(stateAndWait(&Play::CCore::LoadStateSlotAsync).succeeded);
+
+	auto saved = stateAndWait(&Play::CCore::SaveStateSlotAsync);
+	CHECK(saved.succeeded);
+	CHECK(stateAndWait(&Play::CCore::QueryStateSlotAsync).succeeded);
+	auto loaded = stateAndWait(&Play::CCore::LoadStateSlotAsync);
+	CHECK(loaded.succeeded);
+	CHECK(loaded.error.empty());
+	CHECK(fixture.WaitForFrames(fixture.m_frames + 2));
+	fs::remove(slotPath);
 }

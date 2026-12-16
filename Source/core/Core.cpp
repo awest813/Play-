@@ -79,11 +79,11 @@ CSoundHandler* CCore::GetAudioHandler()
 	return m_virtualMachine->GetSoundHandler();
 }
 
+//Resets the machine and runs bootFunction. The machine must be paused.
 template <typename BootFunction>
-static CCore::BOOT_RESULT Boot(CPS2VM& virtualMachine, Framework::CSignal<void(uint32)>::Connection& moduleConnection, const BootFunction& bootFunction)
+static CCore::BOOT_RESULT BootPaused(CPS2VM& virtualMachine, Framework::CSignal<void(uint32)>::Connection& moduleConnection, const BootFunction& bootFunction)
 {
 	CCore::BOOT_RESULT result;
-	virtualMachine.Pause();
 	moduleConnection.reset();
 	try
 	{
@@ -100,6 +100,13 @@ static CCore::BOOT_RESULT Boot(CPS2VM& virtualMachine, Framework::CSignal<void(u
 		result.error = "Unknown error.";
 	}
 	return result;
+}
+
+template <typename BootFunction>
+static CCore::BOOT_RESULT Boot(CPS2VM& virtualMachine, Framework::CSignal<void(uint32)>::Connection& moduleConnection, const BootFunction& bootFunction)
+{
+	virtualMachine.Pause();
+	return BootPaused(virtualMachine, moduleConnection, bootFunction);
 }
 
 CCore::BOOT_RESULT CCore::BootElf(const fs::path& path)
@@ -156,6 +163,101 @@ CCore::BOOT_RESULT CCore::BootArcade(const fs::path& arcadeDefFilename)
 		result.error = exception.what();
 	}
 	return result;
+}
+
+void CCore::SetHandlersAsync(const HANDLER_FACTORIES& factories, DoneCallback done)
+{
+	auto virtualMachine = m_virtualMachine.get();
+	virtualMachine->m_mailBox.SendCall(
+	    [virtualMachine, factories, done = std::move(done)]() {
+		    if(factories.video) virtualMachine->CreateGsHandlerImpl(factories.video);
+		    if(factories.input)
+		    {
+			    virtualMachine->DestroyPadHandlerImpl();
+			    virtualMachine->CreatePadHandlerImpl(factories.input);
+		    }
+		    if(factories.audio)
+		    {
+			    virtualMachine->DestroySoundHandlerImpl();
+			    virtualMachine->CreateSoundHandlerImpl(factories.audio);
+		    }
+		    if(done) done();
+	    });
+}
+
+template <typename BootFunction>
+void CCore::BootAsync(BootFunction bootFunction, BootCallback callback)
+{
+	m_virtualMachine->m_mailBox.SendCall(
+	    [this, bootFunction = std::move(bootFunction), callback = std::move(callback)]() {
+		    auto virtualMachine = m_virtualMachine.get();
+		    virtualMachine->PauseImpl();
+		    auto result = BootPaused(*virtualMachine, m_moduleStartedConnection, bootFunction);
+		    if(result)
+		    {
+			    virtualMachine->ResumeImpl();
+		    }
+		    virtualMachine->OnRunningStateChange();
+		    if(callback) callback(result);
+	    });
+}
+
+void CCore::BootElfAsync(const fs::path& path, BootCallback callback)
+{
+	BootAsync([this, path]() { m_virtualMachine->m_ee->m_os->BootFromFile(path); }, std::move(callback));
+}
+
+void CCore::BootDiscAsync(const fs::path& path, BootCallback callback)
+{
+	//The reset in BootPaused() mounts the disc set here.
+	CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, path);
+	BootAsync([this]() { m_virtualMachine->m_ee->m_os->BootFromCDROM(); }, std::move(callback));
+}
+
+void CCore::SaveStateSlotAsync(unsigned int slot, StateCallback callback)
+{
+	auto virtualMachine = m_virtualMachine.get();
+	virtualMachine->m_mailBox.SendCall(
+	    [virtualMachine, slot, callback = std::move(callback)]() {
+		    STATE_RESULT result;
+		    result.path = virtualMachine->GenerateStatePath(slot);
+		    result.succeeded = virtualMachine->SaveVMState(result.path);
+		    if(!result.succeeded) result.error = virtualMachine->GetLastStateError();
+		    if(callback) callback(result);
+	    });
+}
+
+void CCore::LoadStateSlotAsync(unsigned int slot, StateCallback callback)
+{
+	auto virtualMachine = m_virtualMachine.get();
+	virtualMachine->m_mailBox.SendCall(
+	    [virtualMachine, slot, callback = std::move(callback)]() {
+		    STATE_RESULT result;
+		    result.path = virtualMachine->GenerateStatePath(slot);
+		    if(!fs::exists(result.path))
+		    {
+			    result.error = "There is no state in this slot.";
+		    }
+		    else
+		    {
+			    result.succeeded = virtualMachine->LoadVMState(result.path);
+			    if(!result.succeeded) result.error = virtualMachine->GetLastStateError();
+		    }
+		    if(callback) callback(result);
+	    });
+}
+
+void CCore::QueryStateSlotAsync(unsigned int slot, StateCallback callback)
+{
+	auto virtualMachine = m_virtualMachine.get();
+	virtualMachine->m_mailBox.SendCall(
+	    [virtualMachine, slot, callback = std::move(callback)]() {
+		    STATE_RESULT result;
+		    result.path = virtualMachine->GenerateStatePath(slot);
+		    std::error_code error;
+		    result.succeeded = fs::exists(result.path, error);
+		    if(callback) callback(result);
+	    });
 }
 
 void CCore::Resume()

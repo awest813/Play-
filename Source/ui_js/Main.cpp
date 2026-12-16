@@ -4,7 +4,8 @@
 #include <cstring>
 #include <emscripten.h>
 #include <emscripten/bind.h>
-#include "Ps2VmJs.h"
+#include <emscripten/threading.h>
+#include "core/Core.h"
 #include "GSH_OpenGLJs.h"
 #include "sound/SH_OpenAL/SH_OpenALProxy.h"
 #include "input/PH_GenericInput.h"
@@ -12,10 +13,72 @@
 #include "ui_shared/StatsManager.h"
 #include "DefaultAppConfig.h"
 
-CPs2VmJs* g_virtualMachine = nullptr;
+//Created once, for the life of the page.
+Play::CCore* g_core = nullptr;
 CGSHandler::NewFrameEvent::Connection g_gsNewFrameConnection;
 std::shared_ptr<CInputProviderEmscripten> g_inputProvider;
 CSH_OpenAL* g_soundHandler = nullptr;
+
+extern "C" void FinishWebStartup();
+
+//The page thread never waits on the core: it sends async commands, and their
+//callbacks (on the emulation thread) report back through these.
+static void NotifyBootResult(const Play::CCore::BOOT_RESULT& result)
+{
+	if(result)
+	{
+		printf("Starting...\r\n");
+	}
+	else
+	{
+		printf("Failed to start: %s.\r\n", result.error.c_str());
+	}
+	MAIN_THREAD_EM_ASM(
+	    {
+		    if(typeof Module.onBootResult == "function")
+		    {
+			    Module.onBootResult($0, UTF8ToString($1));
+		    }
+	    },
+	    result.succeeded ? 1 : 0, result.error.c_str());
+}
+
+//0 query, 1 save, 2 load.
+enum STATE_ACTION
+{
+	STATE_ACTION_QUERY,
+	STATE_ACTION_SAVE,
+	STATE_ACTION_LOAD,
+};
+
+static Play::CCore::StateCallback MakeStateCallback(STATE_ACTION action)
+{
+	return [action](const Play::CCore::STATE_RESULT& result) {
+		//The page reads the slot's path from the message of a query or a
+		//successful save, so it can upload or download the state file.
+		std::string message;
+		switch(action)
+		{
+		case STATE_ACTION_QUERY:
+			message = result.path.string();
+			break;
+		case STATE_ACTION_SAVE:
+			message = result.succeeded ? result.path.string() : "Could not save.";
+			break;
+		case STATE_ACTION_LOAD:
+			message = result.succeeded ? "" : "Could not load.";
+			break;
+		}
+		MAIN_THREAD_EM_ASM(
+		    {
+			    if(typeof Module.onStateResult == "function")
+			    {
+				    Module.onStateResult($0, $1, UTF8ToString($2));
+			    }
+		    },
+		    action, result.succeeded ? 1 : 0, message.c_str());
+	};
+}
 
 int main(int argc, const char** argv)
 {
@@ -88,9 +151,9 @@ static void ConfigureVmDevices()
 	presentationParams.mode = CGSHandler::PRESENTATION_MODE_FIT;
 	presentationParams.windowWidth = 640;
 	presentationParams.windowHeight = 480;
-	g_virtualMachine->m_ee->m_gs->SetPresentationParams(presentationParams);
+	g_core->GetVideoHandler()->SetPresentationParams(presentationParams);
 
-	auto padHandler = static_cast<CPH_GenericInput*>(g_virtualMachine->GetPadHandler());
+	auto padHandler = static_cast<CPH_GenericInput*>(g_core->GetInputHandler());
 	auto& bindingManager = padHandler->GetBindingManager();
 
 	g_inputProvider = std::make_shared<CInputProviderEmscripten>();
@@ -127,7 +190,7 @@ static void ConfigureVmDevices()
 	                                       CInputProviderEmscripten::MakeBindingTarget("KeyI"),
 	                                       CInputProviderEmscripten::MakeBindingTarget("KeyK"));
 
-	g_gsNewFrameConnection = g_virtualMachine->GetGSHandler()->OnNewFrame.Connect(std::bind(&CStatsManager::OnGsNewFrame, &CStatsManager::GetInstance(), std::placeholders::_1));
+	g_gsNewFrameConnection = g_core->GetVideoHandler()->OnNewFrame.Connect(std::bind(&CStatsManager::OnGsNewFrame, &CStatsManager::GetInstance(), std::placeholders::_1));
 }
 
 extern "C" void FinishWebStartup()
@@ -173,7 +236,17 @@ static void StartHandlersFromPage(void*)
 	// and the GS context both need that loop, so neither is created inside
 	// the synchronous init call.
 	g_soundHandler = new CSH_OpenAL();
-	g_virtualMachine->QueueStartup(g_soundHandler, []() { ConfigureVmDevices(); });
+	//The video handler makes its WebGL context on the emulation thread.
+	Play::CCore::HANDLER_FACTORIES factories;
+	factories.video = CGSH_OpenGLJs::GetFactoryFunction();
+	factories.input = CPH_GenericInput::GetFactoryFunction();
+	factories.audio = CSH_OpenALProxy::GetFactoryFunction(g_soundHandler);
+	g_core->SetHandlersAsync(factories, []() {
+		ConfigureVmDevices();
+		// Async so this thread does not sit in a futex while the page thread
+		// registers input and resolves the startup promise.
+		emscripten_async_run_in_main_runtime_thread(EM_FUNC_SIG_V, &FinishWebStartup);
+	});
 }
 
 extern "C" void initVm()
@@ -183,19 +256,20 @@ extern "C" void initVm()
 	// before the GS thread creates a WebGL context.
 	CGSHandler::PrepareOffscreenThread(CGSH_OpenGLJs::CanvasTarget());
 
-	g_virtualMachine = new CPs2VmJs();
-	g_virtualMachine->Initialize();
+	g_core = new Play::CCore();
 	emscripten_async_call(&StartHandlersFromPage, nullptr, 0);
 }
 
 void bootElf(std::string path)
 {
-	g_virtualMachine->BootElf(path);
+	printf("Loading '%s'...\r\n", path.c_str());
+	g_core->BootElfAsync(path, &NotifyBootResult);
 }
 
 void bootDiscImage(std::string path)
 {
-	g_virtualMachine->BootDiscImage(path);
+	printf("Loading '%s'...\r\n", path.c_str());
+	g_core->BootDiscAsync(path, &NotifyBootResult);
 }
 
 int getFrames()
@@ -218,17 +292,17 @@ std::string persistentDataPath()
 
 void saveStateSlot()
 {
-	g_virtualMachine->SaveStateSlot();
+	g_core->SaveStateSlotAsync(0, MakeStateCallback(STATE_ACTION_SAVE));
 }
 
 void loadStateSlot()
 {
-	g_virtualMachine->LoadStateSlot();
+	g_core->LoadStateSlotAsync(0, MakeStateCallback(STATE_ACTION_LOAD));
 }
 
 void queryStateSlot()
 {
-	g_virtualMachine->QueryStateSlot();
+	g_core->QueryStateSlotAsync(0, MakeStateCallback(STATE_ACTION_QUERY));
 }
 
 int stateReportsResult()
