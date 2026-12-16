@@ -63,6 +63,8 @@ CPS2VM::CPS2VM()
 	Play::Settings::PrepareDirectories();
 	Framework::PathUtils::EnsurePathExists(GetStateDirectoryPath());
 
+	RegisterEvents();
+
 	ReloadFrameRateLimitImpl();
 	ReloadSpuBlockCountImpl();
 }
@@ -566,9 +568,12 @@ void CPS2VM::ResetVM()
 
 	SetEeFrequencyScale(1, 1);
 
-	m_hblankTicks = m_hblankTicksTotal;
-	m_vblankTicks = m_onScreenTicksTotal;
-	m_spuUpdateTicks = m_spuUpdateTicksTotal;
+	m_scheduler.Reset();
+	m_scheduler.Schedule(m_hblankEvent, m_hblankTicksTotal);
+	m_scheduler.Schedule(m_vblankEvent, m_onScreenTicksTotal);
+	m_spuUpdateTime = m_spuUpdateTicksTotal >> SPU_UPDATE_TICKS_PRECISION;
+	m_spuUpdateTimeFraction = static_cast<uint32>(m_spuUpdateTicksTotal);
+	ScheduleSpuUpdate();
 	m_inVblank = false;
 
 	m_eeExecutionTicks = 0;
@@ -729,22 +734,30 @@ void CPS2VM::LoadVMStateImpl(Framework::CStream& stream)
 void CPS2VM::SaveVmTimingState(Framework::CZipArchiveWriter& archive)
 {
 	auto registerFile = std::make_unique<CRegisterStateFile>(STATE_VM_TIMING_XML);
-	registerFile->SetRegister32(STATE_VM_TIMING_VBLANK_TICKS, m_vblankTicks);
+	//Saved as the ticks left before each event, as before the scheduler.
+	int64 now = m_scheduler.GetTime();
+	int64 spuUpdateTicks = ((m_spuUpdateTime - now) << SPU_UPDATE_TICKS_PRECISION) + m_spuUpdateTimeFraction;
+	registerFile->SetRegister32(STATE_VM_TIMING_VBLANK_TICKS, static_cast<uint32>(m_scheduler.GetEventTime(m_vblankEvent) - now));
 	registerFile->SetRegister32(STATE_VM_TIMING_IN_VBLANK, m_inVblank);
 	registerFile->SetRegister32(STATE_VM_TIMING_EE_EXECUTION_TICKS, m_eeExecutionTicks);
 	registerFile->SetRegister32(STATE_VM_TIMING_IOP_EXECUTION_TICKS, m_iopExecutionTicks);
-	registerFile->SetRegister64(STATE_VM_TIMING_SPU_UPDATE_TICKS, m_spuUpdateTicks);
+	registerFile->SetRegister64(STATE_VM_TIMING_SPU_UPDATE_TICKS, spuUpdateTicks);
 	archive.InsertFile(std::move(registerFile));
 }
 
 void CPS2VM::LoadVmTimingState(Framework::CZipArchiveReader& archive)
 {
 	CRegisterStateFile registerFile(*archive.BeginReadFile(STATE_VM_TIMING_XML));
-	m_vblankTicks = registerFile.GetRegister32(STATE_VM_TIMING_VBLANK_TICKS);
+	int64 now = m_scheduler.GetTime();
+	int32 vblankTicks = registerFile.GetRegister32(STATE_VM_TIMING_VBLANK_TICKS);
+	m_scheduler.Schedule(m_vblankEvent, now + vblankTicks);
 	m_inVblank = registerFile.GetRegister32(STATE_VM_TIMING_IN_VBLANK) != 0;
 	m_eeExecutionTicks = registerFile.GetRegister32(STATE_VM_TIMING_EE_EXECUTION_TICKS);
 	m_iopExecutionTicks = registerFile.GetRegister32(STATE_VM_TIMING_IOP_EXECUTION_TICKS);
-	m_spuUpdateTicks = registerFile.GetRegister64(STATE_VM_TIMING_SPU_UPDATE_TICKS);
+	int64 spuUpdateTicks = registerFile.GetRegister64(STATE_VM_TIMING_SPU_UPDATE_TICKS);
+	m_spuUpdateTime = now + (spuUpdateTicks >> SPU_UPDATE_TICKS_PRECISION);
+	m_spuUpdateTimeFraction = static_cast<uint32>(spuUpdateTicks);
+	ScheduleSpuUpdate();
 }
 
 void CPS2VM::PauseImpl()
@@ -850,10 +863,8 @@ void CPS2VM::UpdateEe()
 		m_ee->m_vpu1->Execute(m_singleStepVu1 ? 1 : executed);
 
 		m_eeExecutionTicks -= executed;
-		m_spuUpdateTicks -= (static_cast<int64>(executed) << SPU_UPDATE_TICKS_PRECISION);
+		m_scheduler.Advance(executed);
 		m_ee->CountTicks(executed);
-		m_hblankTicks -= executed;
-		m_vblankTicks -= executed;
 
 #ifdef DEBUGGER_INCLUDED
 		if(m_singleStepEe || m_singleStepVu0 || m_singleStepVu1) break;
@@ -1019,6 +1030,83 @@ void CPS2VM::OnCrtModeChange()
 	ReloadFrameRateLimitImpl();
 }
 
+void CPS2VM::RegisterEvents()
+{
+	//Registration order breaks ties between events due at the same time.
+	m_spuUpdateEvent = m_scheduler.RegisterEvent("spu_update", [this]() { OnSpuUpdateEvent(); });
+	m_hblankEvent = m_scheduler.RegisterEvent("hblank", [this]() { OnHBlankEvent(); });
+	m_vblankEvent = m_scheduler.RegisterEvent("vblank", [this]() { OnVBlankEvent(); });
+}
+
+void CPS2VM::ScheduleSpuUpdate()
+{
+	m_scheduler.Schedule(m_spuUpdateEvent, m_spuUpdateTime + ((m_spuUpdateTimeFraction != 0) ? 1 : 0));
+}
+
+void CPS2VM::OnSpuUpdateEvent()
+{
+	UpdateSpu();
+	uint64 fraction = static_cast<uint64>(m_spuUpdateTimeFraction) + static_cast<uint32>(m_spuUpdateTicksTotal);
+	m_spuUpdateTime += (m_spuUpdateTicksTotal >> SPU_UPDATE_TICKS_PRECISION) + static_cast<int64>(fraction >> 32);
+	m_spuUpdateTimeFraction = static_cast<uint32>(fraction);
+	ScheduleSpuUpdate();
+}
+
+void CPS2VM::OnHBlankEvent()
+{
+	m_scheduler.Schedule(m_hblankEvent, m_scheduler.GetEventTime(m_hblankEvent) + m_hblankTicksTotal);
+	if(m_ee->m_gs)
+	{
+		m_ee->m_gs->SetHBlank();
+	}
+}
+
+void CPS2VM::OnVBlankEvent()
+{
+	auto eventTime = m_scheduler.GetEventTime(m_vblankEvent);
+	m_inVblank = !m_inVblank;
+	if(m_inVblank)
+	{
+		m_scheduler.Schedule(m_vblankEvent, eventTime + m_vblankTicksTotal);
+		m_ee->NotifyVBlankStart();
+		m_iop->NotifyVBlankStart();
+
+		if(m_ee->m_gs != NULL)
+		{
+#ifdef PROFILE
+			CProfilerZone profilerZone(m_gsSyncProfilerZone);
+#endif
+			m_ee->m_gs->SetVBlank();
+		}
+
+		if(m_pad != NULL)
+		{
+			m_pad->Update(m_ee->m_ram);
+		}
+#ifdef PROFILE
+		//Finish up profile
+		CProfiler::GetInstance().CountCurrentZone();
+#endif
+		OnNewFrame();
+#ifdef PROFILE
+		CProfiler::GetInstance().Reset();
+#endif
+		m_cpuUtilisation = CPU_UTILISATION_INFO();
+	}
+	else
+	{
+		m_scheduler.Schedule(m_vblankEvent, eventTime + m_onScreenTicksTotal);
+		m_ee->NotifyVBlankEnd();
+		m_iop->NotifyVBlankEnd();
+		if(m_ee->m_gs != NULL)
+		{
+			m_ee->m_gs->ResetVBlank();
+		}
+		m_frameLimiter.EndFrame();
+		m_frameLimiter.BeginFrame();
+	}
+}
+
 void CPS2VM::EmuThread()
 {
 	CreateVM();
@@ -1049,68 +1137,9 @@ void CPS2VM::EmuThread()
 		}
 		if(m_nStatus == RUNNING)
 		{
-			if(m_spuUpdateTicks <= 0)
-			{
-				UpdateSpu();
-				m_spuUpdateTicks += m_spuUpdateTicksTotal;
-			}
+			m_scheduler.DispatchDueEvents();
 
 			{
-				if(m_hblankTicks <= 0)
-				{
-					m_hblankTicks += m_hblankTicksTotal;
-					if(m_ee->m_gs)
-					{
-						m_ee->m_gs->SetHBlank();
-					}
-				}
-
-				//Check vblank stuff
-				if(m_vblankTicks <= 0)
-				{
-					m_inVblank = !m_inVblank;
-					if(m_inVblank)
-					{
-						m_vblankTicks += m_vblankTicksTotal;
-						m_ee->NotifyVBlankStart();
-						m_iop->NotifyVBlankStart();
-
-						if(m_ee->m_gs != NULL)
-						{
-#ifdef PROFILE
-							CProfilerZone profilerZone(m_gsSyncProfilerZone);
-#endif
-							m_ee->m_gs->SetVBlank();
-						}
-
-						if(m_pad != NULL)
-						{
-							m_pad->Update(m_ee->m_ram);
-						}
-#ifdef PROFILE
-						//Finish up profile
-						CProfiler::GetInstance().CountCurrentZone();
-#endif
-						OnNewFrame();
-#ifdef PROFILE
-						CProfiler::GetInstance().Reset();
-#endif
-						m_cpuUtilisation = CPU_UTILISATION_INFO();
-					}
-					else
-					{
-						m_vblankTicks += m_onScreenTicksTotal;
-						m_ee->NotifyVBlankEnd();
-						m_iop->NotifyVBlankEnd();
-						if(m_ee->m_gs != NULL)
-						{
-							m_ee->m_gs->ResetVBlank();
-						}
-						m_frameLimiter.EndFrame();
-						m_frameLimiter.BeginFrame();
-					}
-				}
-
 				m_eeExecutionTicks += m_eeTickStep;
 				m_iopExecutionTicks += m_iopTickStep;
 

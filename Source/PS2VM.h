@@ -13,6 +13,7 @@
 #include "ee/Ee_SubSystem.h"
 #include "iop/Iop_SubSystem.h"
 #include "sound/SoundHandler.h"
+#include "EventScheduler.h"
 #include "FrameLimiter.h"
 #include "Profiler.h"
 
@@ -173,6 +174,11 @@ private:
 	void UpdateEe();
 	void UpdateIop();
 	void UpdateSpu();
+	void RegisterEvents();
+	void ScheduleSpuUpdate();
+	void OnSpuUpdateEvent();
+	void OnHBlankEvent();
+	void OnVBlankEvent();
 
 	void SetIopOpticalMedia(COpticalMedia*);
 
@@ -191,11 +197,17 @@ private:
 	uint32 m_hblankTicksTotal = 0;
 	uint32 m_onScreenTicksTotal = 0;
 	uint32 m_vblankTicksTotal = 0;
-	int m_hblankTicks = 0;
-	int m_vblankTicks = 0;
 	bool m_inVblank = false;
-	int64 m_spuUpdateTicks = 0;
 	int64 m_spuUpdateTicksTotal = 0;
+	CEventScheduler m_scheduler;
+	CEventScheduler::EVENT_ID m_spuUpdateEvent = 0;
+	CEventScheduler::EVENT_ID m_hblankEvent = 0;
+	CEventScheduler::EVENT_ID m_vblankEvent = 0;
+	//Exact time of the next SPU update: SPU updates come every
+	//m_spuUpdateTicksTotal, a period with a fraction of a cycle. The event
+	//fires at this time rounded up.
+	int64 m_spuUpdateTime = 0;
+	uint32 m_spuUpdateTimeFraction = 0;
 	int m_eeExecutionTicks = 0;
 	int m_iopExecutionTicks = 0;
 	static const int m_eeTickStep = 4800;

@@ -276,6 +276,8 @@ set(COMMON_SRC_FILES
 	ElfDefs.h
 	ElfFile.cpp
 	ElfFile.h
+	EventScheduler.cpp
+	EventScheduler.h
 	FpUtils.cpp
 	FpUtils.h
 	FrameDump.cpp
