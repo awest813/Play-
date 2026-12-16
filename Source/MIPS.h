@@ -168,6 +168,11 @@ public:
 
 	MIPSSTATE m_State;
 
+	//Value of m_State.cycleQuota when the performance counters were last
+	//brought up to date. Not part of the saved state: the counters are synced
+	//at the end of every execution slice.
+	int32 m_perfCounterSyncQuota = 0;
+
 	void* m_vuMem = nullptr;
 	void** m_pageLookup = nullptr;
 

@@ -490,6 +490,7 @@ extern "C" void SDR_Proxy(uint32, uint64, CMIPS*);
 extern "C" uint32 Ps2Float_AddProxy(uint32, uint32);
 extern "C" uint32 Ps2Float_DivProxy(uint32, uint32);
 extern "C" uint32 Fpu_AddProxy(uint32, uint32, CMIPS*);
+extern "C" void COP_SCU_SyncPerfCountersProxy(CMIPS*);
 extern "C" uint32 Fpu_MulProxy(uint32, uint32, CMIPS*);
 extern "C" uint32 Fpu_MulAddProxy(uint32, uint32, uint32, CMIPS*);
 extern "C" uint32 Ps2Float_SqrtProxy(uint32);
@@ -531,6 +532,7 @@ static void RegisterWasmFunctions()
 	        {reinterpret_cast<uintptr_t>(&Fpu_MulAddProxy), "_Fpu_MulAddProxy", "iiiii"},
 	        {reinterpret_cast<uintptr_t>(&Ps2Float_SqrtProxy), "_Ps2Float_SqrtProxy", "ii"},
 	        {reinterpret_cast<uintptr_t>(&Ps2Float_RsqrtProxy), "_Ps2Float_RsqrtProxy", "iii"},
+	        {reinterpret_cast<uintptr_t>(&COP_SCU_SyncPerfCountersProxy), "_COP_SCU_SyncPerfCountersProxy", "vi"},
 	    };
 	for(const auto& function : functions)
 	{

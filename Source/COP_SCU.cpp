@@ -6,6 +6,11 @@
 #include "Jitter.h"
 #include "offsetof_def.h"
 
+extern "C" void COP_SCU_SyncPerfCountersProxy(CMIPS* context)
+{
+	CCOP_SCU::SyncPerfCounters(context);
+}
+
 // clang-format off
 const char* CCOP_SCU::m_sRegName[] = 
 {
@@ -88,6 +93,38 @@ void CCOP_SCU::HandleTLBWrite(CMIPS* context)
 	entry.pageMask = context->m_State.nCOP0[CCOP_SCU::PAGEMASK];
 }
 
+void CCOP_SCU::AdvancePerfCounters(MIPSSTATE& state, uint32 ticks)
+{
+	if((state.cop0_pccr & 0x80000000) == 0) return;
+	auto pccr = make_convertible<PCCR>(state.cop0_pccr);
+	bool event0Enabled = (pccr.u0 | pccr.s0 | pccr.k0 | pccr.exl0) != 0;
+	bool event1Enabled = (pccr.u1 | pccr.s1 | pccr.k1 | pccr.exl1) != 0;
+	if(event0Enabled && (pccr.event0 == 1))
+	{
+		state.cop0_pcr[0] += ticks;
+	}
+	if(event1Enabled && (pccr.event1 == 1))
+	{
+		state.cop0_pcr[1] += ticks;
+	}
+}
+
+void CCOP_SCU::SyncPerfCounters(CMIPS* context)
+{
+	int32 elapsed = context->m_perfCounterSyncQuota - context->m_State.cycleQuota;
+	if(elapsed > 0)
+	{
+		AdvancePerfCounters(context->m_State, elapsed);
+	}
+	context->m_perfCounterSyncQuota = context->m_State.cycleQuota;
+}
+
+void CCOP_SCU::EmitSyncPerfCounters()
+{
+	m_codeGen->PushCtx();
+	m_codeGen->Call(reinterpret_cast<void*>(&COP_SCU_SyncPerfCountersProxy), 1, Jitter::CJitter::RETURN_VALUE_NONE);
+}
+
 //////////////////////////////////////////////////
 //General Opcodes
 //////////////////////////////////////////////////
@@ -108,6 +145,7 @@ void CCOP_SCU::MFC0()
 			//MFPC
 			{
 				uint32 reg = (m_nOpcode >> 1) & 1;
+				EmitSyncPerfCounters();
 				m_codeGen->PushRel(offsetof(CMIPS, m_State.cop0_pcr[reg]));
 			}
 			break;
@@ -142,6 +180,12 @@ void CCOP_SCU::MFC0()
 //04
 void CCOP_SCU::MTC0()
 {
+	if(m_nRD == 25)
+	{
+		//Writes to PCCR or PCR: count the cycles elapsed so far with the old settings
+		EmitSyncPerfCounters();
+	}
+
 	m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRT].nV[0]));
 
 	if(m_nRD == CCOP_SCU::STATUS)

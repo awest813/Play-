@@ -112,6 +112,7 @@ namespace Ee
 
 		StatusRegisterCheckerMap m_statusRegisterCheckers;
 		bool m_isIdle = false;
+		int m_perfCounterTicksCounted = 0;
 
 		CMA_VU m_MAVU0;
 		CMA_VU m_MAVU1;

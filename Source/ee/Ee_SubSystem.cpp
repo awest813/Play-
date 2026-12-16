@@ -250,7 +250,10 @@ int CSubSystem::ExecuteCpu(int quota)
 	}
 	else if(!m_EE.m_State.nHasException)
 	{
+		m_EE.m_perfCounterSyncQuota = quota;
 		executed = (quota - m_EE.m_executor->Execute(quota));
+		CCOP_SCU::SyncPerfCounters(&m_EE);
+		m_perfCounterTicksCounted = executed;
 	}
 	if(m_EE.m_State.nHasException)
 	{
@@ -331,20 +334,13 @@ void CSubSystem::CountTicks(int ticks)
 	}
 	m_EE.m_State.nCOP0[CCOP_SCU::COUNT] += ticks;
 	m_timer.Count(ticks);
-	if(m_EE.m_State.cop0_pccr & 0x80000000)
+	//Cycles executed by the CPU were already counted as they ran (see ExecuteCpu);
+	//only the rest (idle time) is left to add.
+	if(ticks > m_perfCounterTicksCounted)
 	{
-		auto pccr = make_convertible<CCOP_SCU::PCCR>(m_EE.m_State.cop0_pccr);
-		bool event0Enabled = (pccr.u0 | pccr.s0 | pccr.k0 | pccr.exl0) != 0;
-		bool event1Enabled = (pccr.u1 | pccr.s1 | pccr.k1 | pccr.exl1) != 0;
-		if(event0Enabled && (pccr.event0 == 1))
-		{
-			m_EE.m_State.cop0_pcr[0] += ticks;
-		}
-		if(event1Enabled && (pccr.event1 == 1))
-		{
-			m_EE.m_State.cop0_pcr[1] += ticks;
-		}
+		CCOP_SCU::AdvancePerfCounters(m_EE.m_State, ticks - m_perfCounterTicksCounted);
 	}
+	m_perfCounterTicksCounted = 0;
 	CheckPendingInterrupts();
 }
 

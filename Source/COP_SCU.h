@@ -4,6 +4,8 @@
 #include "MIPSReflection.h"
 #include "Convertible.h"
 
+struct MIPSSTATE;
+
 class CCOP_SCU : public CMIPSCoprocessor
 {
 public:
@@ -70,8 +72,15 @@ public:
 
 	static const char* m_sRegName[];
 
+	//Adds 'ticks' processor cycles to the performance counters that count them.
+	static void AdvancePerfCounters(MIPSSTATE&, uint32 ticks);
+	//Credits the cycles executed since the last sync (as given by cycleQuota)
+	//to the performance counters.
+	static void SyncPerfCounters(CMIPS*);
+
 protected:
 	void SetupReflectionTables();
+	void EmitSyncPerfCounters();
 
 	static void ReflOpRt(MIPSReflection::INSTRUCTION*, CMIPS*, uint32, uint32, char*, unsigned int);
 	static void ReflOpRtPcr(MIPSReflection::INSTRUCTION*, CMIPS*, uint32, uint32, char*, unsigned int);

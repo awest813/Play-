@@ -38,13 +38,13 @@ applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
 | EE FPU: `DIV.S` and `SQRT.S` are correctly rounded (to nearest, as on hardware, though the EE runs the host FPU in round-toward-zero) and treat exponent-255 operands as numbers; `RSQRT.S` takes the root of the absolute value, truncates the quotient, and on x/0 takes the sign from fs only. New `Ps2Float` module, bit-exact on every host, with unit tests | `sqrt` 88 to 4 differing lines (one known last-bit case, `1 / RSQRT(25)`); all `div` lines in `muldiv` match | 59 |
 | EE FPU: `MAX.S`/`MIN.S` compare the raw bits in sign-magnitude order (-0 below +0, denormals kept, exponent 255 a number). The setting `ps2.ee.fpuoverflow` becomes `ps2.ee.fpuaccurate`: all `ADD`/`SUB`/`MUL`/`MADD`/`MSUB` forms use exact `Ps2Float` models fitted to the 452 hardware results in the tests (truncating adder with one guard bit; Booth multiplier missing its lowest column, which makes 1.0 × x one unit low for some x; an overflowing product wins in `MADD`), and set O/U with their sticky bits. The per-game accurate add/sub hint and the Tri-Ace VU `ADDi` hint use the same adder (now also on WebAssembly), replacing `FpAddTruncate` | `cpu/ee_fpu/arithmetic`, `cpu/ee_fpu/muldiv` (with the setting) | 61 |
 | VU: new per-game setting `ps2.vu.accurateadd` (off: about +23% on `vu1_xform`) makes every VU0/VU1 micro-mode `ADD`/`SUB`/`MADD`/`MSUB` form (and the ACC variants) use the truncating adder, in SIMD: the smaller operand's bits below the guard bit are masked off before the host's round-toward-zero add. VuTest `AccurateAddTest` checks it against `Ps2Float::Add`. VuTest, SpuTest and GsAreaTest assertions now abort in optimized builds too (a null-pointer write was used, which the compiler could drop) | `vu/games/triace` (with the setting) | 62 |
+| EE performance counters: `MTPS`, `MTPC` and `MFPC` bring `PCR0`/`PCR1` up to date with the cycles run so far in the current slice (from the JIT's cycle quota), instead of only at the end of each slice, so a counter enabled for a short loop counts it | `cpu/ee_cop0/performance` | 63 |
 
 ## Known failures
 
 | Test | Cause | Plan |
 |---|---|---|
 | `cpu/ee_fpu/branchdelay` (`bc1t` only) | A chain of `BC1T`s in each other's delay slots ends at the last target on hardware, unlike other branches | Not planned |
-| `cpu/ee_cop0/performance` | Performance counters only update between blocks | 3.5 |
 | `cpu/ee_fpu/sqrt` (one line) | `1 / RSQRT(25)` is one unit low; the RSQRT model fits the other cases | 3.4 |
 | `vu/lower/efu` | EFU series precision and exponent-255 operands | 3.2 / 3.4 |
 | `cpu/iop/lsudelay`, IOP kernel tests | IOP load delay and HLE kernel behaviour | Phase 4 |
