@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "QStringUtils.h"
 #include "settingsdialog.h"
+#include "gamesettingsdialog.h"
 #include "memorycardmanagerdialog.h"
 #ifdef HAS_AMAZON_S3
 #include "S3FileBrowser.h"
@@ -642,6 +643,22 @@ void MainWindow::on_actionSettings_triggered()
 	}
 }
 
+void MainWindow::on_actionGame_Settings_triggered()
+{
+	auto gameId = Play::Settings::GetCurrentGame();
+	if(!m_core || gameId.empty()) return;
+	GameSettingsDialog dialog(gameId, this);
+	if(dialog.exec() != QDialog::Accepted) return;
+	//The same as after the global settings change, without touching the
+	//handlers: no setting with game scope selects one.
+	m_core->ReloadSettings();
+	outputWindow_resized();
+	if(auto gsHandler = m_core->GetVideoHandler())
+	{
+		gsHandler->NotifyPreferencesChanged();
+	}
+}
+
 void MainWindow::SetupSaveLoadStateSlots()
 {
 	auto saveActions = ui->menuSave_States->actions();
@@ -859,6 +876,7 @@ void MainWindow::UpdateUI()
 	ui->actionPause_when_focus_is_lost->setChecked(m_pauseFocusLost);
 	ui->actionReset->setEnabled(!m_lastOpenCommand.path.empty());
 	ui->actionPause_Resume->setEnabled(IsExecutableLoaded());
+	ui->actionGame_Settings->setEnabled(IsExecutableLoaded() && !Play::Settings::GetCurrentGame().empty());
 	SetOutputWindowSize();
 	SetupSaveLoadStateSlots();
 }

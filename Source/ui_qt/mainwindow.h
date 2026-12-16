@@ -149,6 +149,7 @@ private slots:
 	void keyPressEvent(QKeyEvent*) Q_DECL_OVERRIDE;
 	void keyReleaseEvent(QKeyEvent*) Q_DECL_OVERRIDE;
 	void on_actionSettings_triggered();
+	void on_actionGame_Settings_triggered();
 	void on_actionPause_Resume_triggered();
 	void on_actionAbout_triggered();
 	void focusOutEvent(QFocusEvent*) Q_DECL_OVERRIDE;

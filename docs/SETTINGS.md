@@ -67,9 +67,24 @@ from lowest to highest:
 A value of the wrong type is ignored, and so is a damaged file (with a log
 line). Keys this build does not know are kept when the file is saved.
 
+## Settings screens
+
+Each setting carries what a screen needs to show it: a label, and for an
+integer either a list of choices (`SYSTEM_LANGUAGE`, `RESOLUTION_FACTOR`) or
+a range and a step (`SPU_BLOCK_COUNT`). `Find(key)` and the key-based
+functions (`GetGlobalBoolean`, `GetGameOverrideInteger`,
+`SetGameOverrideBoolean` and so on) let a screen work from `GetAll()`
+without naming each setting.
+
+Qt's **Options > Settings for This Game...**, enabled while a game runs,
+is built that way: every setting with game scope, each with a box to give
+the game its own value. Unticked rows show the global value. A new setting
+with game scope appears there without changes to the dialog.
+
 ## Still to do
 
 - Qt's settings screen still edits the non-path settings through
   `CAppConfig` with the same keys.
 - Frontend-only preferences (UI, input bindings) stay in each frontend.
-- No settings screen edits per-game overrides yet.
+- Android, iOS and the web have no per-game settings screen yet; the
+  registry's descriptions are there for one.

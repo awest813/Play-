@@ -88,6 +88,7 @@
      <string>Options</string>
     </property>
     <addaction name="actionSettings"/>
+    <addaction name="actionGame_Settings"/>
     <addaction name="actionMemory_Card_Manager"/>
     <addaction name="actionVFS_Manager"/>
     <addaction name="actionController_Manager"/>
@@ -155,6 +156,14 @@
   <action name="actionSettings">
    <property name="text">
     <string>Settings...</string>
+   </property>
+  </action>
+  <action name="actionGame_Settings">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Settings for This Game...</string>
    </property>
   </action>
   <action name="actionBoot_ELF">

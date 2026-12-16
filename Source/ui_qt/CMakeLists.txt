@@ -127,6 +127,8 @@ set(QT_SOURCES
 	InputProviderQtMouse.h
 	settingsdialog.cpp
 	settingsdialog.h
+	gamesettingsdialog.cpp
+	gamesettingsdialog.h
 	openglwindow.cpp
 	openglwindow.h
 	outputwindow.cpp
@@ -221,6 +223,7 @@ set(QT_MOC_HEADERS
 	ContinuationChecker.h
 	ElidedLabel.h
 	settingsdialog.h
+	gamesettingsdialog.h
 	openglwindow.h
 	outputwindow.h
 	QBootablesView.h

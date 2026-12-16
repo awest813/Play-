@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 #include "Types.h"
@@ -72,15 +73,30 @@ namespace Play
 		extern const PATH_SETTING HDD_DIRECTORY;
 		extern const PATH_SETTING DISC_IMAGE_PATH;
 
+		struct CHOICE
+		{
+			int32 value;
+			const char* label;
+		};
+
+		//What a settings screen needs to show a setting.
 		struct DESCRIPTION
 		{
 			const char* key;
 			TYPE type;
 			SCOPE scope;
+			const char* label;
+			//An integer that takes one of these values, shown as a list...
+			std::vector<CHOICE> choices;
+			//...or any value in this range, by steps of `step`.
+			int32 minimum = 0;
+			int32 maximum = 0;
+			int32 step = 1;
 		};
 
 		//Every setting above, for tools and settings screens.
 		const std::vector<DESCRIPTION>& GetAll();
+		const DESCRIPTION* Find(const char* key);
 
 		//Registers every setting's default with the app's configuration.
 		//Safe to call more than once. Touches no files.
@@ -113,6 +129,15 @@ namespace Play
 		void SetGameOverride(const PATH_SETTING&, const fs::path&);
 		void ClearGameOverride(const char* key);
 		bool HasGameOverride(const char* key);
+
+		//The same by key, for settings screens built from GetAll(). These
+		//throw for an unknown key or one of another type.
+		bool GetGlobalBoolean(const char* key);
+		int32 GetGlobalInteger(const char* key);
+		std::optional<bool> GetGameOverrideBoolean(const char* key);
+		std::optional<int32> GetGameOverrideInteger(const char* key);
+		void SetGameOverrideBoolean(const char* key, bool);
+		void SetGameOverrideInteger(const char* key, int32);
 
 		fs::path GetGameSettingsPath(const std::string& gameId);
 	}

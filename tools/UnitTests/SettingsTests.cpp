@@ -30,6 +30,11 @@ namespace
 			Settings::Set(Settings::SPU_BLOCK_COUNT, m_spuBlockCount);
 		}
 
+		bool GetLimitFrameRate() const
+		{
+			return m_limitFrameRate;
+		}
+
 	private:
 		bool m_limitFrameRate = true;
 		int32 m_spuBlockCount = 0;
@@ -162,4 +167,51 @@ TEST_CASE("Path settings are global")
 	CSettingsFixture fixture;
 	Settings::SetCurrentGame("SLUS_999.98");
 	CHECK_THROWS(Settings::SetGameOverride(Settings::MC0_DIRECTORY, fs::path("elsewhere")));
+}
+
+TEST_CASE("Every setting describes itself for settings screens")
+{
+	for(const auto& setting : Settings::GetAll())
+	{
+		CAPTURE(setting.key);
+		CHECK(setting.label != nullptr);
+		CHECK(Settings::Find(setting.key) == &setting);
+		if(setting.type != Settings::TYPE::INTEGER) continue;
+		//An integer offers either choices or a range.
+		CHECK((!setting.choices.empty() || (setting.minimum < setting.maximum)));
+	}
+	CHECK(Settings::Find("no.such.setting") == nullptr);
+
+	//The default value of a setting with choices is one of them.
+	const auto* language = Settings::Find(Settings::SYSTEM_LANGUAGE.key);
+	REQUIRE(language != nullptr);
+	CHECK(language->choices.at(Settings::SYSTEM_LANGUAGE.defaultValue).value == Settings::SYSTEM_LANGUAGE.defaultValue);
+}
+
+TEST_CASE("Settings can be overridden by key")
+{
+	CSettingsFixture fixture;
+	const std::string gameId = "SLUS_999.97";
+	fs::remove(Settings::GetGameSettingsPath(gameId));
+	Settings::SetCurrentGame(gameId);
+
+	CHECK_FALSE(Settings::GetGameOverrideBoolean(Settings::LIMIT_FRAMERATE.key).has_value());
+	Settings::SetGameOverrideBoolean(Settings::LIMIT_FRAMERATE.key, false);
+	CHECK(Settings::GetGameOverrideBoolean(Settings::LIMIT_FRAMERATE.key) == false);
+	CHECK_FALSE(Settings::Get(Settings::LIMIT_FRAMERATE));
+	CHECK(Settings::GetGlobalBoolean(Settings::LIMIT_FRAMERATE.key) == fixture.GetLimitFrameRate());
+
+	Settings::SetGameOverrideInteger(Settings::SPU_BLOCK_COUNT.key, 30);
+	CHECK(Settings::GetGameOverrideInteger(Settings::SPU_BLOCK_COUNT.key) == 30);
+	CHECK(Settings::Get(Settings::SPU_BLOCK_COUNT) == 30);
+
+	//Wrong type, unknown key, global setting.
+	CHECK_THROWS(Settings::SetGameOverrideInteger(Settings::LIMIT_FRAMERATE.key, 1));
+	CHECK_THROWS(Settings::GetGameOverrideBoolean("no.such.setting"));
+	CHECK_THROWS(Settings::SetGameOverrideInteger(Settings::ARCADE_IO_SERVER_PORT.key, 1));
+
+	Settings::ClearGameOverride(Settings::LIMIT_FRAMERATE.key);
+	Settings::ClearGameOverride(Settings::SPU_BLOCK_COUNT.key);
+	CHECK_FALSE(Settings::GetGameOverrideInteger(Settings::SPU_BLOCK_COUNT.key).has_value());
+	fs::remove(Settings::GetGameSettingsPath(gameId));
 }

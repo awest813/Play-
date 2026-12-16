@@ -1,4 +1,5 @@
 #include "Settings.h"
+#include <cstring>
 #include <fstream>
 #include <mutex>
 #include <sstream>
@@ -70,9 +71,10 @@ namespace
 	}
 
 	template <typename ValueType>
-	DESCRIPTION Describe(const SETTING<ValueType>& setting, TYPE type)
+	DESCRIPTION Describe(const SETTING<ValueType>& setting, TYPE type, const char* label,
+	                     std::vector<CHOICE> choices = {}, int32 minimum = 0, int32 maximum = 0, int32 step = 1)
 	{
-		return {setting.key, type, setting.scope};
+		return {setting.key, type, setting.scope, label, std::move(choices), minimum, maximum, step};
 	}
 
 	std::string SanitizeGameId(const std::string& gameId)
@@ -106,12 +108,27 @@ namespace
 		output << root << "\n";
 	}
 
-	template <typename ValueType>
-	void SetOverride(const SETTING<ValueType>& setting, ValueType value, const fs::path& path = fs::path())
+	const DESCRIPTION& FindChecked(const char* key, TYPE type)
 	{
-		if(setting.scope != SCOPE::GAME)
+		auto description = Find(key);
+		if(!description)
 		{
-			throw std::runtime_error(string_format("Setting '%s' cannot be set per game.", setting.key));
+			throw std::runtime_error(string_format("Unknown setting '%s'.", key));
+		}
+		if(description->type != type)
+		{
+			throw std::runtime_error(string_format("Setting '%s' has another type.", key));
+		}
+		return *description;
+	}
+
+	template <typename TomlValue>
+	void SetOverride(const char* key, TYPE type, TomlValue value)
+	{
+		const auto& description = FindChecked(key, type);
+		if(description.scope != SCOPE::GAME)
+		{
+			throw std::runtime_error(string_format("Setting '%s' cannot be set per game.", key));
 		}
 		auto& state = GetGameState();
 		std::lock_guard lock(state.mutex);
@@ -119,19 +136,16 @@ namespace
 		{
 			throw std::runtime_error("No game is running.");
 		}
-		if constexpr(std::is_same_v<ValueType, bool>)
-		{
-			state.overrides.insert_or_assign(setting.key, value);
-		}
-		else if constexpr(std::is_same_v<ValueType, const char*>)
-		{
-			state.overrides.insert_or_assign(setting.key, Framework::PathUtils::GetNativeStringFromPath(path));
-		}
-		else
-		{
-			state.overrides.insert_or_assign(setting.key, static_cast<int64_t>(value));
-		}
+		state.overrides.insert_or_assign(key, std::move(value));
 		SaveOverrides(state);
+	}
+
+	template <typename ValueType>
+	std::optional<ValueType> GetOverride(const char* key)
+	{
+		auto& state = GetGameState();
+		std::lock_guard lock(state.mutex);
+		return state.overrides[key].value<ValueType>();
 	}
 }
 
@@ -139,25 +153,60 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 {
 	static const std::vector<DESCRIPTION> settings =
 	    {
-	        Describe(LIMIT_FRAMERATE, TYPE::BOOLEAN),
-	        Describe(SPU_BLOCK_COUNT, TYPE::INTEGER),
-	        Describe(SYSTEM_LANGUAGE, TYPE::INTEGER),
-	        Describe(PRESENTATION_MODE, TYPE::INTEGER),
-	        Describe(GS_RAM_READS_ENABLED, TYPE::BOOLEAN),
-	        Describe(WIDESCREEN, TYPE::BOOLEAN),
-	        Describe(RESOLUTION_FACTOR, TYPE::INTEGER),
-	        Describe(FORCE_BILINEAR_TEXTURES, TYPE::BOOLEAN),
-	        Describe(ARCADE_IO_SERVER_ENABLED, TYPE::BOOLEAN),
-	        Describe(ARCADE_IO_SERVER_PORT, TYPE::INTEGER),
-	        Describe(ARCADE_ROMS_DIRECTORY, TYPE::PATH),
-	        Describe(ROM0_DIRECTORY, TYPE::PATH),
-	        Describe(HOST_DIRECTORY, TYPE::PATH),
-	        Describe(MC0_DIRECTORY, TYPE::PATH),
-	        Describe(MC1_DIRECTORY, TYPE::PATH),
-	        Describe(HDD_DIRECTORY, TYPE::PATH),
-	        Describe(DISC_IMAGE_PATH, TYPE::PATH),
+	        Describe(LIMIT_FRAMERATE, TYPE::BOOLEAN, "Cap frame rate to video refresh rate"),
+	        Describe(SPU_BLOCK_COUNT, TYPE::INTEGER, "Audio buffer size", {}, 10, 400, 10),
+	        Describe(SYSTEM_LANGUAGE, TYPE::INTEGER, "System language",
+	                 {
+	                     {0, "Japanese"},
+	                     {1, "English"},
+	                     {2, "French"},
+	                     {3, "Spanish"},
+	                     {4, "German"},
+	                     {5, "Italian"},
+	                     {6, "Dutch"},
+	                     {7, "Portuguese"},
+	                     {8, "Russian"},
+	                     {9, "Korean"},
+	                     {10, "Traditional Chinese"},
+	                     {11, "Simplified Chinese"},
+	                 }),
+	        Describe(PRESENTATION_MODE, TYPE::INTEGER, "Presentation mode",
+	                 {
+	                     {CGSHandler::PRESENTATION_MODE_FILL, "Fill screen"},
+	                     {CGSHandler::PRESENTATION_MODE_FIT, "Fit to screen"},
+	                     {CGSHandler::PRESENTATION_MODE_ORIGINAL, "Original size"},
+	                 }),
+	        Describe(GS_RAM_READS_ENABLED, TYPE::BOOLEAN, "Enable GS RAM reads"),
+	        Describe(WIDESCREEN, TYPE::BOOLEAN, "Resize output to widescreen (16:9)"),
+	        Describe(RESOLUTION_FACTOR, TYPE::INTEGER, "Resolution",
+	                 {
+	                     {1, "1x (~480p)"},
+	                     {2, "2x (~960p)"},
+	                     {4, "4x (~1920p)"},
+	                     {8, "8x (~4320p / 8k)"},
+	                     {16, "16x (~7680p / 16k)"},
+	                 }),
+	        Describe(FORCE_BILINEAR_TEXTURES, TYPE::BOOLEAN, "Force bilinear filtering"),
+	        Describe(ARCADE_IO_SERVER_ENABLED, TYPE::BOOLEAN, "Arcade I/O server"),
+	        Describe(ARCADE_IO_SERVER_PORT, TYPE::INTEGER, "Arcade I/O server port", {}, 1, 65535),
+	        Describe(ARCADE_ROMS_DIRECTORY, TYPE::PATH, "Arcade ROMs directory"),
+	        Describe(ROM0_DIRECTORY, TYPE::PATH, "rom0 directory"),
+	        Describe(HOST_DIRECTORY, TYPE::PATH, "host directory"),
+	        Describe(MC0_DIRECTORY, TYPE::PATH, "Memory card 1 directory"),
+	        Describe(MC1_DIRECTORY, TYPE::PATH, "Memory card 2 directory"),
+	        Describe(HDD_DIRECTORY, TYPE::PATH, "Hard disk directory"),
+	        Describe(DISC_IMAGE_PATH, TYPE::PATH, "Disc image"),
 	    };
 	return settings;
+}
+
+const DESCRIPTION* Play::Settings::Find(const char* key)
+{
+	for(const auto& setting : GetAll())
+	{
+		if(!strcmp(setting.key, key)) return &setting;
+	}
+	return nullptr;
 }
 
 void Play::Settings::RegisterAll()
@@ -291,17 +340,17 @@ std::string Play::Settings::GetCurrentGame()
 
 void Play::Settings::SetGameOverride(const BOOLEAN_SETTING& setting, bool value)
 {
-	SetOverride(setting, value);
+	SetOverride(setting.key, TYPE::BOOLEAN, value);
 }
 
 void Play::Settings::SetGameOverride(const INTEGER_SETTING& setting, int32 value)
 {
-	SetOverride(setting, value);
+	SetOverride(setting.key, TYPE::INTEGER, static_cast<int64_t>(value));
 }
 
 void Play::Settings::SetGameOverride(const PATH_SETTING& setting, const fs::path& value)
 {
-	SetOverride(setting, setting.defaultValue, value);
+	SetOverride(setting.key, TYPE::PATH, Framework::PathUtils::GetNativeStringFromPath(value));
 }
 
 void Play::Settings::ClearGameOverride(const char* key)
@@ -323,4 +372,40 @@ bool Play::Settings::HasGameOverride(const char* key)
 fs::path Play::Settings::GetGameSettingsPath(const std::string& gameId)
 {
 	return CAppConfig::GetInstance().GetBasePath() / "games" / (SanitizeGameId(gameId) + ".toml");
+}
+
+bool Play::Settings::GetGlobalBoolean(const char* key)
+{
+	FindChecked(key, TYPE::BOOLEAN);
+	return CAppConfig::GetInstance().GetPreferenceBoolean(key);
+}
+
+int32 Play::Settings::GetGlobalInteger(const char* key)
+{
+	FindChecked(key, TYPE::INTEGER);
+	return CAppConfig::GetInstance().GetPreferenceInteger(key);
+}
+
+std::optional<bool> Play::Settings::GetGameOverrideBoolean(const char* key)
+{
+	FindChecked(key, TYPE::BOOLEAN);
+	return GetOverride<bool>(key);
+}
+
+std::optional<int32> Play::Settings::GetGameOverrideInteger(const char* key)
+{
+	FindChecked(key, TYPE::INTEGER);
+	auto value = GetOverride<int64_t>(key);
+	if(!value) return std::nullopt;
+	return static_cast<int32>(*value);
+}
+
+void Play::Settings::SetGameOverrideBoolean(const char* key, bool value)
+{
+	SetOverride(key, TYPE::BOOLEAN, value);
+}
+
+void Play::Settings::SetGameOverrideInteger(const char* key, int32 value)
+{
+	SetOverride(key, TYPE::INTEGER, static_cast<int64_t>(value));
 }
