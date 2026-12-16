@@ -1,0 +1,2 @@
+# Exact FPU arithmetic and O/U flags are opt-in (slower), and this test checks them.
+ps2.ee.fpuaccurate = true

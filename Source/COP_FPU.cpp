@@ -8,7 +8,38 @@
 #include "FpUtils.h"
 #include "Ps2Float.h"
 #include "ee/MA_EE.h"
-#include "ee/FpAddTruncate.h"
+
+//Exact PS2 arithmetic (Ps2Float), for COMPILEHINT_FPU_ACCURATE. Each op
+//clears the O and U cause bits, then sets them and their sticky bits.
+static uint32 UpdateArithmeticFlags(CMIPS* context, const Ps2Float::RESULT& result)
+{
+	auto& fcsr = context->m_State.nFCSR;
+	fcsr &= ~(CCOP_FPU::FCSR_O | CCOP_FPU::FCSR_U);
+	if(result.flags & Ps2Float::FLAG_OVERFLOW)
+	{
+		fcsr |= CCOP_FPU::FCSR_O | CCOP_FPU::FCSR_SO;
+	}
+	if(result.flags & Ps2Float::FLAG_UNDERFLOW)
+	{
+		fcsr |= CCOP_FPU::FCSR_U | CCOP_FPU::FCSR_SU;
+	}
+	return result.value;
+}
+
+extern "C" uint32 Fpu_AddProxy(uint32 a, uint32 b, CMIPS* context)
+{
+	return UpdateArithmeticFlags(context, Ps2Float::Add(a, b));
+}
+
+extern "C" uint32 Fpu_MulProxy(uint32 a, uint32 b, CMIPS* context)
+{
+	return UpdateArithmeticFlags(context, Ps2Float::Mul(a, b));
+}
+
+extern "C" uint32 Fpu_MulAddProxy(uint32 acc, uint32 a, uint32 b, CMIPS* context)
+{
+	return UpdateArithmeticFlags(context, Ps2Float::MulAdd(acc, a, b));
+}
 
 // clang-format off
 const uint32 CCOP_FPU::m_ccMask[8] =
@@ -249,56 +280,49 @@ void CCOP_FPU::BC1TL()
 //00
 void CCOP_FPU::ADD_S()
 {
-	if(m_compileHints & CMA_EE::COMPILEHINT_FPU_USE_ACCURATE_ADD_SUB)
+	if(UseAccurateArithmetic(true))
 	{
-		m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_fs]));
-		m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_ft]));
-		m_codeGen->Call(reinterpret_cast<void*>(&FpAddTruncate), 2, Jitter::CJitter::RETURN_VALUE_32);
-		m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+		EmitAccurateArithmetic(reinterpret_cast<void*>(&Fpu_AddProxy), {offsetof(CMIPS, m_State.nCOP1[m_fs]), offsetof(CMIPS, m_State.nCOP1[m_ft])}, -1, offsetof(CMIPS, m_State.nCOP1[m_fd]));
+		return;
 	}
-	else
-	{
-		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
-		m_codeGen->FP_ClampS();
-		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
-		m_codeGen->FP_ClampS();
-		m_codeGen->FP_AddS();
-		PullArithmeticResult(offsetof(CMIPS, m_State.nCOP1[m_fd]));
-	}
+	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
+	m_codeGen->FP_ClampS();
+	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
+	m_codeGen->FP_ClampS();
+	m_codeGen->FP_AddS();
+	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 }
 
 //01
 void CCOP_FPU::SUB_S()
 {
-	if(m_compileHints & CMA_EE::COMPILEHINT_FPU_USE_ACCURATE_ADD_SUB)
+	if(UseAccurateArithmetic(true))
 	{
-		m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_fs]));
-		m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_ft]));
-		m_codeGen->PushCst(0x80000000);
-		m_codeGen->Xor();
-		m_codeGen->Call(reinterpret_cast<void*>(&FpAddTruncate), 2, Jitter::CJitter::RETURN_VALUE_32);
-		m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+		EmitAccurateArithmetic(reinterpret_cast<void*>(&Fpu_AddProxy), {offsetof(CMIPS, m_State.nCOP1[m_fs]), offsetof(CMIPS, m_State.nCOP1[m_ft])}, 1, offsetof(CMIPS, m_State.nCOP1[m_fd]));
+		return;
 	}
-	else
-	{
-		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
-		m_codeGen->FP_ClampS();
-		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
-		m_codeGen->FP_ClampS();
-		m_codeGen->FP_SubS();
-		PullArithmeticResult(offsetof(CMIPS, m_State.nCOP1[m_fd]));
-	}
+	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
+	m_codeGen->FP_ClampS();
+	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
+	m_codeGen->FP_ClampS();
+	m_codeGen->FP_SubS();
+	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 }
 
 //02
 void CCOP_FPU::MUL_S()
 {
+	if(UseAccurateArithmetic(false))
+	{
+		EmitAccurateArithmetic(reinterpret_cast<void*>(&Fpu_MulProxy), {offsetof(CMIPS, m_State.nCOP1[m_fs]), offsetof(CMIPS, m_State.nCOP1[m_ft])}, -1, offsetof(CMIPS, m_State.nCOP1[m_fd]));
+		return;
+	}
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
 	m_codeGen->FP_ClampS();
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
 	m_codeGen->FP_ClampS();
 	m_codeGen->FP_MulS();
-	PullArithmeticResult(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 }
 
 //03
@@ -395,6 +419,11 @@ void CCOP_FPU::RSQRT_S()
 //18
 void CCOP_FPU::ADDA_S()
 {
+	if(UseAccurateArithmetic(true))
+	{
+		EmitAccurateArithmetic(reinterpret_cast<void*>(&Fpu_AddProxy), {offsetof(CMIPS, m_State.nCOP1[m_fs]), offsetof(CMIPS, m_State.nCOP1[m_ft])}, -1, offsetof(CMIPS, m_State.nCOP1A));
+		return;
+	}
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
 	m_codeGen->FP_ClampS();
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
@@ -406,6 +435,11 @@ void CCOP_FPU::ADDA_S()
 //19
 void CCOP_FPU::SUBA_S()
 {
+	if(UseAccurateArithmetic(true))
+	{
+		EmitAccurateArithmetic(reinterpret_cast<void*>(&Fpu_AddProxy), {offsetof(CMIPS, m_State.nCOP1[m_fs]), offsetof(CMIPS, m_State.nCOP1[m_ft])}, 1, offsetof(CMIPS, m_State.nCOP1A));
+		return;
+	}
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
 	m_codeGen->FP_ClampS();
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
@@ -417,6 +451,11 @@ void CCOP_FPU::SUBA_S()
 //1A
 void CCOP_FPU::MULA_S()
 {
+	if(UseAccurateArithmetic(false))
+	{
+		EmitAccurateArithmetic(reinterpret_cast<void*>(&Fpu_MulProxy), {offsetof(CMIPS, m_State.nCOP1[m_fs]), offsetof(CMIPS, m_State.nCOP1[m_ft])}, -1, offsetof(CMIPS, m_State.nCOP1A));
+		return;
+	}
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
 	m_codeGen->FP_ClampS();
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
@@ -428,6 +467,11 @@ void CCOP_FPU::MULA_S()
 //1C
 void CCOP_FPU::MADD_S()
 {
+	if(UseAccurateArithmetic(false))
+	{
+		EmitAccurateArithmetic(reinterpret_cast<void*>(&Fpu_MulAddProxy), {offsetof(CMIPS, m_State.nCOP1A), offsetof(CMIPS, m_State.nCOP1[m_fs]), offsetof(CMIPS, m_State.nCOP1[m_ft])}, -1, offsetof(CMIPS, m_State.nCOP1[m_fd]));
+		return;
+	}
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1A));
 	m_codeGen->FP_ClampS();
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
@@ -442,6 +486,11 @@ void CCOP_FPU::MADD_S()
 //1D
 void CCOP_FPU::MSUB_S()
 {
+	if(UseAccurateArithmetic(false))
+	{
+		EmitAccurateArithmetic(reinterpret_cast<void*>(&Fpu_MulAddProxy), {offsetof(CMIPS, m_State.nCOP1A), offsetof(CMIPS, m_State.nCOP1[m_fs]), offsetof(CMIPS, m_State.nCOP1[m_ft])}, 1, offsetof(CMIPS, m_State.nCOP1[m_fd]));
+		return;
+	}
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1A));
 	m_codeGen->FP_ClampS();
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
@@ -456,6 +505,11 @@ void CCOP_FPU::MSUB_S()
 //1E
 void CCOP_FPU::MADDA_S()
 {
+	if(UseAccurateArithmetic(false))
+	{
+		EmitAccurateArithmetic(reinterpret_cast<void*>(&Fpu_MulAddProxy), {offsetof(CMIPS, m_State.nCOP1A), offsetof(CMIPS, m_State.nCOP1[m_fs]), offsetof(CMIPS, m_State.nCOP1[m_ft])}, -1, offsetof(CMIPS, m_State.nCOP1A));
+		return;
+	}
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1A));
 	m_codeGen->FP_ClampS();
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
@@ -470,6 +524,11 @@ void CCOP_FPU::MADDA_S()
 //1F
 void CCOP_FPU::MSUBA_S()
 {
+	if(UseAccurateArithmetic(false))
+	{
+		EmitAccurateArithmetic(reinterpret_cast<void*>(&Fpu_MulAddProxy), {offsetof(CMIPS, m_State.nCOP1A), offsetof(CMIPS, m_State.nCOP1[m_fs]), offsetof(CMIPS, m_State.nCOP1[m_ft])}, 1, offsetof(CMIPS, m_State.nCOP1A));
+		return;
+	}
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1A));
 	m_codeGen->FP_ClampS();
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
@@ -512,23 +571,13 @@ void CCOP_FPU::CVT_W_S()
 //28
 void CCOP_FPU::MAX_S()
 {
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
-	m_codeGen->FP_ClampS();
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
-	m_codeGen->FP_ClampS();
-	m_codeGen->FP_MaxS();
-	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+	SelectByOrder(Jitter::CONDITION_GT);
 }
 
 //29
 void CCOP_FPU::MIN_S()
 {
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
-	m_codeGen->FP_ClampS();
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
-	m_codeGen->FP_ClampS();
-	m_codeGen->FP_MinS();
-	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+	SelectByOrder(Jitter::CONDITION_LT);
 }
 
 //The PS2 FPU has no NaN or infinity: values with an exponent of 255 are
@@ -542,37 +591,32 @@ void CCOP_FPU::MIN_S()
 //clear O (ps2autotests cpu/ee_fpu/fcr). The
 //EE thread rounds toward zero, so the host gives +/-FLT_MAX on overflow: that
 //is what is checked for.
-void CCOP_FPU::PullArithmeticResult(size_t offset)
+bool CCOP_FPU::UseAccurateArithmetic(bool isAddSub) const
 {
-	m_codeGen->FP_PullRel32(offset);
+	if(m_compileHints & CMA_EE::COMPILEHINT_FPU_ACCURATE) return true;
+	//Per-game hint (GameConfig) for games that need exact additions only
+	return isAddSub && (m_compileHints & CMA_EE::COMPILEHINT_FPU_USE_ACCURATE_ADD_SUB);
+}
 
-	//The check costs about 20% on FPU-heavy code, so it's opt-in (per game)
-	if((m_compileHints & CMA_EE::COMPILEHINT_FPU_OVERFLOW_FLAGS) == 0) return;
-
-	m_codeGen->PushRel(offset);
-	m_codeGen->PushCst(0x7FFFFFFF);
-	m_codeGen->And();
-	m_codeGen->PushCst(0x7F7FFFFF);
-	m_codeGen->BeginIf(Jitter::CONDITION_AE);
+//Calls proxy(operands..., context) and stores its result in 'destination'.
+//'negatedOperand' (if not -1) has its sign flipped first: SUB is ADD with
+//-ft and MSUB is MADD with -fs.
+void CCOP_FPU::EmitAccurateArithmetic(void* proxy, std::initializer_list<size_t> operands, int negatedOperand, size_t destination)
+{
+	int index = 0;
+	for(auto operand : operands)
 	{
-		m_codeGen->PushRel(offset);
-		m_codeGen->PushCst(FPU_MAX);
-		m_codeGen->Or();
-		m_codeGen->PullRel(offset);
-
-		m_codeGen->PushRel(offsetof(CMIPS, m_State.nFCSR));
-		m_codeGen->PushCst(FCSR_O | FCSR_SO);
-		m_codeGen->Or();
-		m_codeGen->PullRel(offsetof(CMIPS, m_State.nFCSR));
+		m_codeGen->PushRel(operand);
+		if(index == negatedOperand)
+		{
+			m_codeGen->PushCst(0x80000000);
+			m_codeGen->Xor();
+		}
+		index++;
 	}
-	m_codeGen->Else();
-	{
-		m_codeGen->PushRel(offsetof(CMIPS, m_State.nFCSR));
-		m_codeGen->PushCst(~FCSR_O);
-		m_codeGen->And();
-		m_codeGen->PullRel(offsetof(CMIPS, m_State.nFCSR));
-	}
-	m_codeGen->EndIf();
+	m_codeGen->PushCtx();
+	m_codeGen->Call(proxy, static_cast<unsigned int>(operands.size() + 1), Jitter::CJitter::RETURN_VALUE_32);
+	m_codeGen->PullRel(destination);
 }
 
 //FCR31 flags set by DIV.S, SQRT.S and RSQRT.S: each clears the I and D
@@ -658,6 +702,34 @@ void CCOP_FPU::PushCompareKey(unsigned int reg)
 	m_codeGen->Xor();
 	m_codeGen->Swap();
 	m_codeGen->Sub();
+}
+
+//MAX.S and MIN.S compare the raw bits in sign-magnitude order: -0 is below
+//+0, denormals keep their value and exponent 255 is a large number
+//(ps2autotests cpu/ee_fpu/arithmetic). fd = (fs condition ft) ? fs : ft
+void CCOP_FPU::SelectByOrder(Jitter::CONDITION condition)
+{
+	for(auto reg : {m_fs, m_ft})
+	{
+		//key = x ^ ((x >> 31) & 0x7FFFFFFF), compared as signed integers
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[reg]));
+		m_codeGen->PushTop();
+		m_codeGen->Sra(31);
+		m_codeGen->PushCst(0x7FFFFFFF);
+		m_codeGen->And();
+		m_codeGen->Xor();
+	}
+	m_codeGen->BeginIf(condition);
+	{
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_fs]));
+		m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+	}
+	m_codeGen->Else();
+	{
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_ft]));
+		m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+	}
+	m_codeGen->EndIf();
 }
 
 void CCOP_FPU::CompareS(Jitter::CONDITION condition)

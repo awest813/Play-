@@ -73,13 +73,14 @@ counts as VU, not VIF1.
 
 Speed changes are measured in instructions (`valgrind --tool=callgrind
 --smc-check=all-non-file`, `playbench --warmup 5 --frames 30`), because
-wall-clock fps on shared machines varies by 20-35% between runs. The counts
+wall-clock fps on shared machines varies by 20-35% between runs. `playbench --setting key=value` runs with a setting changed. The counts
 include a fixed start-up cost of about 170M instructions (VM reset).
 
 | Change | Benchmark | Instructions before | After | Change |
 |---|---|---:|---:|---:|
 | VIF V4-32 unpack fast path (no mask, mode 0, CL == WL): copy whole runs from the stream | `vu1_xform` | 1,296M | 1,178M | -9.1% (unpack: 124M to 12M) |
 | EE FPU `DIV.S`/`SQRT.S`/`RSQRT.S` through `Ps2Float` (exact hardware rounding) instead of inline host instructions. Accepted for correctness: the benchmark divides and takes a root for every particle every frame | `ee_fpu` | 2,912M | 3,133M | +7.6% |
+| `ps2.ee.fpuaccurate` on (opt-in): every EE FPU add/multiply through `Ps2Float`. The benchmark does about 41M multiplies in 35 frames | `ee_fpu` | 3,133M | about 8,300M | about 2.7× |
 
 ## Real games
 

@@ -215,7 +215,7 @@ void CPS2VM::ReloadFrameRateLimitImpl()
 	m_exactEventTiming = Play::Settings::Get(Play::Settings::EXACT_EVENT_TIMING);
 	if(m_ee)
 	{
-		static_cast<CEeExecutor*>(m_ee->m_EE.m_executor.get())->SetFpuOverflowFlags(Play::Settings::Get(Play::Settings::FPU_OVERFLOW_FLAGS));
+		static_cast<CEeExecutor*>(m_ee->m_EE.m_executor.get())->SetFpuAccurate(Play::Settings::Get(Play::Settings::FPU_ACCURATE));
 	}
 	m_frameLimiter.SetFrameRate(limitFrameRate ? vRefreshRate : 0);
 
@@ -483,7 +483,11 @@ extern "C" void SWL_Proxy(uint32, uint32, CMIPS*);
 extern "C" void SWR_Proxy(uint32, uint32, CMIPS*);
 extern "C" void SDL_Proxy(uint32, uint64, CMIPS*);
 extern "C" void SDR_Proxy(uint32, uint64, CMIPS*);
+extern "C" uint32 Ps2Float_AddProxy(uint32, uint32);
 extern "C" uint32 Ps2Float_DivProxy(uint32, uint32);
+extern "C" uint32 Fpu_AddProxy(uint32, uint32, CMIPS*);
+extern "C" uint32 Fpu_MulProxy(uint32, uint32, CMIPS*);
+extern "C" uint32 Fpu_MulAddProxy(uint32, uint32, uint32, CMIPS*);
 extern "C" uint32 Ps2Float_SqrtProxy(uint32);
 extern "C" uint32 Ps2Float_RsqrtProxy(uint32, uint32);
 
@@ -516,7 +520,11 @@ static void RegisterWasmFunctions()
 	        {reinterpret_cast<uintptr_t>(&SWR_Proxy), "_SWR_Proxy", "viii"},
 	        {reinterpret_cast<uintptr_t>(&SDL_Proxy), "_SDL_Proxy", "viji"},
 	        {reinterpret_cast<uintptr_t>(&SDR_Proxy), "_SDR_Proxy", "viji"},
+	        {reinterpret_cast<uintptr_t>(&Ps2Float_AddProxy), "_Ps2Float_AddProxy", "iii"},
 	        {reinterpret_cast<uintptr_t>(&Ps2Float_DivProxy), "_Ps2Float_DivProxy", "iii"},
+	        {reinterpret_cast<uintptr_t>(&Fpu_AddProxy), "_Fpu_AddProxy", "iiii"},
+	        {reinterpret_cast<uintptr_t>(&Fpu_MulProxy), "_Fpu_MulProxy", "iiii"},
+	        {reinterpret_cast<uintptr_t>(&Fpu_MulAddProxy), "_Fpu_MulAddProxy", "iiiii"},
 	        {reinterpret_cast<uintptr_t>(&Ps2Float_SqrtProxy), "_Ps2Float_SqrtProxy", "ii"},
 	        {reinterpret_cast<uintptr_t>(&Ps2Float_RsqrtProxy), "_Ps2Float_RsqrtProxy", "iii"},
 	    };

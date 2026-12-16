@@ -12,6 +12,7 @@
 #include "AppConfig.h"
 #include "Profiler.h"
 #include "core/Core.h"
+#include "core/Settings.h"
 #include "filesystem_def.h"
 #include "string_format.h"
 #include "gs/GSH_Null.h"
@@ -43,6 +44,7 @@ namespace
 		uint32 frames = 600;
 		uint32 timeoutSeconds = 600;
 		fs::path jsonPath;
+		std::vector<std::pair<std::string, std::string>> settings;
 	};
 
 	struct ZONE_TOTAL
@@ -268,6 +270,8 @@ namespace
 		printf("\t--disc\t\t\tBoots the file as a disc image (default: by extension, .elf is a program).\n");
 		printf("\t--name <name>\t\tName in the report (default: the file name).\n");
 		printf("\t--json <path>\t\tAlso writes the results to <path> as JSON.\n");
+		printf("\t--setting <key=value>\tChanges a boolean or integer setting for this run (repeatable),\n");
+		printf("\t\t\t\tfor example --setting ps2.ee.fpuaccurate=true.\n");
 	}
 
 	bool ParseUint(const char* text, uint32& value)
@@ -306,6 +310,13 @@ namespace
 			{
 				options.name = argv[++i];
 			}
+			else if(arg == "--setting" && hasValue)
+			{
+				std::string setting = argv[++i];
+				auto equals = setting.find('=');
+				if(equals == std::string::npos) return false;
+				options.settings.emplace_back(setting.substr(0, equals), setting.substr(equals + 1));
+			}
 			else if(arg == "--disc")
 			{
 				discForced = true;
@@ -338,6 +349,28 @@ namespace
 		}
 
 		Play::CCore core;
+		for(const auto& [key, value] : options.settings)
+		{
+			const auto* description = Play::Settings::Find(key.c_str());
+			if(!description)
+			{
+				printf("Error: unknown setting '%s'.\n", key.c_str());
+				return 2;
+			}
+			if(description->type == Play::Settings::TYPE::BOOLEAN)
+			{
+				Play::Settings::SetGlobalBoolean(key.c_str(), value == "true");
+			}
+			else if(description->type == Play::Settings::TYPE::INTEGER)
+			{
+				Play::Settings::SetGlobalInteger(key.c_str(), std::stoi(value));
+			}
+			else
+			{
+				printf("Error: setting '%s' can't be set from the command line.\n", key.c_str());
+				return 2;
+			}
+		}
 		core.SetFrameRateUnlimited(true);
 		core.SetVideoHandler(CGSH_Null::GetFactoryFunction());
 		core.SetAudioHandler([]() { return new CNullSoundHandler(); });

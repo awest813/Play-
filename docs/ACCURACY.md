@@ -17,7 +17,7 @@ build_cmake/build/bench/tools/AutoTest/autotest --outdir OUT \
 A test can run with settings other than the defaults: a `<test>.settings`
 file next to its golden record holds `key = value` lines, which AutoTest
 applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
-`ps2.ee.fpuoverflow`).
+`ps2.ee.fpuaccurate`).
 
 | Change | Tests fixed | Matching (of 78) |
 |---|---|---|
@@ -36,6 +36,7 @@ applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
 | EE MMI: add the missing `PMADDW`, `PMSUBW`, `PMADDUW`, `PMSUBH`, `PDIVUW`, `PMTHL.LW` and `PMFHL.SLW` (saturates HI:LO to a signed 32-bit value); `PHMADH`/`PHMSBH` leave the upper product (inverted for `PHMSBH`) in the second word of LO/HI, as on hardware | `cpu/ee_simd/muldiv` | 58 |
 | VIF FIFO: when the VIF stalls on an `i` bit, the DMA keeps filling the FIFO (8 qwords on VIF0, 16 on VIF1) and can finish; the FIFO is drained when `FBRST.STC` clears the stall or the next transfer arrives. `FBRST.RST` empties the FIFO | `dma/vif/intstall` | 59 |
 | EE FPU: `DIV.S` and `SQRT.S` are correctly rounded (to nearest, as on hardware, though the EE runs the host FPU in round-toward-zero) and treat exponent-255 operands as numbers; `RSQRT.S` takes the root of the absolute value, truncates the quotient, and on x/0 takes the sign from fs only. New `Ps2Float` module, bit-exact on every host, with unit tests | `sqrt` 88 to 4 differing lines (one known last-bit case, `1 / RSQRT(25)`); all `div` lines in `muldiv` match | 59 |
+| EE FPU: `MAX.S`/`MIN.S` compare the raw bits in sign-magnitude order (-0 below +0, denormals kept, exponent 255 a number). The setting `ps2.ee.fpuoverflow` becomes `ps2.ee.fpuaccurate`: all `ADD`/`SUB`/`MUL`/`MADD`/`MSUB` forms use exact `Ps2Float` models fitted to the 452 hardware results in the tests (truncating adder with one guard bit; Booth multiplier missing its lowest column, which makes 1.0 × x one unit low for some x; an overflowing product wins in `MADD`), and set O/U with their sticky bits. The per-game accurate add/sub hint and the Tri-Ace VU `ADDi` hint use the same adder (now also on WebAssembly), replacing `FpAddTruncate` | `cpu/ee_fpu/arithmetic`, `cpu/ee_fpu/muldiv` (with the setting) | 61 |
 
 ## Known failures
 
@@ -43,6 +44,7 @@ applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
 |---|---|---|
 | `cpu/ee_fpu/branchdelay` (`bc1t` only) | A chain of `BC1T`s in each other's delay slots ends at the last target on hardware, unlike other branches | Not planned |
 | `cpu/ee_cop0/performance` | Performance counters only update between blocks | 3.5 |
-| `cpu/ee_fpu/*` | FPU rounding, clamping and flag differences | 3.4 |
-| `vu/lower/efu`, `vu/games/triace` | EFU series precision, last-bit rounding of the VU multiply/add, exponent-255 operands | 3.2 / 3.4 |
+| `cpu/ee_fpu/sqrt` (one line) | `1 / RSQRT(25)` is one unit low; the RSQRT model fits the other cases | 3.4 |
+| `vu/lower/efu` | EFU series precision and exponent-255 operands | 3.2 / 3.4 |
+| `vu/games/triace` | The VU uses the same truncating adder as the FPU (`Ps2Float::Add` gives the hardware result), but ordinary VU `ADD`s still use the host's | 3.2 |
 | `cpu/iop/lsudelay`, IOP kernel tests | IOP load delay and HLE kernel behaviour | Phase 4 |

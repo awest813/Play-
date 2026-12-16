@@ -110,3 +110,57 @@ TEST_CASE("Ps2Float results don't depend on the host rounding mode")
 	fesetround(previousMode);
 	CHECK(same);
 }
+
+//Results from ps2autotests cpu/ee_fpu (arithmetic, muldiv) on hardware
+TEST_CASE("Ps2Float add and multiply match hardware results")
+{
+	//The smaller operand is truncated as it's aligned: -MAX + 1 stays -MAX
+	CHECK(Ps2Float::Add(0xFFFFFFFF, 0x3F800000).value == 0xFFFFFFFF);
+	CHECK(Ps2Float::Add(0x7F800001, 0x3F800000).value == 0x7F800001);
+	//Exponent 255 is a number, and overflow saturates
+	CHECK(Ps2Float::Add(0x7F800000, 0x7F800000).value == 0x7FFFFFFF);
+	CHECK(Ps2Float::Add(0x7F800000, 0x7F800000).flags == Ps2Float::FLAG_OVERFLOW);
+	//Zeros: -0 only when both are -0; x - x is +0
+	CHECK(Ps2Float::Add(0x80000000, 0x80000000).value == 0x80000000);
+	CHECK(Ps2Float::Add(0x00000000, 0x80000000).value == 0x00000000);
+	CHECK(Ps2Float::Add(0x3F800000, 0xBF800000).value == 0x00000000);
+	//vu/games/triace: 53.1 - 1.05e-7 is 53.1, not one unit less
+	CHECK(Ps2Float::Add(0x42546666, 0xB3E2A618).value == 0x42546666);
+
+	CHECK(Ps2Float::Mul(0x3F800000, 0x3F800000).value == 0x3F800000);
+	CHECK(Ps2Float::Mul(0x3F800000, 0x3FFFFFFF).value == 0x3FFFFFFE);
+	CHECK(Ps2Float::Mul(0x3FFFFFFF, 0x3F800000).value == 0x3FFFFFFF);
+	CHECK(Ps2Float::Mul(0x3F800000, 0x7FFFFFFF).value == 0x7FFFFFFE);
+	CHECK(Ps2Float::Mul(0x7FFFFFFF, 0xFFFFFFFF).value == 0xFFFFFFFF);
+	CHECK(Ps2Float::Mul(0x00800000, 0x00800000).flags == Ps2Float::FLAG_UNDERFLOW);
+
+	//An overflowing product wins over the accumulator
+	CHECK(Ps2Float::MulAdd(0xFFFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF).value == 0x7FFFFFFF);
+	CHECK(Ps2Float::MulAdd(0x40000000, 0x40000000, 0x40000000).value == 0x40C00000);
+}
+
+//Same-sign additions of normal numbers equal the host's round-toward-zero sum
+TEST_CASE("Ps2Float addition agrees with round-toward-zero")
+{
+	std::mt19937 rng(91011);
+	std::vector<uint32> inputs;
+	for(unsigned int i = 0; i < 200000; i++)
+	{
+		uint32 a = RandomFloat(rng, 80, 170) & 0x7FFFFFFF;
+		uint32 b = RandomFloat(rng, 80, 170) & 0x7FFFFFFF;
+		inputs.push_back(a);
+		inputs.push_back(b);
+	}
+	int previousMode = fegetround();
+	fesetround(FE_TOWARDZERO);
+	bool same = true;
+	for(unsigned int i = 0; i < inputs.size(); i += 2)
+	{
+		volatile float a = ToFloat(inputs[i]);
+		volatile float b = ToFloat(inputs[i + 1]);
+		float sum = a + b;
+		same &= (Ps2Float::Add(inputs[i], inputs[i + 1]).value == ToBits(sum));
+	}
+	fesetround(previousMode);
+	CHECK(same);
+}

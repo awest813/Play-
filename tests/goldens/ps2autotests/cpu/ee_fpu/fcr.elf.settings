@@ -1,2 +1,2 @@
-# Overflow flags are opt-in (the check is slow), and this test checks them.
-ps2.ee.fpuoverflow = true
+# Exact FPU arithmetic and O/U flags are opt-in (slower), and this test checks them.
+ps2.ee.fpuaccurate = true

@@ -22,7 +22,7 @@ those keys edit the same global values.
 | `SYSTEM_LANGUAGE` | `system.language` | 0 (Japanese) | game |
 | `EXACT_EVENT_TIMING` | `ps2.timing.exactevents` | true | game |
 | `REALISTIC_DISC_TIMING` | `ps2.cdvd.realistictiming` | false | game |
-| `FPU_OVERFLOW_FLAGS` | `ps2.ee.fpuoverflow` | false | game |
+| `FPU_ACCURATE` | `ps2.ee.fpuaccurate` | false | game |
 | `PRESENTATION_MODE` | `renderer.presentationmode` | fit | global |
 | `GS_RAM_READS_ENABLED` | `renderer.ramreads.enabled` | true | game |
 | `WIDESCREEN` | `renderer.widescreen` | false | game |

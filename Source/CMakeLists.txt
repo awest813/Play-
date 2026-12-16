@@ -220,8 +220,6 @@ set(COMMON_SRC_FILES
 	ee/EEAssembler.h
 	ee/EeExecutor.cpp
 	ee/EeExecutor.h
-	ee/FpAddTruncate.cpp
-	ee/FpAddTruncate.h
 	ee/FpMulTruncate.cpp
 	ee/FpMulTruncate.h
 	ee/GIF.cpp

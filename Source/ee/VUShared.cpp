@@ -2,7 +2,7 @@
 #include "BitManip.h"
 #include "../MIPS.h"
 #include "offsetof_def.h"
-#include "FpAddTruncate.h"
+#include "Ps2Float.h"
 #include "../FpUtils.h"
 #include "Vpu.h"
 
@@ -808,10 +808,7 @@ void VUShared::ADDi(CMipsJitter* codeGen, uint8 nDest, uint8 nFd, uint8 nFs, uin
 		nFd = 32;
 	}
 
-	//Use FpAddTruncate on all platforms, except JavaScript
-	//On JavaScript, using it doesn't seem to help Tri-Ace games
-	//there's probably some other rounding issue on that platform
-#if !defined(__EMSCRIPTEN__)
+	//Exact PS2 addition (the VU shares the FPU's truncating adder)
 	if(compileHints & COMPILEHINT_USE_ACCURATE_ADDI)
 	{
 		for(unsigned int i = 0; i < 4; i++)
@@ -820,12 +817,11 @@ void VUShared::ADDi(CMipsJitter* codeGen, uint8 nDest, uint8 nFd, uint8 nFs, uin
 
 			codeGen->PushRel(offsetof(CMIPS, m_State.nCOP2[nFs].nV[i]));
 			codeGen->PushRel(offsetof(CMIPS, m_State.nCOP2I));
-			codeGen->Call(reinterpret_cast<void*>(&FpAddTruncate), 2, Jitter::CJitter::RETURN_VALUE_32);
+			codeGen->Call(reinterpret_cast<void*>(&Ps2Float_AddProxy), 2, Jitter::CJitter::RETURN_VALUE_32);
 			codeGen->PullRel(offsetof(CMIPS, m_State.nCOP2[nFd].nV[i]));
 		}
 	}
 	else
-#endif
 	{
 		codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2[nFs]));
 		codeGen->PushRel(offsetof(CMIPS, m_State.nCOP2I));

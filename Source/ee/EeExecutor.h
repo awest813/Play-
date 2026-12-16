@@ -29,7 +29,7 @@ public:
 	void SetBlockFpRoundingModes(BlockFpRoundingModeMap);
 	void SetBlockFpUseAccurateAddSub(BlockFpUseAccurateAddSubSet);
 	void SetIdleLoopBlocks(IdleLoopBlockMap);
-	void SetFpuOverflowFlags(bool);
+	void SetFpuAccurate(bool);
 
 	void AddExceptionHandler();
 	void RemoveExceptionHandler();
@@ -48,7 +48,7 @@ private:
 	IdleLoopBlockMap m_idleLoopBlocks;
 	BlockFpUseAccurateAddSubSet m_blockFpUseAccurateAddSub;
 	BlockFpRoundingModeMap m_blockFpRoundingModes;
-	bool m_fpuOverflowFlags = false;
+	bool m_fpuAccurate = false;
 
 	uint8* m_ram = nullptr;
 	size_t m_pageSize = 0;
