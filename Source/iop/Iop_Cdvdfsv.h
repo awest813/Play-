@@ -22,6 +22,9 @@ namespace Iop
 		void Invoke(CMIPS&, unsigned int) override;
 
 		void CountTicks(uint32);
+		//IOP ticks until the pending command completes, or
+		//CCdvdman::NO_COMMAND.
+		uint64 GetTicksUntilCompletion() const;
 		void SetOpticalMedia(COpticalMedia*);
 
 		void LoadState(Framework::CZipArchiveReader&) override;

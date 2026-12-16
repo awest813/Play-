@@ -2,6 +2,7 @@
 
 #include <array>
 #include "Iop_Module.h"
+#include "CdvdDriveModel.h"
 #include "../OpticalMedia.h"
 #include "zip/ZipArchiveWriter.h"
 #include "zip/ZipArchiveReader.h"
@@ -54,6 +55,17 @@ namespace Iop
 
 		void CountTicks(uint32);
 		void SetOpticalMedia(COpticalMedia*);
+
+		static constexpr uint64 NO_COMMAND = ~0ULL;
+		//IOP ticks until the pending command completes, or NO_COMMAND.
+		uint64 GetTicksUntilCompletion() const;
+
+		//IOP cycles a read or a seek takes, moving the drive's head. With
+		//realistic disc timing (a setting), from the drive model; otherwise
+		//fixed delays.
+		uint32 GetReadDelay(uint32 sector, uint32 count);
+		uint32 GetSeekDelay(uint32 sector);
+		CCdvdDriveModel& GetDrive();
 		void SetIlinkId(const IlinkId&);
 
 		void LoadState(Framework::CZipArchiveReader&) override;
@@ -123,6 +135,7 @@ namespace Iop
 		uint32 m_streamBufferSize = 0;
 		COMMAND m_pendingCommand = COMMAND_NONE;
 		int32 m_pendingCommandDelay = 0;
+		CCdvdDriveModel m_drive;
 	};
 
 	typedef std::shared_ptr<CCdvdman> CdvdmanPtr;

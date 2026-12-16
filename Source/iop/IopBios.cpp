@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <vector>
 #include <cstring>
 
@@ -1957,6 +1958,16 @@ void CIopBios::CountTicks(uint32 ticks)
 	m_mcserv->CountTicks(ticks, m_sifMan.get());
 	m_usbd->CountTicks(ticks);
 #endif
+}
+
+uint64 CIopBios::GetTicksUntilNextEvent() const
+{
+	uint64 result = ~0ULL;
+#ifdef _IOP_EMULATE_MODULES
+	result = std::min(result, m_cdvdman->GetTicksUntilCompletion());
+	result = std::min(result, m_cdvdfsv->GetTicksUntilCompletion());
+#endif
+	return result;
 }
 
 void CIopBios::NotifyVBlankStart()

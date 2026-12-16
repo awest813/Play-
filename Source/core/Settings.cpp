@@ -21,6 +21,7 @@ const BOOLEAN_SETTING Play::Settings::LIMIT_FRAMERATE          = {PREF_PS2_LIMIT
 const INTEGER_SETTING Play::Settings::SPU_BLOCK_COUNT          = {PREF_AUDIO_SPUBLOCKCOUNT, 100, SCOPE::GAME};
 const INTEGER_SETTING Play::Settings::SYSTEM_LANGUAGE          = {PREF_SYSTEM_LANGUAGE, 0 /* CPS2OS::OSD_LANGUAGE::JAPANESE */, SCOPE::GAME};
 const BOOLEAN_SETTING Play::Settings::EXACT_EVENT_TIMING       = {"ps2.timing.exactevents", true, SCOPE::GAME};
+const BOOLEAN_SETTING Play::Settings::REALISTIC_DISC_TIMING    = {"ps2.cdvd.realistictiming", false, SCOPE::GAME};
 const INTEGER_SETTING Play::Settings::PRESENTATION_MODE        = {PREF_CGSHANDLER_PRESENTATION_MODE, CGSHandler::PRESENTATION_MODE_FIT, SCOPE::GLOBAL};
 const BOOLEAN_SETTING Play::Settings::GS_RAM_READS_ENABLED     = {PREF_CGSHANDLER_GS_RAM_READS_ENABLED, true, SCOPE::GAME};
 const BOOLEAN_SETTING Play::Settings::WIDESCREEN               = {PREF_CGSHANDLER_WIDESCREEN, false, SCOPE::GAME};
@@ -172,6 +173,7 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	                     {11, "Simplified Chinese"},
 	                 }),
 	        Describe(EXACT_EVENT_TIMING, TYPE::BOOLEAN, "Exact event timing"),
+	        Describe(REALISTIC_DISC_TIMING, TYPE::BOOLEAN, "Realistic disc seek and read times"),
 	        Describe(PRESENTATION_MODE, TYPE::INTEGER, "Presentation mode",
 	                 {
 	                     {CGSHandler::PRESENTATION_MODE_FILL, "Fill screen"},
@@ -214,7 +216,7 @@ const DESCRIPTION* Play::Settings::Find(const char* key)
 void Play::Settings::RegisterAll()
 {
 	auto& config = CAppConfig::GetInstance();
-	for(const auto* setting : {&LIMIT_FRAMERATE, &EXACT_EVENT_TIMING, &GS_RAM_READS_ENABLED, &WIDESCREEN, &FORCE_BILINEAR_TEXTURES, &ARCADE_IO_SERVER_ENABLED})
+	for(const auto* setting : {&LIMIT_FRAMERATE, &EXACT_EVENT_TIMING, &REALISTIC_DISC_TIMING, &GS_RAM_READS_ENABLED, &WIDESCREEN, &FORCE_BILINEAR_TEXTURES, &ARCADE_IO_SERVER_ENABLED})
 	{
 		config.RegisterPreferenceBoolean(setting->key, setting->defaultValue);
 	}

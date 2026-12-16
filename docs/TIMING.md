@@ -17,7 +17,7 @@ deterministic.
 | `spu_update` | 45 samples at 44.1 kHz (keeps the fraction of a cycle) | renders a block of SPU audio |
 | `hblank` | one scanline | raises hblank on the GS |
 | `vblank` | 90% of a frame on screen, then 10% in vblank | vblank start and end on the EE, IOP and GS, pad update, frame pacing |
-| `timer_deadline` | set before each slice | nothing: it ends the slice when the next EE timer or IOP root counter interrupt is due |
+| `device_deadline` | set before each slice | nothing: it ends the slice when the next EE timer or IOP root counter interrupt is due, or a disc command completes |
 
 The timers still count as the processors run and raise their own
 interrupts. `CTimer::GetTicksUntilNextInterrupt()` and
@@ -50,11 +50,44 @@ timing; report such a game.
 Save states keep the timing format they had before the scheduler: each
 event is saved as the ticks left before it.
 
+## Disc timing
+
+Disc commands (`CdRead` and `CdSeek` in cdvdman, the EE's reads through
+cdvdfsv) complete after a delay, counted down as the IOP runs. Their
+completion is a device deadline too, so the slice ends when it is due.
+
+`CCdvdDriveModel` (`Source/iop/CdvdDriveModel.h`) tracks the drive's head
+and computes that delay:
+
+- **Reading** at the drive's rated speed: 4x DVD (about 5.5 MB a second,
+  0.37 ms a sector) or 24x CD (about 3.7 MB a second, 0.56 ms a sector),
+  chosen from the disc image.
+- **Seeking** costs nothing when a read carries on where the last one
+  stopped. Up to 16 sectors ahead, the drive reads through the sectors in
+  between. Further, or backwards, a seek takes 20 ms plus a part that grows
+  with the square root of the distance, up to 100 ms (DVD) or 120 ms (CD)
+  across the whole disc.
+
+These numbers come from the drive's public specifications, not from
+measurements of a real PS2, and have not been tried on games yet. So the
+model is behind the setting `ps2.cdvd.realistictiming`, off by
+default and settable per game. Off, the delays stay as they were: 0.1 ms
+plus 0.5 ms a sector for a read, 0.5 ms for a seek, wherever the head is.
+The head position is tracked either way and saved in states.
+
+Turning it on by default, and deleting the `GameConfig.xml` workarounds
+that exist because reads complete too fast (step 2.4), needs the private
+game corpus (step 0.3b).
+
 ## Golden changes
 
 The AutoTest goldens (`tests/goldens`) record every run's final RAM and its
 output, so a timing change shows up there. Each change is reviewed here
 before the goldens are updated.
+
+### Disc timing (step 2.3)
+
+No record changed: the corpus runs programs from the host, not a disc.
 
 ### Timer deadlines (step 2.1)
 

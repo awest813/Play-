@@ -18,6 +18,12 @@ namespace Iop
 		virtual void HandleException() = 0;
 		virtual void HandleInterrupt() = 0;
 		virtual void CountTicks(uint32) = 0;
+		//IOP ticks until a module's pending work completes, for the machine
+		//to end its slice there; ~0 for none.
+		virtual uint64 GetTicksUntilNextEvent() const
+		{
+			return ~0ULL;
+		}
 
 		virtual void NotifyVBlankStart() = 0;
 		virtual void NotifyVBlankEnd() = 0;

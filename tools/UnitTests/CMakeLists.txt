@@ -23,6 +23,7 @@ endif()
 # Unit tests for core code, written with doctest. Add a .cpp file per area.
 add_executable(PlayUnitTests
 	ArcadeDefinitionTests.cpp
+	CdvdDriveModelTests.cpp
 	CoreTests.cpp
 	EventSchedulerTests.cpp
 	TimerDeadlineTests.cpp

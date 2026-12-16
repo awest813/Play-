@@ -1039,9 +1039,9 @@ void CPS2VM::RegisterEvents()
 	m_spuUpdateEvent = m_scheduler.RegisterEvent("spu_update", [this]() { OnSpuUpdateEvent(); });
 	m_hblankEvent = m_scheduler.RegisterEvent("hblank", [this]() { OnHBlankEvent(); });
 	m_vblankEvent = m_scheduler.RegisterEvent("vblank", [this]() { OnVBlankEvent(); });
-	//The EE timers and IOP counters raise their interrupts as they count;
-	//this event only ends the slice when the next one is due.
-	m_timerDeadlineEvent = m_scheduler.RegisterEvent("timer_deadline", []() {});
+	//The timers and the IOP's modules act as they count ticks; this event
+	//only ends the slice when the next of them is due.
+	m_deviceDeadlineEvent = m_scheduler.RegisterEvent("device_deadline", []() {});
 }
 
 void CPS2VM::ScheduleSpuUpdate()
@@ -1049,10 +1049,10 @@ void CPS2VM::ScheduleSpuUpdate()
 	m_scheduler.Schedule(m_spuUpdateEvent, m_spuUpdateTime + ((m_spuUpdateTimeFraction != 0) ? 1 : 0));
 }
 
-void CPS2VM::ScheduleTimerDeadline()
+void CPS2VM::ScheduleDeviceDeadline()
 {
 	uint64 eeTicks = m_ee->m_timer.GetTicksUntilNextInterrupt();
-	uint64 iopTicks = m_iop->m_counters.GetTicksUntilNextInterrupt();
+	uint64 iopTicks = std::min(m_iop->m_counters.GetTicksUntilNextInterrupt(), m_iop->m_bios->GetTicksUntilNextEvent());
 	if(iopTicks != Iop::CRootCounters::NO_INTERRUPT)
 	{
 		//The IOP still has to run the ticks it is owed or has run ahead by.
@@ -1064,11 +1064,11 @@ void CPS2VM::ScheduleTimerDeadline()
 	}
 	if(eeTicks == CTimer::NO_INTERRUPT)
 	{
-		m_scheduler.Cancel(m_timerDeadlineEvent);
+		m_scheduler.Cancel(m_deviceDeadlineEvent);
 	}
 	else
 	{
-		m_scheduler.ScheduleIn(m_timerDeadlineEvent, static_cast<int64>(std::min<uint64>(eeTicks, 1ULL << 32)));
+		m_scheduler.ScheduleIn(m_deviceDeadlineEvent, static_cast<int64>(std::min<uint64>(eeTicks, 1ULL << 32)));
 	}
 }
 
@@ -1171,7 +1171,7 @@ void CPS2VM::EmuThread()
 			{
 				if(m_exactEventTiming)
 				{
-					ScheduleTimerDeadline();
+					ScheduleDeviceDeadline();
 					//Run up to the next event, at most one step. The time an
 					//earlier slice overran by is already on the clock.
 					int64 ticksUntilNextEvent = m_scheduler.GetTicksUntilNextEvent();

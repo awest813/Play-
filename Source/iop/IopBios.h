@@ -190,6 +190,7 @@ public:
 	void CheckReschedule();
 
 	void CountTicks(uint32) override;
+	uint64 GetTicksUntilNextEvent() const override;
 	uint64 GetCurrentTime() const;
 	uint64 MilliSecToClock(uint32);
 	uint64 MicroSecToClock(uint32);

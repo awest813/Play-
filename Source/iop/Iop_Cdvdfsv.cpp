@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <assert.h>
 #include "Log.h"
 #include "../Ps2Const.h"
@@ -74,6 +75,12 @@ void CCdvdfsv::CountTicks(uint32 ticks)
 
 		FinishPendingCommand();
 	}
+}
+
+uint64 CCdvdfsv::GetTicksUntilCompletion() const
+{
+	if(m_pendingCommand == COMMAND_NONE) return CCdvdman::NO_COMMAND;
+	return std::max<int32>(1, m_pendingCommandDelay);
 }
 
 void CCdvdfsv::FinishPendingCommand()
@@ -439,7 +446,7 @@ void CCdvdfsv::Read(uint32* args, uint32 argsSize, uint32* ret, uint32 retSize, 
 
 	assert(m_pendingCommand == COMMAND_NONE);
 	m_pendingCommand = COMMAND_READ;
-	m_pendingCommandDelay = CCdvdman::COMMAND_READ_BASE_DELAY + (count * CCdvdman::COMMAND_READ_SECTOR_DELAY);
+	m_pendingCommandDelay = m_cdvdman.GetReadDelay(sector, count);
 	m_pendingReadSector = sector;
 	m_pendingReadCount = count;
 	m_pendingReadAddr = dstAddr & 0x1FFFFFFF;

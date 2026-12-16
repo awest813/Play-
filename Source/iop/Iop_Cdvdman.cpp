@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <climits>
 #include <cstring>
 #include "Log.h"
 #include "../states/RegisterStateFile.h"
@@ -5,6 +7,7 @@
 #include "../TimeUtils.h"
 #include "IopBios.h"
 #include "Iop_Cdvdman.h"
+#include "../core/Settings.h"
 
 #define LOG_NAME "iop_cdvdman"
 
@@ -14,6 +17,7 @@
 #define STATE_DISCCHANGED ("DiscChanged")
 #define STATE_PENDING_COMMAND ("PendingCommand")
 #define STATE_PENDING_COMMAND_DELAY ("PendingCommandDelay")
+#define STATE_DRIVE_HEAD_SECTOR ("DriveHeadSector")
 
 #define FUNCTION_CDINIT "CdInit"
 #define FUNCTION_CDSTANDBY "CdStandby"
@@ -66,6 +70,8 @@ void CCdvdman::LoadState(Framework::CZipArchiveReader& archive)
 	m_discChanged = registerFile.GetRegister32(STATE_DISCCHANGED);
 	m_pendingCommand = static_cast<COMMAND>(registerFile.GetRegister32(STATE_PENDING_COMMAND));
 	m_pendingCommandDelay = registerFile.GetRegister32(STATE_PENDING_COMMAND_DELAY);
+	//0 in states saved before the drive model.
+	m_drive.SetHeadSector(registerFile.GetRegister32(STATE_DRIVE_HEAD_SECTOR));
 }
 
 void CCdvdman::SaveState(Framework::CZipArchiveWriter& archive) const
@@ -76,6 +82,7 @@ void CCdvdman::SaveState(Framework::CZipArchiveWriter& archive) const
 	registerFile->SetRegister32(STATE_DISCCHANGED, m_discChanged);
 	registerFile->SetRegister32(STATE_PENDING_COMMAND, m_pendingCommand);
 	registerFile->SetRegister32(STATE_PENDING_COMMAND_DELAY, m_pendingCommandDelay);
+	registerFile->SetRegister32(STATE_DRIVE_HEAD_SECTOR, m_drive.GetHeadSector());
 	archive.InsertFile(std::move(registerFile));
 }
 
@@ -437,6 +444,43 @@ void CCdvdman::CountTicks(uint32 ticks)
 void CCdvdman::SetOpticalMedia(COpticalMedia* opticalMedia)
 {
 	m_opticalMedia = opticalMedia;
+	m_drive.Reset();
+	if(m_opticalMedia)
+	{
+		bool isCd = (m_opticalMedia->GetMediaBlockType() == COpticalMedia::MEDIA_BLOCK_TYPE_2352);
+		m_drive.SetMedia(isCd ? CCdvdDriveModel::MEDIA::CD : CCdvdDriveModel::MEDIA::DVD);
+	}
+}
+
+uint64 CCdvdman::GetTicksUntilCompletion() const
+{
+	if(m_pendingCommand == COMMAND_NONE) return NO_COMMAND;
+	return std::max<int32>(1, m_pendingCommandDelay);
+}
+
+uint32 CCdvdman::GetReadDelay(uint32 sector, uint32 count)
+{
+	uint64 modelCycles = m_drive.Read(sector, count);
+	if(Play::Settings::Get(Play::Settings::REALISTIC_DISC_TIMING))
+	{
+		return static_cast<uint32>(std::min<uint64>(modelCycles, INT32_MAX));
+	}
+	return static_cast<uint32>(COMMAND_READ_BASE_DELAY + (count * COMMAND_READ_SECTOR_DELAY));
+}
+
+uint32 CCdvdman::GetSeekDelay(uint32 sector)
+{
+	uint64 modelCycles = m_drive.Seek(sector);
+	if(Play::Settings::Get(Play::Settings::REALISTIC_DISC_TIMING))
+	{
+		return static_cast<uint32>(std::min<uint64>(modelCycles, INT32_MAX));
+	}
+	return static_cast<uint32>(COMMAND_SEEK_DELAY);
+}
+
+CCdvdDriveModel& CCdvdman::GetDrive()
+{
+	return m_drive;
 }
 
 void CCdvdman::SetIlinkId(const IlinkId& ilinkId)
@@ -492,7 +536,7 @@ uint32 CCdvdman::CdRead(uint32 startSector, uint32 sectorCount, uint32 bufferPtr
 		}
 	}
 	m_pendingCommand = COMMAND_READ;
-	m_pendingCommandDelay = COMMAND_READ_BASE_DELAY + (sectorCount * COMMAND_READ_SECTOR_DELAY);
+	m_pendingCommandDelay = GetReadDelay(startSector, sectorCount);
 	m_status = CDVD_STATUS_READING;
 	return 1;
 }
@@ -503,7 +547,7 @@ uint32 CCdvdman::CdSeek(uint32 sector)
 	                          sector);
 	assert(m_pendingCommand == COMMAND_NONE);
 	m_pendingCommand = COMMAND_SEEK;
-	m_pendingCommandDelay = COMMAND_SEEK_DELAY;
+	m_pendingCommandDelay = GetSeekDelay(sector);
 	return 1;
 }
 
