@@ -21,6 +21,15 @@ Imported revisions:
 | `deps/Nuanceur/deps/vkrunner` | https://github.com/jpd002/vkrunner | `1b28778d9593d708aaa9dfa579e61c6cb08146dc` | 1b28778 |
 | `deps/libchdr` | https://github.com/jpd002/libchdr.git | `284e38b6e53e0a7270cc234934e45230ed915a25` | 284e38b |
 
+Added later (overhaul plan phase 1), single-header releases only, with their licence files:
+
+| Path | Upstream | Commit | Describe | Licence | Used for |
+|---|---|---|---|---|---|
+| `deps/tomlplusplus` | https://github.com/marzer/tomlplusplus.git | `efd80e03356af65c7d4e61c56ffb326b34f8d0f4` | v3.5.1 | MIT | settings files (`toml.hpp`) |
+| `deps/doctest` | https://github.com/doctest/doctest.git | `2d0a9359a60c51affe2a9bebb1be1dca47868151` | v2.5.3 | MIT | unit tests (`doctest/doctest.h`) |
+
+To update one, copy the single header and licence from the new release and update this table. Each has a small `CMakeLists.txt` that is ours, not upstream's.
+
 ## Local changes
 
 - `deps/libchdr/deps/zlib-1.3.1/CMakeLists.txt`: removed the configure step that renamed the in-tree `zconf.h`, so building no longer changes tracked files. zlib's sources then get the stock `zconf.h`, so `Z_HAVE_UNISTD_H` is passed as a compile definition when `unistd.h` exists. Without it, Apple Clang fails on implicit declarations of `write` and `close`.

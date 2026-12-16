@@ -140,6 +140,14 @@ if(TARGET lzma AND "undefined" IN_LIST PLAY_SANITIZERS AND NOT MSVC)
 	target_compile_options(lzma PRIVATE -fno-sanitize=alignment)
 endif()
 
+if(NOT TARGET tomlplusplus)
+	add_subdirectory(
+		${CMAKE_CURRENT_SOURCE_DIR}/../deps/tomlplusplus/
+		${CMAKE_CURRENT_BINARY_DIR}/tomlplusplus
+	)
+endif()
+list(APPEND PROJECT_LIBS tomlplusplus)
+
 if(NOT (TARGET_PLATFORM_ANDROID OR TARGET_PLATFORM_IOS))
 	set(THREADS_PREFER_PTHREAD_FLAG ON)
 	find_package(Threads REQUIRED)
