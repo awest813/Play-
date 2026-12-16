@@ -482,9 +482,27 @@ void CCOP_FPU::CVT_W_S()
 {
 	//Load the rounding mode from FCSR?
 	//PS2 only supports truncate rounding mode
+	//Out-of-range values saturate: positive ones (including exponent 255) to
+	//0x7FFFFFFF and negative ones to 0x80000000. The operand is clamped first
+	//so every host sees a finite value. x86 then returns 0x80000000 for any
+	//overflow, which is fixed up here for positive operands; hosts that
+	//saturate already give the right answer.
 	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
+	m_codeGen->FP_ClampS();
 	m_codeGen->FP_ToInt32TruncateS();
 	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+
+	//fd -= (fd == 0x80000000) & (fs >= 0)
+	m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+	m_codeGen->PushTop();
+	m_codeGen->PushCst(0x80000000);
+	m_codeGen->Cmp(Jitter::CONDITION_EQ);
+	m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_fs]));
+	m_codeGen->PushCst(0);
+	m_codeGen->Cmp(Jitter::CONDITION_GE);
+	m_codeGen->And();
+	m_codeGen->Sub();
+	m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 }
 
 //28
@@ -509,6 +527,47 @@ void CCOP_FPU::MIN_S()
 	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 }
 
+//The PS2 FPU has no NaN or infinity: values with an exponent of 255 are
+//ordinary numbers larger than any other, and denormals read as zero. Host
+//float compares can't express this (clamping to FLT_MAX would make all such
+//values equal), so the compare is done on integers instead. Each operand is
+//turned into a key that orders like the PS2 value: denormals and -0 become 0,
+//and the sign-magnitude bits become two's complement.
+void CCOP_FPU::PushCompareKey(unsigned int reg)
+{
+	m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[reg]));
+
+	//Flush denormals: x &= -(exponent != 0)
+	m_codeGen->PushTop();
+	m_codeGen->PushCst(0x7F800000);
+	m_codeGen->And();
+	m_codeGen->PushCst(0);
+	m_codeGen->Cmp(Jitter::CONDITION_NE);
+	m_codeGen->PushCst(0);
+	m_codeGen->Swap();
+	m_codeGen->Sub();
+	m_codeGen->And();
+
+	//key = ((x & 0x7FFFFFFF) ^ s) - s, where s = x >> 31 (arithmetic)
+	m_codeGen->PushTop();
+	m_codeGen->Sra(31);
+	m_codeGen->Swap();
+	m_codeGen->PushCst(0x7FFFFFFF);
+	m_codeGen->And();
+	m_codeGen->PushIdx(1);
+	m_codeGen->Xor();
+	m_codeGen->Swap();
+	m_codeGen->Sub();
+}
+
+void CCOP_FPU::CompareS(Jitter::CONDITION condition)
+{
+	PushCompareKey(m_fs);
+	PushCompareKey(m_ft);
+	m_codeGen->Cmp(condition);
+	SetCCBit(true, m_ccMask[((m_nOpcode >> 8) & 0x07)]);
+}
+
 //30
 void CCOP_FPU::C_F_S()
 {
@@ -519,43 +578,19 @@ void CCOP_FPU::C_F_S()
 //32
 void CCOP_FPU::C_EQ_S()
 {
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
-	m_codeGen->FP_ClampS();
-
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
-	m_codeGen->FP_ClampS();
-
-	m_codeGen->FP_CmpS(Jitter::CONDITION_EQ);
-
-	SetCCBit(true, m_ccMask[((m_nOpcode >> 8) & 0x07)]);
+	CompareS(Jitter::CONDITION_EQ);
 }
 
 //34
 void CCOP_FPU::C_LT_S()
 {
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
-	m_codeGen->FP_ClampS();
-
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
-	m_codeGen->FP_ClampS();
-
-	m_codeGen->FP_CmpS(Jitter::CONDITION_BL);
-
-	SetCCBit(true, m_ccMask[((m_nOpcode >> 8) & 0x07)]);
+	CompareS(Jitter::CONDITION_LT);
 }
 
 //36
 void CCOP_FPU::C_LE_S()
 {
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
-	m_codeGen->FP_ClampS();
-
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
-	m_codeGen->FP_ClampS();
-
-	m_codeGen->FP_CmpS(Jitter::CONDITION_BE);
-
-	SetCCBit(true, m_ccMask[((m_nOpcode >> 8) & 0x07)]);
+	CompareS(Jitter::CONDITION_LE);
 }
 
 //////////////////////////////////////////////////

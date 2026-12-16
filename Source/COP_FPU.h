@@ -50,6 +50,8 @@ private:
 	static const uint32 m_ccMask[8];
 
 	void SetCCBit(bool, uint32);
+	void PushCompareKey(unsigned int);
+	void CompareS(Jitter::CONDITION);
 	void PushCCBit(uint32);
 
 	static InstructionFuncConstant m_opGeneral[0x20];

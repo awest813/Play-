@@ -19,6 +19,8 @@ build_cmake/build/bench/tools/AutoTest/autotest --outdir OUT \
 | Baseline (phase 2 end) | — | 47 |
 | VU `CLIP`: clamp the operands before comparing, since the PS2 has no NaN or infinity and treats exponent-255 values as large finite numbers | `vu/upper/clip` | 48 |
 | EE `LWR`: on 64-bit registers, sign-extend only when the whole word is loaded (aligned address) and keep the upper 32 bits otherwise | `cpu/ee/lsu` | 49 |
+| EE FPU `C.cond.S`: compare on integer keys (denormals and -0 are zero, exponent-255 values are ordinary large numbers) instead of clamped host floats, which made distinct exponent-255 values equal | `cpu/ee_fpu/compare` | 50 |
+| EE FPU `CVT.W.S`: positive out-of-range values saturate to `0x7FFFFFFF`, on every host | `cpu/ee_fpu/convert` | 51 |
 
 ## Known failures
 
