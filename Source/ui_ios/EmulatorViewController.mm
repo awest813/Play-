@@ -3,7 +3,7 @@
 #import "SaveStateViewController.h"
 #import "SettingsViewController.h"
 #import "RenderView.h"
-#include "../PS2VM.h"
+#include "../core/Core.h"
 #include "../PS2VM_Preferences.h"
 #include "AppConfig.h"
 #include "PreferenceDefs.h"
@@ -16,10 +16,10 @@
 #include "sound/SH_OpenAL/SH_OpenAL.h"
 #include "../ui_shared/StatsManager.h"
 
-CPS2VM* g_virtualMachine = nullptr;
+Play::CCore* g_core = nullptr;
 CGSHandler::NewFrameEvent::Connection g_gsNewFrameConnection;
 #ifdef PROFILE
-CPS2VM::NewFrameEvent::Connection g_newFrameConnection;
+Play::CCore::Event::Connection g_newFrameConnection;
 #endif
 
 @interface EmulatorViewController () <SaveStateDelegate>
@@ -75,9 +75,8 @@ CPS2VM::NewFrameEvent::Connection g_newFrameConnection;
 
 - (void)viewDidAppear:(BOOL)animated
 {
-	assert(g_virtualMachine == nullptr);
-	g_virtualMachine = new CPS2VM();
-	g_virtualMachine->Initialize();
+	assert(g_core == nullptr);
+	g_core = new Play::CCore();
 
 	auto gsHandlerId = CAppConfig::GetInstance().GetPreferenceInteger(PREFERENCE_VIDEO_GS_HANDLER);
 	switch(gsHandlerId)
@@ -85,11 +84,11 @@ CPS2VM::NewFrameEvent::Connection g_newFrameConnection;
 	default:
 		[[fallthrough]];
 	case PREFERENCE_VALUE_VIDEO_GS_HANDLER_OPENGL:
-		g_virtualMachine->CreateGSHandler(CGSH_OpenGLiOS::GetFactoryFunction((CAEAGLLayer*)self.view.layer));
+		g_core->SetVideoHandler(CGSH_OpenGLiOS::GetFactoryFunction((CAEAGLLayer*)self.view.layer));
 		break;
 #ifdef HAS_GSH_VULKAN
 	case PREFERENCE_VALUE_VIDEO_GS_HANDLER_VULKAN:
-		g_virtualMachine->CreateGSHandler(CGSH_VulkaniOS::GetFactoryFunction((CAMetalLayer*)self.view.layer));
+		g_core->SetVideoHandler(CGSH_VulkaniOS::GetFactoryFunction((CAMetalLayer*)self.view.layer));
 		break;
 #endif
 	}
@@ -118,27 +117,22 @@ CPS2VM::NewFrameEvent::Connection g_newFrameConnection;
 		[self toggleHardwareController:YES];
 	}
 
-	g_virtualMachine->CreatePadHandler(CPH_Generic::GetFactoryFunction());
+	g_core->SetInputHandler(CPH_Generic::GetFactoryFunction());
 
 	[self setupSoundHandler];
 	[self updateOnScreenWidgets];
 
-	g_virtualMachine->Pause();
-	g_virtualMachine->Reset();
-
 	auto bootablePath = fs::path([self.bootablePath fileSystemRepresentation]);
-	if(BootableUtils::IsBootableExecutablePath(bootablePath))
+	auto result = BootableUtils::IsBootableExecutablePath(bootablePath)
+	                  ? g_core->BootElf(bootablePath)
+	                  : g_core->BootDisc(bootablePath);
+	if(!result)
 	{
-		g_virtualMachine->m_ee->m_os->BootFromFile(bootablePath);
-	}
-	else
-	{
-		CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, bootablePath);
-		g_virtualMachine->Reset();
-		g_virtualMachine->m_ee->m_os->BootFromCDROM();
+		NSLog(@"Failed to boot '%s': %s", bootablePath.string().c_str(), result.error.c_str());
+		return;
 	}
 
-	g_virtualMachine->Resume();
+	g_core->Resume();
 }
 
 - (void)viewDidDisappear:(BOOL)animated
@@ -148,29 +142,27 @@ CPS2VM::NewFrameEvent::Connection g_newFrameConnection;
 	[self toggleHardwareController:NO];
 
 	[self resetStatsTimer];
-	g_virtualMachine->Pause();
-	g_virtualMachine->Destroy();
-	delete g_virtualMachine;
-	g_virtualMachine = nullptr;
 	g_gsNewFrameConnection.reset();
 #ifdef PROFILE
 	g_newFrameConnection.reset();
 #endif
+	delete g_core;
+	g_core = nullptr;
 }
 
 - (void)appResignedActive
 {
-	if(g_virtualMachine)
+	if(g_core)
 	{
-		g_virtualMachine->Pause();
+		g_core->Pause();
 	}
 }
 
 - (void)appBecameActive
 {
-	if(g_virtualMachine)
+	if(g_core)
 	{
-		g_virtualMachine->Resume();
+		g_core->Resume();
 	}
 }
 
@@ -183,7 +175,7 @@ CPS2VM::NewFrameEvent::Connection g_newFrameConnection;
 		{
 			self.gController.extendedGamepad.valueChangedHandler =
 			    ^(GCExtendedGamepad* gamepad, GCControllerElement* element) {
-				  auto padHandler = static_cast<CPH_Generic*>(g_virtualMachine->GetPadHandler());
+				  auto padHandler = static_cast<CPH_Generic*>(g_core->GetInputHandler());
 				  if(!padHandler) return;
 				  if(element == gamepad.buttonA)
 					  padHandler->SetButtonState(PS2::CControllerInfo::CROSS, gamepad.buttonA.pressed);
@@ -297,7 +289,7 @@ CPS2VM::NewFrameEvent::Connection g_newFrameConnection;
 	if(CAppConfig::GetInstance().GetPreferenceBoolean(PREFERENCE_UI_SHOWVIRTUALPAD) &&
 	   !(self.gController && CAppConfig::GetInstance().GetPreferenceBoolean(PREFERENCE_UI_HIDEVIRTUALPAD_CONTROLLER_CONNECTED)))
 	{
-		auto padHandler = static_cast<CPH_Generic*>(g_virtualMachine->GetPadHandler());
+		auto padHandler = static_cast<CPH_Generic*>(g_core->GetInputHandler());
 		self.virtualPadView = [[VirtualPadView alloc] initWithFrame:screenBounds padHandler:padHandler];
 		[self.view addSubview:self.virtualPadView];
 		[self.view sendSubviewToBack:self.virtualPadView];
@@ -315,11 +307,14 @@ CPS2VM::NewFrameEvent::Connection g_newFrameConnection;
 {
 	if(CAppConfig::GetInstance().GetPreferenceBoolean(PREFERENCE_AUDIO_ENABLEOUTPUT))
 	{
-		g_virtualMachine->CreateSoundHandler(&CSH_OpenAL::HandlerFactory);
+		if(!g_core->GetAudioHandler())
+		{
+			g_core->SetAudioHandler(&CSH_OpenAL::HandlerFactory);
+		}
 	}
 	else
 	{
-		g_virtualMachine->DestroySoundHandler();
+		g_core->SetAudioHandler(CSoundHandler::FactoryFunction());
 	}
 }
 
@@ -337,11 +332,10 @@ CPS2VM::NewFrameEvent::Connection g_newFrameConnection;
 	[self.view addSubview:self.profilerStatsLabel];
 #endif
 
-	g_gsNewFrameConnection = g_virtualMachine->GetGSHandler()->OnNewFrame.Connect(std::bind(&CStatsManager::OnGsNewFrame, &CStatsManager::GetInstance(), std::placeholders::_1));
+	g_gsNewFrameConnection = g_core->GetVideoHandler()->OnNewFrame.Connect(std::bind(&CStatsManager::OnGsNewFrame, &CStatsManager::GetInstance(), std::placeholders::_1));
 #ifdef PROFILE
-	g_newFrameConnection = g_virtualMachine->OnNewFrame.Connect([]() {
-		auto info = g_virtualMachine->GetCpuUtilisationInfo();
-		CStatsManager::GetInstance().OnNewFrame({info.eeTotalTicks, info.eeIdleTicks, info.iopTotalTicks, info.iopIdleTicks});
+	g_newFrameConnection = g_core->OnNewFrame.Connect([]() {
+		CStatsManager::GetInstance().OnNewFrame(g_core->GetCpuUtilisation());
 	});
 #endif
 	self.fpsCounterTimer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(updateFpsCounter) userInfo:nil repeats:YES];
@@ -462,7 +456,7 @@ CPS2VM::NewFrameEvent::Connection g_newFrameConnection;
 		settingsViewController.completionHandler = ^(bool) {
 		  [self setupSoundHandler];
 		  [self updateOnScreenWidgets];
-		  auto gsHandler = g_virtualMachine->GetGSHandler();
+		  auto gsHandler = g_core->GetVideoHandler();
 		  if(gsHandler)
 		  {
 			  gsHandler->NotifyPreferencesChanged();
@@ -475,15 +469,15 @@ CPS2VM::NewFrameEvent::Connection g_newFrameConnection;
 #pragma mark SaveStateDelegate
 - (void)saveStateUsingPosition:(uint32_t)position
 {
-	auto statePath = g_virtualMachine->GenerateStatePath(position);
-	g_virtualMachine->SaveState(statePath);
+	auto statePath = g_core->GetStateSlotPath(position);
+	g_core->SaveState(statePath);
 	NSLog(@"Saved state to '%s'.", statePath.string().c_str());
 }
 
 - (void)loadStateUsingPosition:(uint32_t)position
 {
-	auto statePath = g_virtualMachine->GenerateStatePath(position);
-	g_virtualMachine->LoadState(statePath);
+	auto statePath = g_core->GetStateSlotPath(position);
+	g_core->LoadState(statePath);
 	NSLog(@"Loaded state from '%s'.", statePath.string().c_str());
 }
 

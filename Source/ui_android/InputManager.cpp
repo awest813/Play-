@@ -4,7 +4,7 @@
 #include "xml/Writer.h"
 #include "InputManager.h"
 #include "../PH_Generic.h"
-#include "../PS2VM.h"
+#include "../core/Core.h"
 #include "../VirtualPad.h"
 #include "com_virtualapplications_play_InputManagerConstants.h"
 
@@ -33,11 +33,11 @@ static_assert(com_virtualapplications_play_InputManagerConstants_BUTTON_R3 == PS
 static_assert(com_virtualapplications_play_InputManagerConstants_MAX == PS2::CControllerInfo::MAX_BUTTONS, "Input code mismatch");
 #endif
 
-extern CPS2VM* g_virtualMachine;
+extern Play::CCore* g_core;
 
 void CInputManager::SetButtonState(int buttonId, bool pressed)
 {
-	auto padHandler = g_virtualMachine->GetPadHandler();
+	auto padHandler = g_core->GetInputHandler();
 	if(padHandler)
 	{
 		static_cast<CPH_Generic*>(padHandler)->SetButtonState(buttonId, pressed);
@@ -46,7 +46,7 @@ void CInputManager::SetButtonState(int buttonId, bool pressed)
 
 void CInputManager::SetAxisState(int buttonId, float value)
 {
-	auto padHandler = g_virtualMachine->GetPadHandler();
+	auto padHandler = g_core->GetInputHandler();
 	if(padHandler)
 	{
 		static_cast<CPH_Generic*>(padHandler)->SetAxisState(buttonId, value);

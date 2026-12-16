@@ -16,7 +16,7 @@
 #include "DefaultAppConfig.h"
 #include "../DiskUtils.h"
 #include "../PH_Generic.h"
-#include "../PS2VM.h"
+#include "../core/Core.h"
 #include "../PS2VM_Preferences.h"
 #include "../gs/GSH_Null.h"
 #include "NativeShared.h"
@@ -30,8 +30,9 @@
 #include "http/java_net_HttpURLConnection.h"
 #include "http/java_net_URL.h"
 
-CPS2VM* g_virtualMachine = nullptr;
-CPS2VM::NewFrameEvent::Connection g_OnNewFrameConnection;
+//Created once, for the life of the process.
+Play::CCore* g_core = nullptr;
+Play::CCore::Event::Connection g_OnNewFrameConnection;
 CGSHandler::NewFrameEvent::Connection g_OnGsNewFrameConnection;
 int g_currentGsHandlerId = -1;
 
@@ -43,26 +44,31 @@ int g_currentGsHandlerId = -1;
 
 static void SetupSoundHandler()
 {
-	assert(g_virtualMachine != nullptr);
+	assert(g_core != nullptr);
 	auto audioEnabled = CAppConfig::GetInstance().GetPreferenceBoolean(PREF_AUDIO_ENABLEOUTPUT);
 	if(audioEnabled)
 	{
-		g_virtualMachine->CreateSoundHandler(&CSH_OpenSL::HandlerFactory);
+		if(!g_core->GetAudioHandler())
+		{
+			g_core->SetAudioHandler(&CSH_OpenSL::HandlerFactory);
+		}
 	}
 	else
 	{
-		g_virtualMachine->DestroySoundHandler();
+		g_core->SetAudioHandler(CSoundHandler::FactoryFunction());
 	}
 }
 
-static void ResetVirtualMachine()
+//Applies the settings after a boot, and throws a Java exception if it failed.
+static void CompleteBoot(JNIEnv* env, const Play::CCore::BOOT_RESULT& result)
 {
-	assert(g_virtualMachine != nullptr);
-	g_virtualMachine->Pause();
-	g_virtualMachine->Reset();
-	g_virtualMachine->ReloadSpuBlockCount();
-	g_virtualMachine->ReloadFrameRateLimit();
+	g_core->ReloadSettings();
 	SetupSoundHandler();
+	if(!result)
+	{
+		jclass exceptionClass = env->FindClass("java/lang/Exception");
+		env->ThrowNew(exceptionClass, result.error.c_str());
+	}
 }
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* aReserved)
@@ -112,14 +118,12 @@ extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeIntero
 
 extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeInterop_createVirtualMachine(JNIEnv* env, jobject obj)
 {
-	assert(g_virtualMachine == nullptr);
-	g_virtualMachine = new CPS2VM();
-	g_virtualMachine->Initialize();
-	g_virtualMachine->CreatePadHandler(CPH_Generic::GetFactoryFunction());
+	assert(g_core == nullptr);
+	g_core = new Play::CCore();
+	g_core->SetInputHandler(CPH_Generic::GetFactoryFunction());
 #ifdef PROFILE
-	g_OnNewFrameConnection = g_virtualMachine->OnNewFrame.Connect([]() {
-		auto info = g_virtualMachine->GetCpuUtilisationInfo();
-		CStatsManager::GetInstance().OnNewFrame({info.eeTotalTicks, info.eeIdleTicks, info.iopTotalTicks, info.iopIdleTicks});
+	g_OnNewFrameConnection = g_core->OnNewFrame.Connect([]() {
+		CStatsManager::GetInstance().OnNewFrame(g_core->GetCpuUtilisation());
 	});
 #endif
 	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_VIDEO_GS_HANDLER, PREFERENCE_VALUE_VIDEO_GS_HANDLER_OPENGL);
@@ -130,33 +134,33 @@ extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeIntero
 
 extern "C" JNIEXPORT jboolean JNICALL Java_com_virtualapplications_play_NativeInterop_isVirtualMachineCreated(JNIEnv* env, jobject obj)
 {
-	return (g_virtualMachine != nullptr);
+	return (g_core != nullptr);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeInterop_resumeVirtualMachine(JNIEnv* env, jobject obj)
 {
-	assert(g_virtualMachine != nullptr);
-	if(g_virtualMachine == nullptr) return;
-	g_virtualMachine->Resume();
+	assert(g_core != nullptr);
+	if(g_core == nullptr) return;
+	g_core->Resume();
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeInterop_pauseVirtualMachine(JNIEnv* env, jobject obj)
 {
-	assert(g_virtualMachine != nullptr);
-	if(g_virtualMachine == nullptr) return;
-	g_virtualMachine->Pause();
+	assert(g_core != nullptr);
+	if(g_core == nullptr) return;
+	g_core->Pause();
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeInterop_loadState(JNIEnv* env, jobject obj, jint slot)
 {
-	assert(g_virtualMachine != nullptr);
-	if(g_virtualMachine == nullptr) return;
-	auto stateFilePath = g_virtualMachine->GenerateStatePath(slot);
-	auto resultFuture = g_virtualMachine->LoadState(stateFilePath);
+	assert(g_core != nullptr);
+	if(g_core == nullptr) return;
+	auto stateFilePath = g_core->GetStateSlotPath(slot);
+	auto resultFuture = g_core->LoadState(stateFilePath);
 	if(!resultFuture.get())
 	{
 		jclass exceptionClass = env->FindClass("java/lang/Exception");
-		auto message = "LoadState failed: " + g_virtualMachine->GetLastStateError();
+		auto message = "LoadState failed: " + g_core->GetLastStateError();
 		env->ThrowNew(exceptionClass, message.c_str());
 		return;
 	}
@@ -164,14 +168,14 @@ extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeIntero
 
 extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeInterop_saveState(JNIEnv* env, jobject obj, jint slot)
 {
-	assert(g_virtualMachine != nullptr);
-	if(g_virtualMachine == nullptr) return;
-	auto stateFilePath = g_virtualMachine->GenerateStatePath(slot);
-	auto resultFuture = g_virtualMachine->SaveState(stateFilePath);
+	assert(g_core != nullptr);
+	if(g_core == nullptr) return;
+	auto stateFilePath = g_core->GetStateSlotPath(slot);
+	auto resultFuture = g_core->SaveState(stateFilePath);
 	if(!resultFuture.get())
 	{
 		jclass exceptionClass = env->FindClass("java/lang/Exception");
-		auto message = "SaveState failed: " + g_virtualMachine->GetLastStateError();
+		auto message = "SaveState failed: " + g_core->GetLastStateError();
 		env->ThrowNew(exceptionClass, message.c_str());
 		return;
 	}
@@ -179,39 +183,22 @@ extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeIntero
 
 extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeInterop_loadElf(JNIEnv* env, jobject obj, jstring selectedFilePath)
 {
-	assert(g_virtualMachine != nullptr);
-	ResetVirtualMachine();
-	try
-	{
-		g_virtualMachine->m_ee->m_os->BootFromFile(GetStringFromJstring(env, selectedFilePath));
-	}
-	catch(const std::exception& exception)
-	{
-		jclass exceptionClass = env->FindClass("java/lang/Exception");
-		env->ThrowNew(exceptionClass, exception.what());
-	}
+	assert(g_core != nullptr);
+	auto result = g_core->BootElf(fs::path(GetStringFromJstring(env, selectedFilePath)));
+	CompleteBoot(env, result);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeInterop_bootDiskImage(JNIEnv* env, jobject obj, jstring selectedFilePath)
 {
-	assert(g_virtualMachine != nullptr);
-	CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, GetStringFromJstring(env, selectedFilePath));
-	ResetVirtualMachine();
-	try
-	{
-		g_virtualMachine->m_ee->m_os->BootFromCDROM();
-	}
-	catch(const std::exception& exception)
-	{
-		jclass exceptionClass = env->FindClass("java/lang/Exception");
-		env->ThrowNew(exceptionClass, exception.what());
-	}
+	assert(g_core != nullptr);
+	auto result = g_core->BootDisc(fs::path(GetStringFromJstring(env, selectedFilePath)));
+	CompleteBoot(env, result);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeInterop_setupGsHandler(JNIEnv* env, jobject obj, jobject surface)
 {
 	auto nativeWindow = ANativeWindow_fromSurface(env, surface);
-	if(nativeWindow == nullptr || g_virtualMachine == nullptr)
+	if(nativeWindow == nullptr || g_core == nullptr)
 	{
 		if(nativeWindow != nullptr)
 		{
@@ -219,7 +206,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeIntero
 		}
 		return;
 	}
-	auto gsHandler = g_virtualMachine->GetGSHandler();
+	auto gsHandler = g_core->GetVideoHandler();
 	int gsHandlerId = CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER);
 	bool recreateNeeded = (gsHandler == nullptr) || (g_currentGsHandlerId != gsHandlerId);
 	if(recreateNeeded)
@@ -228,14 +215,14 @@ extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeIntero
 		{
 		default:
 		case PREFERENCE_VALUE_VIDEO_GS_HANDLER_OPENGL:
-			g_virtualMachine->CreateGSHandler(CGSH_OpenGLAndroid::GetFactoryFunction(nativeWindow));
+			g_core->SetVideoHandler(CGSH_OpenGLAndroid::GetFactoryFunction(nativeWindow));
 			break;
 		case PREFERENCE_VALUE_VIDEO_GS_HANDLER_VULKAN:
-			g_virtualMachine->CreateGSHandler(CGSH_VulkanAndroid::GetFactoryFunction(nativeWindow));
+			g_core->SetVideoHandler(CGSH_VulkanAndroid::GetFactoryFunction(nativeWindow));
 			break;
 		}
 		g_currentGsHandlerId = gsHandlerId;
-		g_OnGsNewFrameConnection = g_virtualMachine->m_ee->m_gs->OnNewFrame.Connect(
+		g_OnGsNewFrameConnection = g_core->GetVideoHandler()->OnNewFrame.Connect(
 		    std::bind(&CStatsManager::OnGsNewFrame, &CStatsManager::GetInstance(), std::placeholders::_1));
 	}
 	else if(auto windowUpdateListener = dynamic_cast<INativeWindowUpdateListener*>(gsHandler))
@@ -251,9 +238,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeIntero
 extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeInterop_notifyPreferencesChanged(JNIEnv* env, jobject obj)
 {
 	SetupSoundHandler();
-	g_virtualMachine->ReloadSpuBlockCount();
-	g_virtualMachine->ReloadFrameRateLimit();
-	auto gsHandler = g_virtualMachine->GetGSHandler();
+	g_core->ReloadSettings();
+	auto gsHandler = g_core->GetVideoHandler();
 	if(gsHandler != nullptr)
 	{
 		gsHandler->NotifyPreferencesChanged();
