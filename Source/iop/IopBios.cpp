@@ -1963,6 +1963,18 @@ void CIopBios::CountTicks(uint32 ticks)
 uint64 CIopBios::GetTicksUntilNextEvent() const
 {
 	uint64 result = ~0ULL;
+	//A delayed thread is ready once the time is past its activation time
+	//(see GetNextReadyThread).
+	uint64 currentTime = GetCurrentTime();
+	for(uint32 threadId = ThreadLinkHead(); threadId != 0;)
+	{
+		const THREAD* thread = m_threads[threadId];
+		threadId = thread->nextThreadId;
+		if(thread->nextActivateTime >= currentTime)
+		{
+			result = std::min(result, thread->nextActivateTime - currentTime + 1);
+		}
+	}
 #ifdef _IOP_EMULATE_MODULES
 	result = std::min(result, m_cdvdman->GetTicksUntilCompletion());
 	result = std::min(result, m_cdvdfsv->GetTicksUntilCompletion());

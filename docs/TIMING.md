@@ -17,7 +17,7 @@ deterministic.
 | `spu_update` | 45 samples at 44.1 kHz (keeps the fraction of a cycle) | renders a block of SPU audio |
 | `hblank` | one scanline | raises hblank on the GS |
 | `vblank` | 90% of a frame on screen, then 10% in vblank | vblank start and end on the EE, IOP and GS, pad update, frame pacing |
-| `device_deadline` | set before each slice | nothing: it ends the slice when the next EE timer or IOP root counter interrupt is due, or a disc command completes |
+| `device_deadline` | set before each slice | nothing: it ends the slice when the next EE timer or IOP root counter interrupt is due, a disc command completes, or a delayed IOP thread wakes up |
 
 The timers still count as the processors run and raise their own
 interrupts. `CTimer::GetTicksUntilNextInterrupt()` and
@@ -79,11 +79,28 @@ Turning it on by default, and deleting the `GameConfig.xml` workarounds
 that exist because reads complete too fast (step 2.4), needs the private
 game corpus (step 0.3b).
 
+## Cost
+
+Measured as instructions executed (`valgrind --tool=callgrind`, 35 frames of
+`gif_path3`), since the shared machines' fps varies by more than the
+differences: the scheduler with exact event timing adds about 0.8%, and the
+device deadlines about 215 instructions a slice (0.5%). In fps, this is
+within the noise of `RunBenchmarks.py`.
+
 ## Golden changes
 
 The AutoTest goldens (`tests/goldens`) record every run's final RAM and its
 output, so a timing change shows up there. Each change is reviewed here
 before the goldens are updated.
+
+### IOP thread wake-ups (step 2.1)
+
+- The 23 IOP module (`.irx`) tests changed their final IOP RAM only. When
+  every IOP thread is waiting, the IOP idles through the rest of a slice;
+  a thread delayed with `DelayThread` used to wake at the next slice, and
+  now wakes when its delay ends. Output, frames and EE RAM are unchanged,
+  and no test changed between matching and not matching its `.expected`
+  output.
 
 ### Disc timing (step 2.3)
 
