@@ -26,6 +26,13 @@ const INTEGER_SETTING Play::Settings::RESOLUTION_FACTOR        = {"renderer.open
 const BOOLEAN_SETTING Play::Settings::FORCE_BILINEAR_TEXTURES  = {"renderer.opengl.forcebilineartextures", false, SCOPE::GAME};
 const BOOLEAN_SETTING Play::Settings::ARCADE_IO_SERVER_ENABLED = {PREF_PS2_ARCADE_IO_SERVER_ENABLED, false, SCOPE::GLOBAL};
 const INTEGER_SETTING Play::Settings::ARCADE_IO_SERVER_PORT    = {PREF_PS2_ARCADE_IO_SERVER_PORT, 9876, SCOPE::GLOBAL};
+const PATH_SETTING    Play::Settings::ARCADE_ROMS_DIRECTORY    = {PREF_PS2_ARCADEROMS_DIRECTORY, "arcaderoms", SCOPE::GLOBAL};
+const PATH_SETTING    Play::Settings::ROM0_DIRECTORY           = {PREF_PS2_ROM0_DIRECTORY, "vfs/rom0", SCOPE::GLOBAL};
+const PATH_SETTING    Play::Settings::HOST_DIRECTORY           = {PREF_PS2_HOST_DIRECTORY, "vfs/host", SCOPE::GLOBAL};
+const PATH_SETTING    Play::Settings::MC0_DIRECTORY            = {PREF_PS2_MC0_DIRECTORY, "vfs/mc0", SCOPE::GLOBAL};
+const PATH_SETTING    Play::Settings::MC1_DIRECTORY            = {PREF_PS2_MC1_DIRECTORY, "vfs/mc1", SCOPE::GLOBAL};
+const PATH_SETTING    Play::Settings::HDD_DIRECTORY            = {PREF_PS2_HDD_DIRECTORY, "vfs/hdd", SCOPE::GLOBAL};
+const PATH_SETTING    Play::Settings::DISC_IMAGE_PATH          = {PREF_PS2_CDROM0_PATH, "", SCOPE::GLOBAL};
 // clang-format on
 
 namespace
@@ -44,6 +51,22 @@ namespace
 	{
 		static GAME_STATE state;
 		return state;
+	}
+
+	const PATH_SETTING* const g_directorySettings[] =
+	    {
+	        &ARCADE_ROMS_DIRECTORY,
+	        &ROM0_DIRECTORY,
+	        &HOST_DIRECTORY,
+	        &MC0_DIRECTORY,
+	        &MC1_DIRECTORY,
+	        &HDD_DIRECTORY,
+	};
+
+	fs::path GetDefaultPath(const PATH_SETTING& setting)
+	{
+		if(*setting.defaultValue == 0) return fs::path();
+		return CAppConfig::GetInstance().GetBasePath() / setting.defaultValue;
 	}
 
 	template <typename ValueType>
@@ -84,7 +107,7 @@ namespace
 	}
 
 	template <typename ValueType>
-	void SetOverride(const SETTING<ValueType>& setting, ValueType value)
+	void SetOverride(const SETTING<ValueType>& setting, ValueType value, const fs::path& path = fs::path())
 	{
 		if(setting.scope != SCOPE::GAME)
 		{
@@ -99,6 +122,10 @@ namespace
 		if constexpr(std::is_same_v<ValueType, bool>)
 		{
 			state.overrides.insert_or_assign(setting.key, value);
+		}
+		else if constexpr(std::is_same_v<ValueType, const char*>)
+		{
+			state.overrides.insert_or_assign(setting.key, Framework::PathUtils::GetNativeStringFromPath(path));
 		}
 		else
 		{
@@ -122,6 +149,13 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	        Describe(FORCE_BILINEAR_TEXTURES, TYPE::BOOLEAN),
 	        Describe(ARCADE_IO_SERVER_ENABLED, TYPE::BOOLEAN),
 	        Describe(ARCADE_IO_SERVER_PORT, TYPE::INTEGER),
+	        Describe(ARCADE_ROMS_DIRECTORY, TYPE::PATH),
+	        Describe(ROM0_DIRECTORY, TYPE::PATH),
+	        Describe(HOST_DIRECTORY, TYPE::PATH),
+	        Describe(MC0_DIRECTORY, TYPE::PATH),
+	        Describe(MC1_DIRECTORY, TYPE::PATH),
+	        Describe(HDD_DIRECTORY, TYPE::PATH),
+	        Describe(DISC_IMAGE_PATH, TYPE::PATH),
 	    };
 	return settings;
 }
@@ -136,6 +170,26 @@ void Play::Settings::RegisterAll()
 	for(const auto* setting : {&SPU_BLOCK_COUNT, &SYSTEM_LANGUAGE, &PRESENTATION_MODE, &RESOLUTION_FACTOR, &ARCADE_IO_SERVER_PORT})
 	{
 		config.RegisterPreferenceInteger(setting->key, setting->defaultValue);
+	}
+	for(const auto* setting : g_directorySettings)
+	{
+		config.RegisterPreferencePath(setting->key, GetDefaultPath(*setting));
+	}
+	config.RegisterPreferencePath(DISC_IMAGE_PATH.key, GetDefaultPath(DISC_IMAGE_PATH));
+}
+
+void Play::Settings::PrepareDirectories()
+{
+	RegisterAll();
+	auto& config = CAppConfig::GetInstance();
+	for(const auto* setting : g_directorySettings)
+	{
+		auto defaultPath = GetDefaultPath(*setting);
+		Framework::PathUtils::EnsurePathExists(defaultPath);
+		if(!fs::exists(config.GetPreferencePath(setting->key)))
+		{
+			config.SetPreferencePath(setting->key, defaultPath);
+		}
 	}
 }
 
@@ -167,6 +221,20 @@ int32 Play::Settings::Get(const INTEGER_SETTING& setting)
 	return CAppConfig::GetInstance().GetPreferenceInteger(setting.key);
 }
 
+fs::path Play::Settings::Get(const PATH_SETTING& setting)
+{
+	if(setting.scope == SCOPE::GAME)
+	{
+		auto& state = GetGameState();
+		std::lock_guard lock(state.mutex);
+		if(auto value = state.overrides[setting.key].value<std::string>())
+		{
+			return Framework::PathUtils::GetPathFromNativeString(*value);
+		}
+	}
+	return CAppConfig::GetInstance().GetPreferencePath(setting.key);
+}
+
 void Play::Settings::Set(const BOOLEAN_SETTING& setting, bool value)
 {
 	CAppConfig::GetInstance().SetPreferenceBoolean(setting.key, value);
@@ -175,6 +243,11 @@ void Play::Settings::Set(const BOOLEAN_SETTING& setting, bool value)
 void Play::Settings::Set(const INTEGER_SETTING& setting, int32 value)
 {
 	CAppConfig::GetInstance().SetPreferenceInteger(setting.key, value);
+}
+
+void Play::Settings::Set(const PATH_SETTING& setting, const fs::path& value)
+{
+	CAppConfig::GetInstance().SetPreferencePath(setting.key, value);
 }
 
 void Play::Settings::SetCurrentGame(const std::string& gameId)
@@ -224,6 +297,11 @@ void Play::Settings::SetGameOverride(const BOOLEAN_SETTING& setting, bool value)
 void Play::Settings::SetGameOverride(const INTEGER_SETTING& setting, int32 value)
 {
 	SetOverride(setting, value);
+}
+
+void Play::Settings::SetGameOverride(const PATH_SETTING& setting, const fs::path& value)
+{
+	SetOverride(setting, setting.defaultValue, value);
 }
 
 void Play::Settings::ClearGameOverride(const char* key)

@@ -54,6 +54,7 @@
 #include "CoverUtils.h"
 #include "PreferenceDefs.h"
 #include "PS2VM_Preferences.h"
+#include "core/Settings.h"
 #include "ScreenShotUtils.h"
 
 #include "ui_mainwindow.h"
@@ -96,7 +97,7 @@ MainWindow::MainWindow(QWidget* parent)
 #endif
 
 	m_pauseFocusLost = CAppConfig::GetInstance().GetPreferenceBoolean(PREF_UI_PAUSEWHENFOCUSLOST);
-	auto lastPath = CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_CDROM0_PATH);
+	auto lastPath = Play::Settings::Get(Play::Settings::DISC_IMAGE_PATH);
 	std::error_code lastPathExistsErrorCode;
 	if(fs::exists(lastPath, lastPathExistsErrorCode))
 	{
@@ -420,12 +421,12 @@ void MainWindow::BootElf(fs::path filePath)
 void MainWindow::LoadCDROM(fs::path filePath)
 {
 	m_lastPath = filePath.parent_path();
-	CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, filePath);
+	Play::Settings::Set(Play::Settings::DISC_IMAGE_PATH, filePath);
 }
 
 void MainWindow::BootCDROM()
 {
-	auto filePath = CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_CDROM0_PATH);
+	auto filePath = Play::Settings::Get(Play::Settings::DISC_IMAGE_PATH);
 	auto result = m_core->BootDisc(filePath);
 	if(!result) throw std::runtime_error(result.error);
 #ifndef DEBUGGER_INCLUDED

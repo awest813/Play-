@@ -6,6 +6,7 @@
 #include "ui_shared/BootableUtils.h"
 
 #include "PS2VM_Preferences.h"
+#include "core/Settings.h"
 #include "GSH_OpenGL_Libretro.h"
 #include "SH_LibreAudio.h"
 #include "PH_Libretro_Input.h"
@@ -513,7 +514,7 @@ bool retro_load_game(const retro_game_info* info)
 	else if(BootableUtils::IsBootableDiscImagePath(filePath))
 	{
 		m_bootCommand = LastOpenCommand(BootType::CD, filePath);
-		CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, filePath);
+		Play::Settings::Set(Play::Settings::DISC_IMAGE_PATH, filePath);
 		CAppConfig::GetInstance().Save();
 	}
 	first_run = false;

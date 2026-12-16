@@ -1,8 +1,7 @@
 #include "NamcoSys246Driver.h"
 #include "string_format.h"
-#include "AppConfig.h"
 #include "PS2VM.h"
-#include "PS2VM_Preferences.h"
+#include "core/Settings.h"
 #include "ArcadeDefinition.h"
 
 #include "StdStreamUtils.h"
@@ -20,7 +19,7 @@
 
 void CNamcoSys246Driver::PrepareEnvironment(CPS2VM* virtualMachine, const ARCADE_MACHINE_DEF& def)
 {
-	fs::path arcadeRomPath = CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_ARCADEROMS_DIRECTORY);
+	fs::path arcadeRomPath = Play::Settings::Get(Play::Settings::ARCADE_ROMS_DIRECTORY);
 	auto baseId = def.parent.empty() ? def.id : def.parent;
 
 	//Mount CDVD
@@ -31,7 +30,7 @@ void CNamcoSys246Driver::PrepareEnvironment(CPS2VM* virtualMachine, const ARCADE
 		//Try to create the optical media for sanity checks (will throw exceptions on errors).
 		DiskUtils::CreateOpticalMediaFromPath(cdvdPath);
 
-		CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, cdvdPath);
+		Play::Settings::Set(Play::Settings::DISC_IMAGE_PATH, cdvdPath);
 
 		virtualMachine->CDROM0_SyncPath();
 	}
@@ -168,7 +167,7 @@ std::vector<uint8> CNamcoSys246Driver::ReadDongleData(const ARCADE_MACHINE_DEF& 
 		std::string donglePath;
 	};
 
-	fs::path arcadeRomPath = CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_ARCADEROMS_DIRECTORY);
+	fs::path arcadeRomPath = Play::Settings::Get(Play::Settings::ARCADE_ROMS_DIRECTORY);
 
 	std::vector<DONGLE_SEARCH_INFO> dongleSearchInfos;
 	dongleSearchInfos.push_back({def.id + ".zip", def.dongleFileName});
@@ -211,7 +210,7 @@ std::vector<uint8> CNamcoSys246Driver::ReadDongleData(const ARCADE_MACHINE_DEF& 
 
 fs::path CNamcoSys246Driver::LocateImageFile(const ARCADE_MACHINE_DEF& def, const std::string& fileName)
 {
-	fs::path arcadeRomPath = CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_ARCADEROMS_DIRECTORY);
+	fs::path arcadeRomPath = Play::Settings::Get(Play::Settings::ARCADE_ROMS_DIRECTORY);
 
 	std::vector<std::string> imageSearchPaths;
 	imageSearchPaths.push_back(def.id);

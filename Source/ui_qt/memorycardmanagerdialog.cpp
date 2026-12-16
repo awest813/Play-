@@ -7,13 +7,13 @@
 #include "StdStream.h"
 #include "StdStreamUtils.h"
 #include "AppConfig.h"
-#include "../PS2VM_Preferences.h"
+#include "../core/Settings.h"
 
 MemoryCardManagerDialog::MemoryCardManagerDialog(QWidget* parent)
     : QDialog(parent)
     , ui(new Ui::MemoryCardManagerDialog)
-    , m_MemoryCard0(CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_MC0_DIRECTORY))
-    , m_MemoryCard1(CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_MC1_DIRECTORY))
+    , m_MemoryCard0(Play::Settings::Get(Play::Settings::MC0_DIRECTORY))
+    , m_MemoryCard1(Play::Settings::Get(Play::Settings::MC1_DIRECTORY))
 {
 	ui->setupUi(this);
 

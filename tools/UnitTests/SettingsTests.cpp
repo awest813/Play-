@@ -43,6 +43,8 @@ TEST_CASE("Settings keep the keys of the old preferences")
 	CHECK(std::string(Settings::SPU_BLOCK_COUNT.key) == PREF_AUDIO_SPUBLOCKCOUNT);
 	CHECK(std::string(Settings::SYSTEM_LANGUAGE.key) == PREF_SYSTEM_LANGUAGE);
 	CHECK(std::string(Settings::RESOLUTION_FACTOR.key) == "renderer.opengl.resfactor");
+	CHECK(std::string(Settings::MC0_DIRECTORY.key) == PREF_PS2_MC0_DIRECTORY);
+	CHECK(std::string(Settings::DISC_IMAGE_PATH.key) == PREF_PS2_CDROM0_PATH);
 
 	std::set<std::string> keys;
 	for(const auto& setting : Settings::GetAll())
@@ -131,4 +133,33 @@ TEST_CASE("A game's settings file is plain TOML and survives bad input")
 
 	//Game ids become safe file names.
 	CHECK(Settings::GetGameSettingsPath("../evil/SLUS;1").filename() == ".._evil_SLUS_1.toml");
+}
+
+TEST_CASE("Path settings default to directories under the base path")
+{
+	Settings::PrepareDirectories();
+	auto basePath = CAppConfig::GetInstance().GetBasePath();
+	auto savedHostDirectory = Settings::Get(Settings::HOST_DIRECTORY);
+
+	//A directory that no longer exists falls back to the default, which is
+	//created.
+	Settings::Set(Settings::HOST_DIRECTORY, basePath / "no_such_directory");
+	Settings::PrepareDirectories();
+	CHECK(Settings::Get(Settings::HOST_DIRECTORY) == basePath / "vfs/host");
+	CHECK(fs::is_directory(basePath / "vfs/host"));
+
+	//An existing directory is kept.
+	auto otherDirectory = basePath / "vfs/rom0";
+	Settings::Set(Settings::HOST_DIRECTORY, otherDirectory);
+	Settings::PrepareDirectories();
+	CHECK(Settings::Get(Settings::HOST_DIRECTORY) == otherDirectory);
+
+	Settings::Set(Settings::HOST_DIRECTORY, savedHostDirectory);
+}
+
+TEST_CASE("Path settings are global")
+{
+	CSettingsFixture fixture;
+	Settings::SetCurrentGame("SLUS_999.98");
+	CHECK_THROWS(Settings::SetGameOverride(Settings::MC0_DIRECTORY, fs::path("elsewhere")));
 }

@@ -1,8 +1,7 @@
 #include "HardDiskDevice.h"
 #include <cassert>
-#include "AppConfig.h"
 #include "PathUtils.h"
-#include "PS2VM_Preferences.h"
+#include "../../core/Settings.h"
 #include "StringUtils.h"
 #include "PathDirectoryDevice.h"
 #include "PathDirectoryIterator.h"
@@ -11,7 +10,7 @@ using namespace Iop::Ioman;
 
 CHardDiskDevice::CHardDiskDevice()
 {
-	m_basePath = CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_HDD_DIRECTORY);
+	m_basePath = Play::Settings::Get(Play::Settings::HDD_DIRECTORY);
 	//Seems that FFXI needs the "__common" partition to exist and also needs the "Your Saves" directory
 	try
 	{

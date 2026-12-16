@@ -32,6 +32,7 @@ namespace Play
 		{
 			BOOLEAN,
 			INTEGER,
+			PATH,
 		};
 
 		template <typename ValueType>
@@ -44,6 +45,9 @@ namespace Play
 
 		typedef SETTING<bool> BOOLEAN_SETTING;
 		typedef SETTING<int32> INTEGER_SETTING;
+		//A path's default is relative to the app's base path; an empty
+		//default means no path.
+		typedef SETTING<const char*> PATH_SETTING;
 
 		//Emulation
 		extern const BOOLEAN_SETTING LIMIT_FRAMERATE;
@@ -58,6 +62,15 @@ namespace Play
 		//Arcade
 		extern const BOOLEAN_SETTING ARCADE_IO_SERVER_ENABLED;
 		extern const INTEGER_SETTING ARCADE_IO_SERVER_PORT;
+		extern const PATH_SETTING ARCADE_ROMS_DIRECTORY;
+		//Storage: the directories behind the IOP's devices, and the disc
+		//image mounted as cdrom0.
+		extern const PATH_SETTING ROM0_DIRECTORY;
+		extern const PATH_SETTING HOST_DIRECTORY;
+		extern const PATH_SETTING MC0_DIRECTORY;
+		extern const PATH_SETTING MC1_DIRECTORY;
+		extern const PATH_SETTING HDD_DIRECTORY;
+		extern const PATH_SETTING DISC_IMAGE_PATH;
 
 		struct DESCRIPTION
 		{
@@ -70,15 +83,22 @@ namespace Play
 		const std::vector<DESCRIPTION>& GetAll();
 
 		//Registers every setting's default with the app's configuration.
-		//Safe to call more than once.
+		//Safe to call more than once. Touches no files.
 		void RegisterAll();
+
+		//Creates the default directories of the directory settings, and
+		//puts back the default of any directory setting whose directory no
+		//longer exists.
+		void PrepareDirectories();
 
 		bool Get(const BOOLEAN_SETTING&);
 		int32 Get(const INTEGER_SETTING&);
+		fs::path Get(const PATH_SETTING&);
 
 		//Sets the global value.
 		void Set(const BOOLEAN_SETTING&, bool);
 		void Set(const INTEGER_SETTING&, int32);
+		void Set(const PATH_SETTING&, const fs::path&);
 
 		//The game whose overrides apply: the running game's id (its
 		//executable name, such as SLUS_203.12), or empty for none. Loads that
@@ -90,6 +110,7 @@ namespace Play
 		//SCOPE::GLOBAL cannot be overridden: Set*Override throws.
 		void SetGameOverride(const BOOLEAN_SETTING&, bool);
 		void SetGameOverride(const INTEGER_SETTING&, int32);
+		void SetGameOverride(const PATH_SETTING&, const fs::path&);
 		void ClearGameOverride(const char* key);
 		bool HasGameOverride(const char* key);
 

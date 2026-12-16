@@ -1,6 +1,6 @@
 #include "VfsDevice.h"
 #include "AppConfig.h"
-#include "PS2VM_Preferences.h"
+#include "core/Settings.h"
 #include "vfsdiscselectordialog.h"
 
 #include <QFileDialog>
@@ -62,7 +62,7 @@ bool CDirectoryDevice::RequestModification(QWidget* parent)
 
 CCdrom0Device::CCdrom0Device()
 {
-	auto path = CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_CDROM0_PATH);
+	auto path = Play::Settings::Get(Play::Settings::DISC_IMAGE_PATH);
 	//Detect the binding type from the path format
 	{
 		auto pathString = PathToQString(path);
@@ -113,7 +113,7 @@ QString CCdrom0Device::GetBinding()
 
 void CCdrom0Device::Save()
 {
-	CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, m_imagePath);
+	Play::Settings::Set(Play::Settings::DISC_IMAGE_PATH, m_imagePath);
 }
 
 bool CCdrom0Device::RequestModification(QWidget* parent)

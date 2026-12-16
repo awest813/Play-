@@ -27,6 +27,19 @@ those keys edit the same global values.
 | `FORCE_BILINEAR_TEXTURES` | `renderer.opengl.forcebilineartextures` | false | game |
 | `ARCADE_IO_SERVER_ENABLED` | `ps2.arcade.ioserver.enabled` | false | global |
 | `ARCADE_IO_SERVER_PORT` | `ps2.arcade.ioserver.port` | 9876 | global |
+| `ARCADE_ROMS_DIRECTORY` | `ps2.arcaderoms.directory` | `arcaderoms` | global |
+| `ROM0_DIRECTORY` | `ps2.rom0.directory.v2` | `vfs/rom0` | global |
+| `HOST_DIRECTORY` | `ps2.host.directory.v2` | `vfs/host` | global |
+| `MC0_DIRECTORY` | `ps2.mc0.directory.v2` | `vfs/mc0` | global |
+| `MC1_DIRECTORY` | `ps2.mc1.directory.v2` | `vfs/mc1` | global |
+| `HDD_DIRECTORY` | `ps2.hdd.directory` | `vfs/hdd` | global |
+| `DISC_IMAGE_PATH` | `ps2.cdrom0.path.v2` | none | global |
+
+A path's default is relative to the app's base path. `RegisterAll()` touches
+no files; `PrepareDirectories()`, which the machine calls when it is
+created, creates the default directories and puts back the default of any
+directory setting whose directory no longer exists. A path override in a
+game's file is a UTF-8 string, but every path setting is global for now.
 
 ## Per-game overrides
 
@@ -56,7 +69,7 @@ line). Keys this build does not know are kept when the file is saved.
 
 ## Still to do
 
-- Directory and path settings (`PREF_PS2_*_DIRECTORY`) still go through
-  `CAppConfig` directly: their defaults are computed at run time.
+- Qt's settings screen still edits the non-path settings through
+  `CAppConfig` with the same keys.
 - Frontend-only preferences (UI, input bindings) stay in each frontend.
 - No settings screen edits per-game overrides yet.

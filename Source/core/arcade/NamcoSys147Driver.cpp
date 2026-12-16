@@ -1,8 +1,7 @@
 #include "NamcoSys147Driver.h"
 #include "string_format.h"
-#include "AppConfig.h"
 #include "PS2VM.h"
-#include "PS2VM_Preferences.h"
+#include "core/Settings.h"
 #include "ArcadeDefinition.h"
 
 #include "iop/namco_sys147/Iop_NamcoNANDDevice.h"
@@ -11,7 +10,7 @@
 void CNamcoSys147Driver::PrepareEnvironment(CPS2VM* virtualMachine, const ARCADE_MACHINE_DEF& def)
 {
 	auto baseId = def.parent.empty() ? def.id : def.parent;
-	fs::path arcadeRomPath = CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_ARCADEROMS_DIRECTORY);
+	fs::path arcadeRomPath = Play::Settings::Get(Play::Settings::ARCADE_ROMS_DIRECTORY);
 
 	fs::path nandPath = arcadeRomPath / baseId / def.nandFileName;
 	if(!fs::exists(nandPath))

@@ -53,13 +53,6 @@
 #define STATE_VM_TIMING_IOP_EXECUTION_TICKS ("iopExecutionTicks")
 #define STATE_VM_TIMING_SPU_UPDATE_TICKS ("spuUpdateTicks")
 
-#define PREF_PS2_ROM0_DIRECTORY_DEFAULT ("vfs/rom0")
-#define PREF_PS2_HOST_DIRECTORY_DEFAULT ("vfs/host")
-#define PREF_PS2_MC0_DIRECTORY_DEFAULT ("vfs/mc0")
-#define PREF_PS2_MC1_DIRECTORY_DEFAULT ("vfs/mc1")
-#define PREF_PS2_HDD_DIRECTORY_DEFAULT ("vfs/hdd")
-#define PREF_PS2_ARCADEROMS_DIRECTORY_DEFAULT ("arcaderoms")
-
 CPS2VM::CPS2VM()
     : m_eeProfilerZone(CProfiler::GetInstance().RegisterZone("EE"))
     , m_iopProfilerZone(CProfiler::GetInstance().RegisterZone("IOP"))
@@ -67,39 +60,9 @@ CPS2VM::CPS2VM()
     , m_gsSyncProfilerZone(CProfiler::GetInstance().RegisterZone("GSSYNC"))
     , m_otherProfilerZone(CProfiler::GetInstance().RegisterZone("OTHER"))
 {
-	// clang-format off
-	static const std::pair<const char*, const char*> basicDirectorySettings[] =
-	{
-		std::make_pair(PREF_PS2_ROM0_DIRECTORY, PREF_PS2_ROM0_DIRECTORY_DEFAULT),
-		std::make_pair(PREF_PS2_HOST_DIRECTORY, PREF_PS2_HOST_DIRECTORY_DEFAULT),
-		std::make_pair(PREF_PS2_MC0_DIRECTORY, PREF_PS2_MC0_DIRECTORY_DEFAULT),
-		std::make_pair(PREF_PS2_MC1_DIRECTORY, PREF_PS2_MC1_DIRECTORY_DEFAULT),
-		std::make_pair(PREF_PS2_HDD_DIRECTORY, PREF_PS2_HDD_DIRECTORY_DEFAULT),
-		std::make_pair(PREF_PS2_ARCADEROMS_DIRECTORY, PREF_PS2_ARCADEROMS_DIRECTORY_DEFAULT),
-	};
-	// clang-format on
-
-	for(const auto& basicDirectorySetting : basicDirectorySettings)
-	{
-		auto setting = basicDirectorySetting.first;
-		auto path = basicDirectorySetting.second;
-
-		auto absolutePath = CAppConfig::GetInstance().GetBasePath() / path;
-		Framework::PathUtils::EnsurePathExists(absolutePath);
-		CAppConfig::GetInstance().RegisterPreferencePath(setting, absolutePath);
-
-		auto currentPath = CAppConfig::GetInstance().GetPreferencePath(setting);
-		if(!fs::exists(currentPath))
-		{
-			CAppConfig::GetInstance().SetPreferencePath(setting, absolutePath);
-		}
-	}
-
-	CAppConfig::GetInstance().RegisterPreferencePath(PREF_PS2_CDROM0_PATH, "");
-
+	Play::Settings::PrepareDirectories();
 	Framework::PathUtils::EnsurePathExists(GetStateDirectoryPath());
 
-	Play::Settings::RegisterAll();
 	ReloadFrameRateLimitImpl();
 	ReloadSpuBlockCountImpl();
 }
@@ -586,11 +549,11 @@ void CPS2VM::ResetVM()
 
 		iopOs->Reset(m_iopRamSize, std::make_shared<Iop::CSifManPs2>(m_ee->m_sif, m_ee->m_ram, m_iop->m_ram));
 
-		iopOs->GetIoman()->RegisterDevice("rom0", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(PREF_PS2_ROM0_DIRECTORY));
-		iopOs->GetIoman()->RegisterDevice("host", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(PREF_PS2_HOST_DIRECTORY));
-		iopOs->GetIoman()->RegisterDevice("host0", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(PREF_PS2_HOST_DIRECTORY));
-		iopOs->GetIoman()->RegisterDevice("mc0", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(PREF_PS2_MC0_DIRECTORY));
-		iopOs->GetIoman()->RegisterDevice("mc1", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(PREF_PS2_MC1_DIRECTORY));
+		iopOs->GetIoman()->RegisterDevice("rom0", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(Play::Settings::ROM0_DIRECTORY.key));
+		iopOs->GetIoman()->RegisterDevice("host", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(Play::Settings::HOST_DIRECTORY.key));
+		iopOs->GetIoman()->RegisterDevice("host0", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(Play::Settings::HOST_DIRECTORY.key));
+		iopOs->GetIoman()->RegisterDevice("mc0", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(Play::Settings::MC0_DIRECTORY.key));
+		iopOs->GetIoman()->RegisterDevice("mc1", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(Play::Settings::MC1_DIRECTORY.key));
 		iopOs->GetIoman()->RegisterDevice("cdrom", Iop::Ioman::DevicePtr(new Iop::Ioman::COpticalMediaDevice(m_cdrom0)));
 		iopOs->GetIoman()->RegisterDevice("cdrom0", Iop::Ioman::DevicePtr(new Iop::Ioman::COpticalMediaDevice(m_cdrom0)));
 		iopOs->GetIoman()->RegisterDevice("cdrom1", Iop::Ioman::DevicePtr(new Iop::Ioman::COpticalMediaDevice(m_cdrom0)));
@@ -970,7 +933,7 @@ void CPS2VM::CDROM0_SyncPath()
 
 	CDROM0_Reset();
 
-	auto path = CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_CDROM0_PATH);
+	auto path = Play::Settings::Get(Play::Settings::DISC_IMAGE_PATH);
 	if(!path.empty())
 	{
 		try

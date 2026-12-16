@@ -5,6 +5,7 @@
 #include <QMessageBox>
 #include "ui_settingsdialog.h"
 #include "PS2VM_Preferences.h"
+#include "core/Settings.h"
 #include "PreferenceDefs.h"
 #include "../gs/GSH_OpenGL/GSH_OpenGL.h"
 #include "QStringUtils.h"
@@ -85,7 +86,7 @@ void SettingsDialog::LoadPreferences()
 	ui->comboBox_system_language->setCurrentIndex(CAppConfig::GetInstance().GetPreferenceInteger(PREF_SYSTEM_LANGUAGE));
 	ui->checkBox_limitFrameRate->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE));
 	ui->checkBox_showEECPUUsage->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_UI_SHOWEECPUUSAGE));
-	ui->edit_arcadeRoms_dir->setText(PathToQString(CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_ARCADEROMS_DIRECTORY)));
+	ui->edit_arcadeRoms_dir->setText(PathToQString(Play::Settings::Get(Play::Settings::ARCADE_ROMS_DIRECTORY)));
 	ui->checkBox_enableArcadeIOServer->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_PS2_ARCADE_IO_SERVER_ENABLED));
 	ui->lineEdit_arcadeIOServerPort->setText(QString::number(CAppConfig::GetInstance().GetPreferenceInteger(PREF_PS2_ARCADE_IO_SERVER_PORT)));
 
@@ -121,14 +122,14 @@ void SettingsDialog::on_checkBox_showEECPUUsage_clicked(bool checked)
 
 void SettingsDialog::on_button_browseArcadeRomsDir_clicked()
 {
-	auto prevDir = PathToQString(CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_ARCADEROMS_DIRECTORY));
+	auto prevDir = PathToQString(Play::Settings::Get(Play::Settings::ARCADE_ROMS_DIRECTORY));
 	auto newDir = QFileDialog::getExistingDirectory(this, tr("Select Arcade ROMs Directory"), prevDir,
 	                                                QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
 	if(newDir.isEmpty())
 	{
 		return;
 	}
-	CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_ARCADEROMS_DIRECTORY, QStringToPath(newDir));
+	Play::Settings::Set(Play::Settings::ARCADE_ROMS_DIRECTORY, QStringToPath(newDir));
 	ui->edit_arcadeRoms_dir->setText(newDir);
 }
 

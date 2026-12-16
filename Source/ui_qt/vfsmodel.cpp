@@ -1,6 +1,6 @@
 #include "vfsmodel.h"
 #include "vfsmanagerdialog.h"
-#include "PS2VM_Preferences.h"
+#include "core/Settings.h"
 
 VFSModel::VFSModel(QObject* parent)
     : QAbstractTableModel(parent)
@@ -43,11 +43,11 @@ QVariant VFSModel::data(const QModelIndex& index, int role) const
 
 void VFSModel::SetupDevices()
 {
-	m_devices[0] = std::make_unique<CDirectoryDevice>("mc0", PREF_PS2_MC0_DIRECTORY);
-	m_devices[1] = std::make_unique<CDirectoryDevice>("mc1", PREF_PS2_MC1_DIRECTORY);
-	m_devices[2] = std::make_unique<CDirectoryDevice>("host", PREF_PS2_HOST_DIRECTORY);
+	m_devices[0] = std::make_unique<CDirectoryDevice>("mc0", Play::Settings::MC0_DIRECTORY.key);
+	m_devices[1] = std::make_unique<CDirectoryDevice>("mc1", Play::Settings::MC1_DIRECTORY.key);
+	m_devices[2] = std::make_unique<CDirectoryDevice>("host", Play::Settings::HOST_DIRECTORY.key);
 	m_devices[3] = std::make_unique<CCdrom0Device>();
-	m_devices[4] = std::make_unique<CDirectoryDevice>("rom0", PREF_PS2_ROM0_DIRECTORY);
+	m_devices[4] = std::make_unique<CDirectoryDevice>("rom0", Play::Settings::ROM0_DIRECTORY.key);
 }
 
 bool VFSModel::setHeaderData(int section, Qt::Orientation orientation, const QVariant& value, int role)

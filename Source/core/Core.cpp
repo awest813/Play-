@@ -2,9 +2,8 @@
 #include <chrono>
 #include <thread>
 #include <vector>
-#include "AppConfig.h"
 #include "PS2VM.h"
-#include "PS2VM_Preferences.h"
+#include "Settings.h"
 #include "Stream.h"
 #include "StdStreamUtils.h"
 #include "ee/PS2OS.h"
@@ -118,7 +117,7 @@ CCore::BOOT_RESULT CCore::BootElf(const fs::path& path)
 CCore::BOOT_RESULT CCore::BootDisc(const fs::path& path)
 {
 	//The reset in Boot() mounts the disc set here.
-	CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, path);
+	Settings::Set(Settings::DISC_IMAGE_PATH, path);
 	return Boot(*m_virtualMachine, m_moduleStartedConnection,
 	            [&]() { m_virtualMachine->m_ee->m_os->BootFromCDROM(); });
 }
@@ -210,7 +209,7 @@ void CCore::BootElfAsync(const fs::path& path, BootCallback callback)
 void CCore::BootDiscAsync(const fs::path& path, BootCallback callback)
 {
 	//The reset in BootPaused() mounts the disc set here.
-	CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, path);
+	Settings::Set(Settings::DISC_IMAGE_PATH, path);
 	BootAsync([this]() { m_virtualMachine->m_ee->m_os->BootFromCDROM(); }, std::move(callback));
 }
 
@@ -318,7 +317,7 @@ void CCore::ReleaseScreenPosition()
 
 void CCore::SetFrameRateUnlimited(bool unlimited)
 {
-	CAppConfig::GetInstance().SetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE, !unlimited);
+	Settings::Set(Settings::LIMIT_FRAMERATE, !unlimited);
 	m_virtualMachine->ReloadFrameRateLimit();
 }
 
