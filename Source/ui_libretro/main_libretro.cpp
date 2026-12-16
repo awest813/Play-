@@ -2,7 +2,7 @@
 
 #include "Log.h"
 #include "AppConfig.h"
-#include "PS2VM.h"
+#include "core/Core.h"
 #include "ui_shared/BootableUtils.h"
 
 #include "PS2VM_Preferences.h"
@@ -17,12 +17,14 @@
 #include "filesystem_def.h"
 #include "DefaultAppConfig.h"
 
+#include <memory>
+#include <thread>
 #include <vector>
 #include <cstdlib>
 
 #define LOG_NAME "LIBRETRO"
 
-static CPS2VM* m_virtualMachine = nullptr;
+static std::unique_ptr<Play::CCore> m_core;
 static bool first_run = false;
 
 bool libretro_supports_bitmasks = false;
@@ -78,15 +80,32 @@ void SetupVideoHandler()
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
-	auto gsHandler = m_virtualMachine->GetGSHandler();
+	auto gsHandler = m_core->GetVideoHandler();
 	if(!gsHandler)
 	{
-		m_virtualMachine->CreateGSHandler(CGSH_OpenGL_Libretro::GetFactoryFunction());
+		m_core->SetVideoHandler(CGSH_OpenGL_Libretro::GetFactoryFunction());
 	}
 	else
 	{
 		auto retro_gs = static_cast<CGSH_OpenGL_Libretro*>(gsHandler);
 		retro_gs->Reset();
+	}
+}
+
+//Pauses the machine without deadlocking: the video handler runs on this
+//thread, and the emulation thread can wait on it before it pauses.
+static void PauseCore()
+{
+	m_core->PauseAsync();
+	auto gsHandler = static_cast<CGSH_OpenGL_Libretro*>(m_core->GetVideoHandler());
+	// Keep draining the GS mailbox so the VM thread can finish pausing, but
+	// leave GL programs alive until the VM has stopped queueing flips.
+	// Releasing inside the loop frees those programs while a later
+	// FlushMailBox still executes FlipImpl.
+	while(m_core->IsRunning())
+	{
+		std::this_thread::yield();
+		if(gsHandler) gsHandler->FlushMailBox();
 	}
 }
 
@@ -99,7 +118,7 @@ static void retro_context_reset()
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
-	if(m_virtualMachine)
+	if(m_core)
 	{
 		SetupVideoHandler();
 	}
@@ -109,9 +128,9 @@ void SetupSoundHandler()
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
-	if(m_virtualMachine)
+	if(m_core && !m_core->GetAudioHandler())
 	{
-		m_virtualMachine->CreateSoundHandler(&CSH_LibreAudio::HandlerFactory);
+		m_core->SetAudioHandler(&CSH_LibreAudio::HandlerFactory);
 	}
 }
 
@@ -119,7 +138,7 @@ void SetupInputHandler()
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
-	if(!m_virtualMachine->GetPadHandler())
+	if(!m_core->GetInputHandler())
 	{
 		static struct retro_input_descriptor descDS2[] =
 		    {
@@ -166,7 +185,7 @@ void SetupInputHandler()
 			g_ds2_to_retro_btn_map[ds2_button] = retro_button;
 		}
 
-		m_virtualMachine->CreatePadHandler(CPH_Libretro_Input::GetFactoryFunction());
+		m_core->SetInputHandler(CPH_Libretro_Input::GetFactoryFunction());
 	}
 }
 
@@ -253,9 +272,9 @@ bool retro_serialize(void* data, size_t size)
 	try
 	{
 		Framework::CMemStream stateStream;
-		if(!m_virtualMachine->SaveStateToStream(stateStream))
+		if(!m_core->SaveStateToStream(stateStream))
 		{
-			CLog::GetInstance().Warn(LOG_NAME, "Failed to save state: %s\n", m_virtualMachine->GetLastStateError().c_str());
+			CLog::GetInstance().Warn(LOG_NAME, "Failed to save state: %s\n", m_core->GetLastStateError().c_str());
 			return false;
 		}
 		if(stateStream.GetSize() > size)
@@ -279,9 +298,9 @@ bool retro_unserialize(const void* data, size_t size)
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
 	Framework::CPtrStream stateStream(data, size);
-	if(!m_virtualMachine->LoadStateFromStream(stateStream))
+	if(!m_core->LoadStateFromStream(stateStream))
 	{
-		CLog::GetInstance().Warn(LOG_NAME, "Failed to load state: %s\n", m_virtualMachine->GetLastStateError().c_str());
+		CLog::GetInstance().Warn(LOG_NAME, "Failed to load state: %s\n", m_core->GetLastStateError().c_str());
 		return false;
 	}
 	return true;
@@ -291,9 +310,9 @@ void* retro_get_memory_data(unsigned id)
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
-	if(id == RETRO_MEMORY_SYSTEM_RAM)
+	if(m_core && (id == RETRO_MEMORY_SYSTEM_RAM))
 	{
-		return m_virtualMachine->m_ee->m_ram;
+		return m_core->GetMemory(Play::CCore::MEMORY_REGION::EE_RAM).data;
 	}
 	return NULL;
 }
@@ -302,9 +321,9 @@ size_t retro_get_memory_size(unsigned id)
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
-	if(id == RETRO_MEMORY_SYSTEM_RAM)
+	if(m_core && (id == RETRO_MEMORY_SYSTEM_RAM))
 	{
-		return PS2::EE_RAM_SIZE;
+		return m_core->GetMemory(Play::CCore::MEMORY_REGION::EE_RAM).size;
 	}
 	return 0;
 }
@@ -383,9 +402,9 @@ void updateVars()
 
 			if(videoUpdate)
 			{
-				if(m_virtualMachine)
-					if(m_virtualMachine->GetGSHandler())
-						static_cast<CGSH_OpenGL_Libretro*>(m_virtualMachine->GetGSHandler())->UpdatePresentation();
+				if(m_core)
+					if(m_core->GetVideoHandler())
+						static_cast<CGSH_OpenGL_Libretro*>(m_core->GetVideoHandler())->UpdatePresentation();
 			}
 		}
 	}
@@ -412,35 +431,37 @@ void retro_run()
 
 	if(!first_run)
 	{
-		if(m_virtualMachine)
+		if(m_core)
 		{
-			// m_virtualMachine->Pause();
-			m_virtualMachine->Reset();
-			if(m_bootCommand.type == BootType::CD)
+			//The machine is paused here (see retro_reset), so booting does not
+			//wait on the video handler, which runs on this thread.
+			auto result = (m_bootCommand.type == BootType::CD)
+			                  ? m_core->BootDisc(m_bootCommand.path)
+			                  : m_core->BootElf(m_bootCommand.path);
+			first_run = true;
+			if(result)
 			{
-				m_virtualMachine->m_ee->m_os->BootFromCDROM();
+				m_core->Resume();
+				CLog::GetInstance().Print(LOG_NAME, "%s\n", "Start Game");
 			}
 			else
 			{
-				m_virtualMachine->m_ee->m_os->BootFromFile(m_bootCommand.path);
+				CLog::GetInstance().Warn(LOG_NAME, "Failed to boot: %s\n", result.error.c_str());
 			}
-			m_virtualMachine->Resume();
-			first_run = true;
-			CLog::GetInstance().Print(LOG_NAME, "%s\n", "Start Game");
 		}
 	}
 
-	if(m_virtualMachine)
+	if(m_core)
 	{
-		auto pad = m_virtualMachine->GetPadHandler();
+		auto pad = m_core->GetInputHandler();
 		if(pad)
 			static_cast<CPH_Libretro_Input*>(pad)->UpdateInputState();
 
-		if(m_virtualMachine->GetSoundHandler())
-			static_cast<CSH_LibreAudio*>(m_virtualMachine->GetSoundHandler())->ProcessBuffer();
+		if(m_core->GetAudioHandler())
+			static_cast<CSH_LibreAudio*>(m_core->GetAudioHandler())->ProcessBuffer();
 
-		if(m_virtualMachine->GetGSHandler())
-			m_virtualMachine->GetGSHandler()->ProcessSingleFrame();
+		if(m_core->GetVideoHandler())
+			m_core->GetVideoHandler()->ProcessSingleFrame();
 	}
 }
 
@@ -448,14 +469,12 @@ void retro_reset(void)
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
-	if(m_virtualMachine)
+	if(m_core)
 	{
-		if(!m_virtualMachine->GetGSHandler())
+		if(!m_core->GetVideoHandler())
 			SetupVideoHandler();
-		// m_virtualMachine->Pause();
-		m_virtualMachine->Reset();
-		m_virtualMachine->m_ee->m_os->BootFromCDROM();
-		m_virtualMachine->Resume();
+		//The next retro_run boots the game again.
+		PauseCore();
 		CLog::GetInstance().Print(LOG_NAME, "%s\n", "Reset Game");
 	}
 	first_run = false;
@@ -542,12 +561,10 @@ void retro_init()
 
 	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_AUDIO_SPUBLOCKCOUNT, 22);
 
-	m_virtualMachine = new CPS2VM();
-	m_virtualMachine->Initialize();
+	m_core = std::make_unique<Play::CCore>();
 
 	//Disable frame limiter, RetroArch handles this on its own
-	CAppConfig::GetInstance().SetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE, false);
-	m_virtualMachine->ReloadFrameRateLimit();
+	m_core->SetFrameRateUnlimited(true);
 
 	SetupInputHandler();
 	SetupSoundHandler();
@@ -558,29 +575,16 @@ void retro_deinit()
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
-	if(m_virtualMachine)
+	if(m_core)
 	{
-		m_virtualMachine->PauseAsync();
-		auto gsHandler = static_cast<CGSH_OpenGL_Libretro*>(m_virtualMachine->GetGSHandler());
-		if(gsHandler)
+		PauseCore();
+		if(auto gsHandler = m_core->GetVideoHandler())
 		{
-			// GS runs on this thread. Keep draining its mailbox so the VM thread
-			// can finish PauseAsync, but leave GL programs alive until the VM
-			// has stopped queueing flips. Releasing inside the loop frees those
-			// programs while a later FlushMailBox still executes FlipImpl.
-			while(m_virtualMachine->GetStatus() != CVirtualMachine::PAUSED)
-			{
-				std::this_thread::yield();
-				gsHandler->FlushMailBox();
-			}
 			gsHandler->Release();
 		}
-		m_virtualMachine->DestroyPadHandler();
-		m_virtualMachine->DestroyGSHandler();
-		m_virtualMachine->DestroySoundHandler();
-		m_virtualMachine->Destroy();
-		delete m_virtualMachine;
-		m_virtualMachine = nullptr;
+		//Already paused: the core's destructor does not wait on the video
+		//handler.
+		m_core.reset();
 	}
 	libretro_supports_bitmasks = false;
 }

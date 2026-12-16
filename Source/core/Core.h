@@ -99,6 +99,10 @@ namespace Play
 
 		void Resume();
 		void Pause();
+		//Asks the machine to pause and returns at once: IsRunning() turns
+		//false once it has. For hosts that run the video handler on their own
+		//thread (libretro), which must keep serving it while they wait.
+		void PauseAsync();
 		bool IsRunning() const;
 		//True once a program has been booted, until the next reset.
 		bool IsExecutableLoaded() const;
@@ -124,6 +128,12 @@ namespace Play
 		std::future<bool> SaveState(const fs::path&);
 		std::future<bool> LoadState(const fs::path&);
 		fs::path GetStateSlotPath(unsigned int slot) const;
+		//Saves or loads a state on the calling thread. For hosts that drive
+		//the video handler themselves (libretro), where waiting on the
+		//emulation thread could deadlock.
+		//TODO (step 1.3): run these on the emulation thread too.
+		bool SaveStateToStream(Framework::CStream&);
+		bool LoadStateFromStream(Framework::CStream&);
 		std::string GetLastStateError() const;
 
 		std::string GetExecutableName() const;

@@ -166,6 +166,11 @@ void CCore::Pause()
 	m_virtualMachine->Pause();
 }
 
+void CCore::PauseAsync()
+{
+	m_virtualMachine->PauseAsync();
+}
+
 bool CCore::IsRunning() const
 {
 	return m_virtualMachine->GetStatus() == CVirtualMachine::RUNNING;
@@ -229,6 +234,16 @@ std::future<bool> CCore::LoadState(const fs::path& path)
 fs::path CCore::GetStateSlotPath(unsigned int slot) const
 {
 	return m_virtualMachine->GenerateStatePath(slot);
+}
+
+bool CCore::SaveStateToStream(Framework::CStream& stream)
+{
+	return m_virtualMachine->SaveStateToStream(stream);
+}
+
+bool CCore::LoadStateFromStream(Framework::CStream& stream)
+{
+	return m_virtualMachine->LoadStateFromStream(stream);
 }
 
 std::string CCore::GetLastStateError() const
