@@ -527,6 +527,8 @@ set(COMMON_SRC_FILES
 	Profiler.cpp
 	Profiler.h
 	Ps2Const.h
+	Ps2Float.cpp
+	Ps2Float.h
 	PS2VM.cpp
 	PS2VM.h
 	PS2VM_Preferences.h

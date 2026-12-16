@@ -6,6 +6,7 @@
 #include "offsetof_def.h"
 #include "MemoryUtils.h"
 #include "FpUtils.h"
+#include "Ps2Float.h"
 #include "ee/MA_EE.h"
 #include "ee/FpAddTruncate.h"
 
@@ -315,12 +316,12 @@ void CCOP_FPU::DIV_S()
 	m_codeGen->Else();
 	{
 		SetDivFlags(0);
-		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
-		m_codeGen->FP_ClampS();
-		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
-		m_codeGen->FP_ClampS();
-		m_codeGen->FP_DivS();
-		m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+		//Hardware rounds the quotient to nearest and treats exponent 255
+		//as a number, which the host FPU (running round-toward-zero) can't do
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_fs]));
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_ft]));
+		m_codeGen->Call(reinterpret_cast<void*>(&Ps2Float_DivProxy), 2, Jitter::CJitter::RETURN_VALUE_32);
+		m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 	}
 	m_codeGen->EndIf();
 }
@@ -329,11 +330,9 @@ void CCOP_FPU::DIV_S()
 void CCOP_FPU::SQRT_S()
 {
 	SetNegativeRootFlags(m_ft);
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
-	m_codeGen->FP_ClampS();
-	m_codeGen->FP_AbsS();
-	m_codeGen->FP_SqrtS();
-	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+	m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_ft]));
+	m_codeGen->Call(reinterpret_cast<void*>(&Ps2Float_SqrtProxy), 1, Jitter::CJitter::RETURN_VALUE_32);
+	m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 }
 
 //05
@@ -374,21 +373,21 @@ void CCOP_FPU::RSQRT_S()
 	m_codeGen->BeginIf(Jitter::CONDITION_EQ);
 	{
 		SetDivZeroFlags(m_fs);
-		FpUtils::ComputeDivisionByZero(m_codeGen,
-		                               offsetof(CMIPS, m_State.nCOP1[m_fs]),
-		                               offsetof(CMIPS, m_State.nCOP1[m_ft]), FPU_MAX);
+		//The root is of |ft|, so only fs gives the sign
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_fs]));
+		m_codeGen->PushCst(0x80000000);
+		m_codeGen->And();
+		m_codeGen->PushCst(FPU_MAX);
+		m_codeGen->Or();
 		m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 	}
 	m_codeGen->Else();
 	{
 		SetNegativeRootFlags(m_ft);
-		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_fs]));
-		m_codeGen->FP_ClampS();
-		m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP1[m_ft]));
-		m_codeGen->FP_ClampS();
-		m_codeGen->FP_RsqrtS();
-		m_codeGen->FP_MulS();
-		m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP1[m_fd]));
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_fs]));
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP1[m_ft]));
+		m_codeGen->Call(reinterpret_cast<void*>(&Ps2Float_RsqrtProxy), 2, Jitter::CJitter::RETURN_VALUE_32);
+		m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP1[m_fd]));
 	}
 	m_codeGen->EndIf();
 }

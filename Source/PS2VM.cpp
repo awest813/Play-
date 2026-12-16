@@ -483,6 +483,9 @@ extern "C" void SWL_Proxy(uint32, uint32, CMIPS*);
 extern "C" void SWR_Proxy(uint32, uint32, CMIPS*);
 extern "C" void SDL_Proxy(uint32, uint64, CMIPS*);
 extern "C" void SDR_Proxy(uint32, uint64, CMIPS*);
+extern "C" uint32 Ps2Float_DivProxy(uint32, uint32);
+extern "C" uint32 Ps2Float_SqrtProxy(uint32);
+extern "C" uint32 Ps2Float_RsqrtProxy(uint32, uint32);
 
 //Generated WebAssembly code calls these by name. The web host exports them
 //(EXPORTED_FUNCTIONS in ui_js/CMakeLists.txt).
@@ -513,6 +516,9 @@ static void RegisterWasmFunctions()
 	        {reinterpret_cast<uintptr_t>(&SWR_Proxy), "_SWR_Proxy", "viii"},
 	        {reinterpret_cast<uintptr_t>(&SDL_Proxy), "_SDL_Proxy", "viji"},
 	        {reinterpret_cast<uintptr_t>(&SDR_Proxy), "_SDR_Proxy", "viji"},
+	        {reinterpret_cast<uintptr_t>(&Ps2Float_DivProxy), "_Ps2Float_DivProxy", "iii"},
+	        {reinterpret_cast<uintptr_t>(&Ps2Float_SqrtProxy), "_Ps2Float_SqrtProxy", "ii"},
+	        {reinterpret_cast<uintptr_t>(&Ps2Float_RsqrtProxy), "_Ps2Float_RsqrtProxy", "iii"},
 	    };
 	for(const auto& function : functions)
 	{

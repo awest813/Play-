@@ -79,6 +79,7 @@ include a fixed start-up cost of about 170M instructions (VM reset).
 | Change | Benchmark | Instructions before | After | Change |
 |---|---|---:|---:|---:|
 | VIF V4-32 unpack fast path (no mask, mode 0, CL == WL): copy whole runs from the stream | `vu1_xform` | 1,296M | 1,178M | -9.1% (unpack: 124M to 12M) |
+| EE FPU `DIV.S`/`SQRT.S`/`RSQRT.S` through `Ps2Float` (exact hardware rounding) instead of inline host instructions. Accepted for correctness: the benchmark divides and takes a root for every particle every frame | `ee_fpu` | 2,912M | 3,133M | +7.6% |
 
 ## Real games
 

@@ -29,6 +29,7 @@ add_executable(PlayUnitTests
 	TimerDeadlineTests.cpp
 	SettingsTests.cpp
 	Main.cpp
+	Ps2FloatTests.cpp
 	SaveStateTests.cpp
 	StateManifestTests.cpp
 	StringFormatTests.cpp
