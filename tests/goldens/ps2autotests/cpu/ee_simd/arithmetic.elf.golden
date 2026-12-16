@@ -3,8 +3,8 @@ version 1
 outcome exited
 expected mismatch
 output 8e7dbc22e080b33d
-eeram e99a13d07d803a6e
-iopram e377e67c3c76657a
+eeram 69eec4f64079246c
+iopram bab59dbff9f603b9
 spuram 94e26d8e04364852
 frames 2
 # frame gs spu

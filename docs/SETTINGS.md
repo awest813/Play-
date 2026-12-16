@@ -20,6 +20,7 @@ those keys edit the same global values.
 | `LIMIT_FRAMERATE` | `ps2.limitframerate` | true | game |
 | `SPU_BLOCK_COUNT` | `audio.spublockcount` | 100 | game |
 | `SYSTEM_LANGUAGE` | `system.language` | 0 (Japanese) | game |
+| `EXACT_EVENT_TIMING` | `ps2.timing.exactevents` | true | game |
 | `PRESENTATION_MODE` | `renderer.presentationmode` | fit | global |
 | `GS_RAM_READS_ENABLED` | `renderer.ramreads.enabled` | true | game |
 | `WIDESCREEN` | `renderer.widescreen` | false | game |

@@ -212,6 +212,13 @@ private:
 	int m_iopExecutionTicks = 0;
 	static const int m_eeTickStep = 4800;
 	int m_iopTickStep = 0;
+	//Exact event timing (the default): each slice ends at the next event,
+	//and the IOP runs for an eighth of the EE time that ran. Otherwise, the
+	//timing before the scheduler: fixed slices, events checked between them.
+	bool m_exactEventTiming = true;
+	//EE ticks (times the frequency scale's denominator) the IOP is owed
+	//less than one IOP tick of.
+	uint64 m_iopTickRemainder = 0;
 	CFrameLimiter m_frameLimiter;
 
 	CPU_UTILISATION_INFO m_cpuUtilisation;

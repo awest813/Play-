@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <exception>
 #include <memory>
+#include <algorithm>
 #include <climits>
 #include <fenv.h>
 #include "FpUtils.h"
@@ -211,6 +212,7 @@ void CPS2VM::ReloadFrameRateLimitImpl()
 		vRefreshRate = m_ee->m_gs->GetCrtFrameRate();
 	}
 	bool limitFrameRate = Play::Settings::Get(Play::Settings::LIMIT_FRAMERATE);
+	m_exactEventTiming = Play::Settings::Get(Play::Settings::EXACT_EVENT_TIMING);
 	m_frameLimiter.SetFrameRate(limitFrameRate ? vRefreshRate : 0);
 
 	//At 1x scale, IOP runs 8 times slower than EE
@@ -578,6 +580,7 @@ void CPS2VM::ResetVM()
 
 	m_eeExecutionTicks = 0;
 	m_iopExecutionTicks = 0;
+	m_iopTickRemainder = 0;
 
 	m_currentSpuBlock = 0;
 	m_iop->m_spuCore0.SetDestinationSamplingRate(DST_SAMPLE_RATE);
@@ -1140,11 +1143,29 @@ void CPS2VM::EmuThread()
 			m_scheduler.DispatchDueEvents();
 
 			{
-				m_eeExecutionTicks += m_eeTickStep;
-				m_iopExecutionTicks += m_iopTickStep;
+				if(m_exactEventTiming)
+				{
+					//Run up to the next event, at most one step. The time an
+					//earlier slice overran by is already on the clock.
+					int64 ticksUntilNextEvent = m_scheduler.GetTicksUntilNextEvent();
+					m_eeExecutionTicks = static_cast<int>(std::clamp<int64>(ticksUntilNextEvent, 1, m_eeTickStep));
+					int64 sliceStart = m_scheduler.GetTime();
+					UpdateEe();
+					//At 1x scale, the IOP runs 8 times slower than the EE.
+					uint64 owedTicks = m_iopTickRemainder + static_cast<uint64>(m_scheduler.GetTime() - sliceStart) * m_eeFreqScaleDenominator;
+					uint64 iopTickPeriod = 8 * m_eeFreqScaleNumerator;
+					m_iopExecutionTicks += static_cast<int>(owedTicks / iopTickPeriod);
+					m_iopTickRemainder = owedTicks % iopTickPeriod;
+					UpdateIop();
+				}
+				else
+				{
+					m_eeExecutionTicks += m_eeTickStep;
+					m_iopExecutionTicks += m_iopTickStep;
 
-				UpdateEe();
-				UpdateIop();
+					UpdateEe();
+					UpdateIop();
+				}
 			}
 #ifdef DEBUGGER_INCLUDED
 			if(

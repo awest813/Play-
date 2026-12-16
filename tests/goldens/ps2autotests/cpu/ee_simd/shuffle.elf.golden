@@ -3,8 +3,8 @@ version 1
 outcome exited
 expected match
 output 051cdbbefd231377
-eeram bf4665115fa1907b
-iopram 6bc159059407a133
+eeram 645aa367f99c1a14
+iopram ff58b3d46d48b91f
 spuram 94e26d8e04364852
 frames 2
 # frame gs spu
