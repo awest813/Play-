@@ -54,9 +54,12 @@ counts as VU, not VIF1.
 ## Observations
 
 - In `vu1_xform`, the GIF costs more than twice as much as the VU1
-  microprogram: about 28 ns per XGKICKed vertex, against 12 ns to transform it.
-  Every vertex becomes a `WriteRegister` call into the GS handler's queue. This
-  is a target for phase 2 (batching GS writes).
+  microprogram on the reference machine: about 28 ns per XGKICKed vertex,
+  against 12 ns to transform it. On the CI runners (AMD EPYC 7763) the two are
+  about even (0.85 against 0.96 ms per frame), so the share depends on the host,
+  but on both the GIF is a large part of the cost of a vertex. Every vertex
+  becomes a `WriteRegister` call into the GS handler's queue, which makes it a
+  target for phase 2 (batching GS writes).
 - `gif_path3` puts 384,000 quadwords per frame through path 3 at about 5.5 ns
   each, the same per-register cost as path 1.
 - The fixed cost of an idle frame (IOP, SPU, GS sync and Other) is about
