@@ -79,6 +79,7 @@ private:
 	void MMI1();
 	void MMI3();
 	void PMFHL();
+	void PMTHL();
 	void PSLLH();
 	void PSRLH();
 	void PSRAH();
@@ -117,6 +118,7 @@ private:
 	void PABSW();
 	void PCEQW();
 	void PMINW();
+	void PADSBH();
 	void PABSH();
 	void PCEQH();
 	void PMINH();
@@ -140,11 +142,14 @@ private:
 	void PINTH();
 	void PMULTW();
 	void PDIVW();
+	void PMADDW();
+	void PMSUBW();
 	void PCPYLD();
 	void PMADDH();
 	void PHMADH();
 	void PAND();
 	void PXOR();
+	void PMSUBH();
 	void PHMSBH();
 	void PEXEH();
 	void PREVH();
@@ -159,6 +164,8 @@ private:
 	void PMTLO();
 	void PINTEH();
 	void PMULTUW();
+	void PMADDUW();
+	void PDIVUW();
 	void PCPYUD();
 	void POR();
 	void PNOR();
@@ -169,10 +176,12 @@ private:
 	//Pmfhl
 	void PMFHL_LW();
 	void PMFHL_UW();
+	void PMFHL_SLW();
 	void PMFHL_LH();
 	void PMFHL_SH();
 
 	void Generic_MADD(unsigned int unit, bool isSigned);
+	void Generic_PMADDW(bool isSigned, bool isSub);
 	void Generic_PMULTW(bool);
 	void Generic_PSxxV(const TemplateOperationFunctionType&);
 

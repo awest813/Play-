@@ -34,6 +34,7 @@ CMA_EE::CMA_EE()
 	m_pOpSpecial2[0x28] = std::bind(&CMA_EE::MMI1, this);
 	m_pOpSpecial2[0x29] = std::bind(&CMA_EE::MMI3, this);
 	m_pOpSpecial2[0x30] = std::bind(&CMA_EE::PMFHL, this);
+	m_pOpSpecial2[0x31] = std::bind(&CMA_EE::PMTHL, this);
 	m_pOpSpecial2[0x34] = std::bind(&CMA_EE::PSLLH, this);
 	m_pOpSpecial2[0x36] = std::bind(&CMA_EE::PSRLH, this);
 	m_pOpSpecial2[0x37] = std::bind(&CMA_EE::PSRAH, this);
@@ -383,6 +384,26 @@ void CMA_EE::MMI3()
 void CMA_EE::PMFHL()
 {
 	((this)->*(m_pOpPmfhl[(m_nOpcode >> 6) & 0x1F]))();
+}
+
+//31
+void CMA_EE::PMTHL()
+{
+	if(((m_nOpcode >> 6) & 0x1F) != 0)
+	{
+		Illegal();
+		return;
+	}
+
+	//PMTHL.LW: LO/HI word 0 of each unit <- rs words (0, 1) and (2, 3)
+	m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRS].nV[0]));
+	m_codeGen->PullRel(offsetof(CMIPS, m_State.nLO[0]));
+	m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRS].nV[1]));
+	m_codeGen->PullRel(offsetof(CMIPS, m_State.nHI[0]));
+	m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRS].nV[2]));
+	m_codeGen->PullRel(offsetof(CMIPS, m_State.nLO1[0]));
+	m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRS].nV[3]));
+	m_codeGen->PullRel(offsetof(CMIPS, m_State.nHI1[0]));
 }
 
 //34
@@ -859,6 +880,25 @@ void CMA_EE::PMINW()
 	PullVector(m_nRD);
 }
 
+//04
+void CMA_EE::PADSBH()
+{
+	if(m_nRD == 0) return;
+
+	//The lower four halfwords are subtracted, the upper four are added (wrapping)
+	PushVector(m_nRS);
+	PushVector(m_nRT);
+	m_codeGen->MD_SubH();
+
+	PushVector(m_nRS);
+	PushVector(m_nRT);
+	m_codeGen->MD_AddH();
+
+	//Both results are computed before RD is written, in case RD is RS or RT
+	m_codeGen->MD_PullRel(offsetof(CMIPS, m_State.nGPR[m_nRD]), false, false, true, true);
+	m_codeGen->MD_PullRel(offsetof(CMIPS, m_State.nGPR[m_nRD]), true, true, false, false);
+}
+
 //05
 void CMA_EE::PABSH()
 {
@@ -1148,6 +1188,33 @@ void CMA_EE::PDIVW()
 	}
 }
 
+//MMI2 00
+void CMA_EE::PMADDW()
+{
+	Generic_PMADDW(true, false);
+}
+
+//MMI2 04
+void CMA_EE::PMSUBW()
+{
+	Generic_PMADDW(true, true);
+}
+
+//MMI3 00
+void CMA_EE::PMADDUW()
+{
+	Generic_PMADDW(false, false);
+}
+
+//MMI3 0D
+void CMA_EE::PDIVUW()
+{
+	for(unsigned int i = 0; i < 2; i++)
+	{
+		Template_Div32(false, i, i * 2);
+	}
+}
+
 //0E
 void CMA_EE::PCPYLD()
 {
@@ -1234,6 +1301,74 @@ void CMA_EE::PMADDH()
 	}
 }
 
+//14
+void CMA_EE::PMSUBH()
+{
+	static const size_t offsets[8] =
+	    {
+	        offsetof(CMIPS, m_State.nLO[0]),
+	        offsetof(CMIPS, m_State.nLO[1]),
+	        offsetof(CMIPS, m_State.nHI[0]),
+	        offsetof(CMIPS, m_State.nHI[1]),
+	        offsetof(CMIPS, m_State.nLO1[0]),
+	        offsetof(CMIPS, m_State.nLO1[1]),
+	        offsetof(CMIPS, m_State.nHI1[0]),
+	        offsetof(CMIPS, m_State.nHI1[1])};
+
+	for(unsigned int i = 0; i < 4; i++)
+	{
+		//Lower 16-bits
+		{
+			m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRS].nV[i]));
+			m_codeGen->SignExt16();
+
+			m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRT].nV[i]));
+			m_codeGen->SignExt16();
+
+			m_codeGen->MultS();
+			m_codeGen->ExtLow64();
+
+			m_codeGen->PushRel(offsets[(i * 2) + 0]);
+			m_codeGen->Swap();
+			m_codeGen->Sub();
+			m_codeGen->PullRel(offsets[(i * 2) + 0]);
+		}
+
+		//Higher 16-bits
+		{
+			m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRS].nV[i]));
+			m_codeGen->Sra(16);
+
+			m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRT].nV[i]));
+			m_codeGen->Sra(16);
+
+			m_codeGen->MultS();
+			m_codeGen->ExtLow64();
+
+			m_codeGen->PushRel(offsets[(i * 2) + 1]);
+			m_codeGen->Swap();
+			m_codeGen->Sub();
+			m_codeGen->PullRel(offsets[(i * 2) + 1]);
+		}
+	}
+
+	if(m_nRD != 0)
+	{
+		//Copy to RD
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nLO[0]));
+		m_codeGen->PullRel(offsetof(CMIPS, m_State.nGPR[m_nRD].nV[0]));
+
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nHI[0]));
+		m_codeGen->PullRel(offsetof(CMIPS, m_State.nGPR[m_nRD].nV[1]));
+
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nLO1[0]));
+		m_codeGen->PullRel(offsetof(CMIPS, m_State.nGPR[m_nRD].nV[2]));
+
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nHI1[0]));
+		m_codeGen->PullRel(offsetof(CMIPS, m_State.nGPR[m_nRD].nV[3]));
+	}
+}
+
 //11
 void CMA_EE::PHMADH()
 {
@@ -1255,12 +1390,6 @@ void CMA_EE::PHMADH()
 
 	for(unsigned int i = 0; i < 4; i++)
 	{
-		m_codeGen->PushCst(0);
-		m_codeGen->PullRel(clearOffsets[i]);
-	}
-
-	for(unsigned int i = 0; i < 4; i++)
-	{
 		//Higher 16-bits (A(2i + 1) * B(2i + 1))
 		{
 			m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRS].nV[i]));
@@ -1271,6 +1400,10 @@ void CMA_EE::PHMADH()
 
 			m_codeGen->MultS();
 			m_codeGen->ExtLow64();
+
+			//Hardware leaves the upper product in the second word of LO/HI
+			m_codeGen->PushTop();
+			m_codeGen->PullRel(clearOffsets[i]);
 		}
 
 		//Lower 16-bits (A(2i) * B(2i))
@@ -1341,12 +1474,6 @@ void CMA_EE::PHMSBH()
 
 	for(unsigned int i = 0; i < 4; i++)
 	{
-		m_codeGen->PushCst(0);
-		m_codeGen->PullRel(clearOffsets[i]);
-	}
-
-	for(unsigned int i = 0; i < 4; i++)
-	{
 		//Higher 16-bits (A(2i + 1) * B(2i + 1))
 		{
 			m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRS].nV[i]));
@@ -1357,6 +1484,11 @@ void CMA_EE::PHMSBH()
 
 			m_codeGen->MultS();
 			m_codeGen->ExtLow64();
+
+			//Hardware leaves the upper product (inverted) in the second word of LO/HI
+			m_codeGen->PushTop();
+			m_codeGen->Not();
+			m_codeGen->PullRel(clearOffsets[i]);
 		}
 
 		//Lower 16-bits (A(2i) * B(2i))
@@ -1898,6 +2030,59 @@ void CMA_EE::PMFHL_UW()
 	m_codeGen->PullRel(offsetof(CMIPS, m_State.nGPR[m_nRD].nV[3]));
 }
 
+//02
+void CMA_EE::PMFHL_SLW()
+{
+	if(m_nRD == 0) return;
+
+	//rd.dword[i] = saturate_s32(HI[i] || LO[i]), sign-extended
+	for(unsigned int i = 0; i < 2; i++)
+	{
+		size_t dstLo = offsetof(CMIPS, m_State.nGPR[m_nRD].nV[(i * 2) + 0]);
+		size_t dstHi = offsetof(CMIPS, m_State.nGPR[m_nRD].nV[(i * 2) + 1]);
+
+		m_codeGen->PushRel(GetLoOffset(i * 2));
+		m_codeGen->PushRel(GetHiOffset(i * 2));
+		m_codeGen->MergeTo64();
+		m_codeGen->PushCst64(0x7FFFFFFFULL);
+		m_codeGen->Cmp64(Jitter::CONDITION_GT);
+		m_codeGen->PushCst(0);
+		m_codeGen->BeginIf(Jitter::CONDITION_NE);
+		{
+			m_codeGen->PushCst(0x7FFFFFFF);
+			m_codeGen->PullRel(dstLo);
+			m_codeGen->PushCst(0);
+			m_codeGen->PullRel(dstHi);
+		}
+		m_codeGen->Else();
+		{
+			m_codeGen->PushRel(GetLoOffset(i * 2));
+			m_codeGen->PushRel(GetHiOffset(i * 2));
+			m_codeGen->MergeTo64();
+			m_codeGen->PushCst64(0xFFFFFFFF80000000ULL);
+			m_codeGen->Cmp64(Jitter::CONDITION_LT);
+			m_codeGen->PushCst(0);
+			m_codeGen->BeginIf(Jitter::CONDITION_NE);
+			{
+				m_codeGen->PushCst(0x80000000);
+				m_codeGen->PullRel(dstLo);
+				m_codeGen->PushCst(0xFFFFFFFF);
+				m_codeGen->PullRel(dstHi);
+			}
+			m_codeGen->Else();
+			{
+				m_codeGen->PushRel(GetLoOffset(i * 2));
+				m_codeGen->PushTop();
+				m_codeGen->SignExt();
+				m_codeGen->PullRel(dstHi);
+				m_codeGen->PullRel(dstLo);
+			}
+			m_codeGen->EndIf();
+		}
+		m_codeGen->EndIf();
+	}
+}
+
 //03
 void CMA_EE::PMFHL_LH()
 {
@@ -2074,6 +2259,62 @@ void CMA_EE::Generic_MADD(unsigned int unit, bool isSigned)
 	}
 }
 
+void CMA_EE::Generic_PMADDW(bool isSigned, bool isSub)
+{
+	//For each unit i (words 0 and 2):
+	//acc = (HI[i] || LO[i]) +/- (RS[i] * RT[i])
+	//LO[i] = sex(acc[0]), HI[i] = sex(acc[1]), RD.dword[i] = acc
+	for(unsigned int i = 0; i < 2; i++)
+	{
+		unsigned int regOffset = i * 2;
+		size_t lo = GetLoOffset(regOffset);
+		size_t hi = GetHiOffset(regOffset);
+
+		m_codeGen->PushRel(lo);
+		m_codeGen->PushRel(hi);
+		m_codeGen->MergeTo64();
+
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRS].nV[regOffset]));
+		m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRT].nV[regOffset]));
+		if(isSigned)
+		{
+			m_codeGen->MultS();
+		}
+		else
+		{
+			m_codeGen->Mult();
+		}
+
+		if(isSub)
+		{
+			m_codeGen->Sub64();
+		}
+		else
+		{
+			m_codeGen->Add64();
+		}
+
+		if(m_nRD != 0)
+		{
+			m_codeGen->PushTop();
+			m_codeGen->PullRel64(offsetof(CMIPS, m_State.nGPR[m_nRD].nV[regOffset]));
+		}
+
+		m_codeGen->PushTop();
+		m_codeGen->ExtHigh64();
+		m_codeGen->PushTop();
+		m_codeGen->SignExt();
+		m_codeGen->PullRel(GetHiOffset(regOffset + 1));
+		m_codeGen->PullRel(hi);
+
+		m_codeGen->ExtLow64();
+		m_codeGen->PushTop();
+		m_codeGen->SignExt();
+		m_codeGen->PullRel(GetLoOffset(regOffset + 1));
+		m_codeGen->PullRel(lo);
+	}
+}
+
 void CMA_EE::Generic_PMULTW(bool isSigned)
 {
 	for(unsigned int i = 0; i < 2; i++)
@@ -2164,7 +2405,7 @@ CMA_EE::InstructionFuncConstant CMA_EE::m_pOpMmi0[0x20] =
 CMA_EE::InstructionFuncConstant CMA_EE::m_pOpMmi1[0x20] = 
 {
 	//0x00
-	&CMA_EE::Illegal,		&CMA_EE::PABSW,			&CMA_EE::PCEQW,			&CMA_EE::PMINW,			&CMA_EE::Illegal,		&CMA_EE::PABSH,			&CMA_EE::PCEQH,			&CMA_EE::PMINH,
+	&CMA_EE::Illegal,		&CMA_EE::PABSW,			&CMA_EE::PCEQW,			&CMA_EE::PMINW,			&CMA_EE::PADSBH,		&CMA_EE::PABSH,			&CMA_EE::PCEQH,			&CMA_EE::PMINH,
 	//0x08
 	&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::PCEQB,			&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,
 	//0x10
@@ -2176,11 +2417,11 @@ CMA_EE::InstructionFuncConstant CMA_EE::m_pOpMmi1[0x20] =
 CMA_EE::InstructionFuncConstant CMA_EE::m_pOpMmi2[0x20] = 
 {
 	//0x00
-	&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::PSLLVW,		&CMA_EE::PSRLVW,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,
+	&CMA_EE::PMADDW,		&CMA_EE::Illegal,		&CMA_EE::PSLLVW,		&CMA_EE::PSRLVW,		&CMA_EE::PMSUBW,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,
 	//0x08
 	&CMA_EE::PMFHI,			&CMA_EE::PMFLO,			&CMA_EE::PINTH,			&CMA_EE::Illegal,		&CMA_EE::PMULTW,		&CMA_EE::PDIVW,			&CMA_EE::PCPYLD,		&CMA_EE::Illegal,
 	//0x10
-	&CMA_EE::PMADDH,		&CMA_EE::PHMADH,		&CMA_EE::PAND,			&CMA_EE::PXOR,			&CMA_EE::Illegal,		&CMA_EE::PHMSBH,		&CMA_EE::Illegal,		&CMA_EE::Illegal,
+	&CMA_EE::PMADDH,		&CMA_EE::PHMADH,		&CMA_EE::PAND,			&CMA_EE::PXOR,			&CMA_EE::PMSUBH,		&CMA_EE::PHMSBH,		&CMA_EE::Illegal,		&CMA_EE::Illegal,
 	//0x18
 	&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::PEXEH,			&CMA_EE::PREVH,			&CMA_EE::PMULTH,		&CMA_EE::PDIVBW,		&CMA_EE::PEXEW,			&CMA_EE::PROT3W,
 };
@@ -2188,9 +2429,9 @@ CMA_EE::InstructionFuncConstant CMA_EE::m_pOpMmi2[0x20] =
 CMA_EE::InstructionFuncConstant CMA_EE::m_pOpMmi3[0x20] = 
 {
 	//0x00
-	&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::PSRAVW,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,
+	&CMA_EE::PMADDUW,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::PSRAVW,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,
 	//0x08
-	&CMA_EE::PMTHI,			&CMA_EE::PMTLO,			&CMA_EE::PINTEH,		&CMA_EE::Illegal,		&CMA_EE::PMULTUW,		&CMA_EE::Illegal,		&CMA_EE::PCPYUD,		&CMA_EE::Illegal,
+	&CMA_EE::PMTHI,			&CMA_EE::PMTLO,			&CMA_EE::PINTEH,		&CMA_EE::Illegal,		&CMA_EE::PMULTUW,		&CMA_EE::PDIVUW,		&CMA_EE::PCPYUD,		&CMA_EE::Illegal,
 	//0x10
 	&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::POR,			&CMA_EE::PNOR,			&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,
 	//0x18
@@ -2200,7 +2441,7 @@ CMA_EE::InstructionFuncConstant CMA_EE::m_pOpMmi3[0x20] =
 CMA_EE::InstructionFuncConstant CMA_EE::m_pOpPmfhl[0x20] = 
 {
 	//0x00
-	&CMA_EE::PMFHL_LW,		&CMA_EE::PMFHL_UW,		&CMA_EE::Illegal,		&CMA_EE::PMFHL_LH,		&CMA_EE::PMFHL_SH,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,
+	&CMA_EE::PMFHL_LW,		&CMA_EE::PMFHL_UW,		&CMA_EE::PMFHL_SLW,		&CMA_EE::PMFHL_LH,		&CMA_EE::PMFHL_SH,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,
 	//0x08
 	&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,		&CMA_EE::Illegal,
 	//0x10

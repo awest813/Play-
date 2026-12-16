@@ -32,6 +32,8 @@ applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
 | VU status: `DIV`/`SQRT`/`RSQRT` set I (0/0, root of a negative) or D (x/0) and the IS/DS sticky bits; `CTC2` to the status register keeps US/OS/IS/DS; `CFC2` reads CMSAR0, CMSAR1 and the reserved registers 19 and 24 as on hardware. VuTest `DivFlagsTest` covers the flags | `cpu/vu0_macro/transfer` | 54 |
 | EE FPU: `DIV.S`, `SQRT.S` and `RSQRT.S` set the I/D cause bits and SI/SD sticky bits, and x/0 gives ±`0x7FFFFFFF`. New per-game setting `ps2.ee.fpuoverflow` (off: it costs about 20% on FPU-heavy code) makes `ADD.S`/`SUB.S`/`MUL.S` saturate overflowing results to ±`0x7FFFFFFF` and set O/SO | `cpu/ee_fpu/fcr` (with the setting); `muldiv` 155 to 146 and `sqrt` 37 to 31 differing lines; `arithmetic` 83 to 67 with the setting | 55 |
 | EE: a branch in another branch's delay slot. When both are taken, one instruction runs at the first target, then the second branch is taken; when the first isn't taken, the second runs as an ordinary branch | `cpu/ee/branchdelay`; `bc1tl` in `cpu/ee_fpu/branchdelay` | 56 |
+| EE MMI: add the missing `PADSBH` (it was decoded as illegal) | `cpu/ee_simd/arithmetic` | 57 |
+| EE MMI: add the missing `PMADDW`, `PMSUBW`, `PMADDUW`, `PMSUBH`, `PDIVUW`, `PMTHL.LW` and `PMFHL.SLW` (saturates HI:LO to a signed 32-bit value); `PHMADH`/`PHMSBH` leave the upper product (inverted for `PHMSBH`) in the second word of LO/HI, as on hardware | `cpu/ee_simd/muldiv` | 58 |
 
 ## Known failures
 
@@ -39,7 +41,7 @@ applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
 |---|---|---|
 | `cpu/ee_fpu/branchdelay` (`bc1t` only) | A chain of `BC1T`s in each other's delay slots ends at the last target on hardware, unlike other branches | Not planned |
 | `cpu/ee_cop0/performance` | Performance counters only update between blocks | 3.5 |
-| `cpu/ee_fpu/*`, `cpu/ee_simd/*` | FPU rounding, clamping and flag differences | 3.4 |
+| `cpu/ee_fpu/*` | FPU rounding, clamping and flag differences | 3.4 |
 | `vu/lower/efu`, `vu/games/triace` | EFU series precision, last-bit rounding of the VU multiply/add, exponent-255 operands | 3.2 / 3.4 |
 | `dma/vif/intstall` | On hardware the DMA finishes into the VIF FIFO while the VIF is stalled on an `i` bit; Play stops the DMA | 3.3 |
 | `cpu/iop/lsudelay`, IOP kernel tests | IOP load delay and HLE kernel behaviour | Phase 4 |
