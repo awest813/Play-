@@ -1017,7 +1017,10 @@ void CIPU::CINFIFO::LoadState(const char* regsFileName, Framework::CZipArchiveRe
 void CIPU::CINFIFO::SyncLookupBits()
 {
 	unsigned int lookupPosition = (m_bitPosition & ~0x1F) / 8;
-	m_lookupBits = Framework::CEndian::FromMSBF64(*reinterpret_cast<const uint64*>(m_buffer + lookupPosition));
+	//The position is only 4-byte aligned, so copy rather than load through a uint64 pointer
+	uint64 lookupBits = 0;
+	memcpy(&lookupBits, m_buffer + lookupPosition, sizeof(lookupBits));
+	m_lookupBits = Framework::CEndian::FromMSBF64(lookupBits);
 }
 
 /////////////////////////////////////////////
