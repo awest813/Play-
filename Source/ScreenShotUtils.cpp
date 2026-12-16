@@ -10,14 +10,16 @@
 #include <iomanip>
 #include <sstream>
 
-CScreenShotUtils::Connection CScreenShotUtils::TriggerGetScreenshot(CPS2VM* virtualMachine, Callback completionCallback)
+CScreenShotUtils::Connection CScreenShotUtils::TriggerGetScreenshot(Play::CCore& core, Callback completionCallback)
 {
-	return virtualMachine->m_ee->m_gs->OnFlipComplete.ConnectOnce(
+	auto gsHandler = core.GetVideoHandler();
+	auto executableName = core.GetExecutableName();
+	return gsHandler->OnFlipComplete.ConnectOnce(
 	    [=]() -> void {
 		    try
 		    {
-			    auto buffer = virtualMachine->m_ee->m_gs->GetScreenshot();
-			    auto name = GenerateScreenShotPath(virtualMachine->m_ee->m_os->GetExecutableName());
+			    auto buffer = gsHandler->GetScreenshot();
+			    auto name = GenerateScreenShotPath(executableName.c_str());
 			    Framework::CStdStream outputStream(name.string().c_str(), "wb");
 			    Framework::CBMP::WriteBitmap(buffer, outputStream);
 

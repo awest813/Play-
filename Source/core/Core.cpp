@@ -16,6 +16,7 @@ CCore::CCore()
 {
 	m_virtualMachine->Initialize();
 	m_connections.push_back(m_virtualMachine->OnNewFrame.Connect([this]() { OnNewFrame(); }));
+	m_connections.push_back(m_virtualMachine->OnRunningStateChange.Connect([this]() { OnRunningStateChange(); }));
 	ConnectProgramEvents();
 }
 
@@ -33,24 +34,32 @@ CCore::~CCore()
 void CCore::ConnectProgramEvents()
 {
 	m_connections.push_back(m_virtualMachine->m_ee->m_os->OnRequestExit.Connect([this]() { OnProgramExit(); }));
+	m_connections.push_back(m_virtualMachine->m_ee->m_os->OnExecutableChange.Connect([this]() { OnExecutableChange(); }));
 }
 
 void CCore::SetVideoHandler(const CGSHandler::FactoryFunction& factory)
 {
-	if(m_virtualMachine->GetGSHandler()) m_virtualMachine->DestroyGSHandler();
-	m_virtualMachine->CreateGSHandler(factory);
+	if(factory)
+	{
+		//Replacing a handler carries the GS state (memory, registers) over.
+		m_virtualMachine->CreateGSHandler(factory);
+	}
+	else
+	{
+		m_virtualMachine->DestroyGSHandler();
+	}
 }
 
 void CCore::SetInputHandler(const CPadHandler::FactoryFunction& factory)
 {
 	if(m_virtualMachine->GetPadHandler()) m_virtualMachine->DestroyPadHandler();
-	m_virtualMachine->CreatePadHandler(factory);
+	if(factory) m_virtualMachine->CreatePadHandler(factory);
 }
 
 void CCore::SetAudioHandler(const CSoundHandler::FactoryFunction& factory)
 {
 	if(m_virtualMachine->GetSoundHandler()) m_virtualMachine->DestroySoundHandler();
-	m_virtualMachine->CreateSoundHandler(factory);
+	if(factory) m_virtualMachine->CreateSoundHandler(factory);
 }
 
 CGSHandler* CCore::GetVideoHandler()
@@ -160,6 +169,42 @@ void CCore::Pause()
 bool CCore::IsRunning() const
 {
 	return m_virtualMachine->GetStatus() == CVirtualMachine::RUNNING;
+}
+
+bool CCore::IsExecutableLoaded() const
+{
+	return m_virtualMachine->m_ee->m_os->GetELF() != nullptr;
+}
+
+void CCore::ReloadSettings()
+{
+	m_virtualMachine->ReloadSpuBlockCount();
+	m_virtualMachine->ReloadFrameRateLimit();
+}
+
+bool CCore::HasGunListener() const
+{
+	return m_virtualMachine->HasGunListener();
+}
+
+void CCore::ReportGunPosition(float x, float y)
+{
+	m_virtualMachine->ReportGunPosition(x, y);
+}
+
+bool CCore::HasTouchListener() const
+{
+	return m_virtualMachine->HasTouchListener();
+}
+
+void CCore::ReportTouchPosition(float x, float y)
+{
+	m_virtualMachine->ReportTouchPosition(x, y);
+}
+
+void CCore::ReleaseScreenPosition()
+{
+	m_virtualMachine->ReleaseScreenPosition();
 }
 
 void CCore::SetFrameRateUnlimited(bool unlimited)

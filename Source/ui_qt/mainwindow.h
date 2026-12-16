@@ -7,7 +7,7 @@
 #include <QDir>
 
 #include "AppConfig.h"
-#include "PS2VM.h"
+#include "core/Core.h"
 #include "ElidedLabel.h"
 #include "ContinuationChecker.h"
 
@@ -108,7 +108,7 @@ private:
 	ElidedLabel* m_msgLabel = nullptr;
 	QTimer* m_fpsTimer = nullptr;
 	CContinuationChecker* m_continuationChecker = nullptr;
-	CPS2VM* m_virtualMachine = nullptr;
+	std::unique_ptr<Play::CCore> m_core;
 	bool m_deactivatePause = false;
 	bool m_pauseFocusLost = true;
 	std::shared_ptr<CInputProviderQtKey> m_qtKeyInputProvider;
@@ -116,11 +116,11 @@ private:
 	LastOpenCommand m_lastOpenCommand;
 	fs::path m_lastPath;
 
-	Framework::CSignal<void()>::Connection m_OnExecutableChangeConnection;
-	CPS2VM::NewFrameEvent::Connection m_OnNewFrameConnection;
+	Play::CCore::Event::Connection m_OnExecutableChangeConnection;
+	Play::CCore::Event::Connection m_OnNewFrameConnection;
 	CGSHandler::NewFrameEvent::Connection m_OnGsNewFrameConnection;
 	CScreenShotUtils::Connection m_screenShotCompleteConnection;
-	CVirtualMachine::RunningStateChangeEvent::Connection m_onRunningStateChangeConnection;
+	Play::CCore::Event::Connection m_onRunningStateChangeConnection;
 
 #ifdef DEBUGGER_INCLUDED
 	std::unique_ptr<QtDebugger> m_debugger;

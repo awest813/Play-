@@ -127,8 +127,8 @@ MainWindow::MainWindow(QWidget* parent)
 	SetupGsHandler();
 	SetupDebugger();
 
-	m_onRunningStateChangeConnection = m_virtualMachine->OnRunningStateChange.Connect([&] {
-		if(m_virtualMachine->GetStatus() == CVirtualMachine::RUNNING)
+	m_onRunningStateChangeConnection = m_core->OnRunningStateChange.Connect([&] {
+		if(m_core->IsRunning())
 			ui->stackedWidget->setCurrentIndex(1);
 	});
 }
@@ -140,17 +140,16 @@ MainWindow::~MainWindow()
 	m_frameDebugger.reset();
 #endif
 	CAppConfig::GetInstance().Save();
-	if(m_virtualMachine != nullptr)
+	if(m_core)
 	{
-		m_virtualMachine->Pause();
+		m_core->Pause();
+		m_onRunningStateChangeConnection.reset();
+		m_OnExecutableChangeConnection.reset();
+		m_OnNewFrameConnection.reset();
+		m_OnGsNewFrameConnection.reset();
 		m_qtKeyInputProvider.reset();
 		m_qtMouseInputProvider.reset();
-		m_virtualMachine->DestroyPadHandler();
-		m_virtualMachine->DestroyGSHandler();
-		m_virtualMachine->DestroySoundHandler();
-		m_virtualMachine->Destroy();
-		delete m_virtualMachine;
-		m_virtualMachine = nullptr;
+		m_core.reset();
 	}
 	delete ui;
 #ifdef DEBUGGER_INCLUDED
@@ -161,16 +160,15 @@ MainWindow::~MainWindow()
 
 void MainWindow::InitVirtualMachine()
 {
-	assert(!m_virtualMachine);
+	assert(!m_core);
 
-	m_virtualMachine = new CPS2VM();
-	m_virtualMachine->Initialize();
+	m_core = std::make_unique<Play::CCore>();
 
 	SetupSoundHandler();
 
 	{
-		m_virtualMachine->CreatePadHandler(CPH_GenericInput::GetFactoryFunction());
-		auto padHandler = static_cast<CPH_GenericInput*>(m_virtualMachine->GetPadHandler());
+		m_core->SetInputHandler(CPH_GenericInput::GetFactoryFunction());
+		auto padHandler = static_cast<CPH_GenericInput*>(m_core->GetInputHandler());
 		auto profile = CAppConfig::GetInstance().GetPreferenceString(PREF_INPUT_PAD1_PROFILE);
 
 		auto& bindingManager = padHandler->GetBindingManager();
@@ -198,7 +196,7 @@ void MainWindow::InitVirtualMachine()
 	}
 
 	//OnExecutableChange might be called from another thread, we need to wrap it around a Qt signal
-	m_OnExecutableChangeConnection = m_virtualMachine->m_ee->m_os->OnExecutableChange.Connect(std::bind(&MainWindow::EmitOnExecutableChange, this));
+	m_OnExecutableChangeConnection = m_core->OnExecutableChange.Connect(std::bind(&MainWindow::EmitOnExecutableChange, this));
 	connect(this, SIGNAL(onExecutableChange()), this, SLOT(HandleOnExecutableChange()));
 }
 
@@ -209,7 +207,7 @@ void MainWindow::SetOutputWindowSize()
 
 void MainWindow::SetupGsHandler()
 {
-	assert(m_virtualMachine);
+	assert(m_core);
 	switch(CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER))
 	{
 #ifdef HAS_GSH_VULKAN
@@ -220,7 +218,7 @@ void MainWindow::SetupGsHandler()
 		QWidget* container = QWidget::createWindowContainer(m_outputwindow);
 		m_outputwindow->create();
 		ui->stackedWidget->addWidget(container);
-		m_virtualMachine->CreateGSHandler(CGSH_VulkanQt::GetFactoryFunction(m_outputwindow));
+		m_core->SetVideoHandler(CGSH_VulkanQt::GetFactoryFunction(m_outputwindow));
 	}
 	break;
 	case SettingsDialog::GS_HANDLERS::OPENGL:
@@ -231,7 +229,7 @@ void MainWindow::SetupGsHandler()
 		QWidget* container = QWidget::createWindowContainer(m_outputwindow);
 		m_outputwindow->create();
 		ui->stackedWidget->addWidget(container);
-		m_virtualMachine->CreateGSHandler(CGSH_OpenGLQt::GetFactoryFunction(m_outputwindow));
+		m_core->SetVideoHandler(CGSH_OpenGLQt::GetFactoryFunction(m_outputwindow));
 	}
 	}
 	if(ui->stackedWidget->count() > 2)
@@ -255,22 +253,22 @@ void MainWindow::SetupGsHandler()
 	connect(m_outputwindow, SIGNAL(mousePress(QMouseEvent*)), this, SLOT(outputWindow_mousePressEvent(QMouseEvent*)));
 	connect(m_outputwindow, SIGNAL(mouseRelease(QMouseEvent*)), this, SLOT(outputWindow_mouseReleaseEvent(QMouseEvent*)));
 
-	m_OnNewFrameConnection = m_virtualMachine->OnNewFrame.Connect(std::bind(&CStatsManager::OnNewFrame, &CStatsManager::GetInstance(), m_virtualMachine));
-	m_OnGsNewFrameConnection = m_virtualMachine->m_ee->m_gs->OnNewFrame.Connect(std::bind(&CStatsManager::OnGsNewFrame, &CStatsManager::GetInstance(), std::placeholders::_1));
+	m_OnNewFrameConnection = m_core->OnNewFrame.Connect([this]() { CStatsManager::GetInstance().OnNewFrame(m_core->GetCpuUtilisation()); });
+	m_OnGsNewFrameConnection = m_core->GetVideoHandler()->OnNewFrame.Connect(std::bind(&CStatsManager::OnGsNewFrame, &CStatsManager::GetInstance(), std::placeholders::_1));
 }
 
 void MainWindow::SetupSoundHandler()
 {
-	assert(m_virtualMachine);
+	assert(m_core);
 	bool audioEnabled = CAppConfig::GetInstance().GetPreferenceBoolean(PREFERENCE_AUDIO_ENABLEOUTPUT);
-	if(audioEnabled)
+	if(audioEnabled && !m_core->GetAudioHandler())
 	{
 		try
 		{
 #ifdef _WIN32
-			m_virtualMachine->CreateSoundHandler(&CSH_WaveOut::HandlerFactory);
+			m_core->SetAudioHandler(&CSH_WaveOut::HandlerFactory);
 #else
-			m_virtualMachine->CreateSoundHandler(&CSH_OpenAL::HandlerFactory);
+			m_core->SetAudioHandler(&CSH_OpenAL::HandlerFactory);
 #endif
 		}
 		catch(const std::exception& ex)
@@ -278,15 +276,16 @@ void MainWindow::SetupSoundHandler()
 			m_msgLabel->setText(QString("Failed to create sound handler: %0").arg(QString::fromUtf8(ex.what())));
 		}
 	}
-	else
+	else if(!audioEnabled)
 	{
-		m_virtualMachine->DestroySoundHandler();
+		m_core->SetAudioHandler(CSoundHandler::FactoryFunction());
 	}
 }
 
 void MainWindow::outputWindow_resized()
 {
-	if(m_virtualMachine != nullptr && m_virtualMachine->m_ee != nullptr && m_virtualMachine->m_ee->m_gs != nullptr)
+	auto gsHandler = m_core ? m_core->GetVideoHandler() : nullptr;
+	if(gsHandler != nullptr)
 	{
 		uint32 w = m_outputwindow->size().width(), h = m_outputwindow->size().height();
 
@@ -298,10 +297,10 @@ void MainWindow::outputWindow_resized()
 		presentationParams.mode = static_cast<CGSHandler::PRESENTATION_MODE>(CAppConfig::GetInstance().GetPreferenceInteger(PREF_CGSHANDLER_PRESENTATION_MODE));
 		presentationParams.windowWidth = w * scale;
 		presentationParams.windowHeight = h * scale;
-		m_virtualMachine->m_ee->m_gs->SetPresentationParams(presentationParams);
-		if(m_virtualMachine->GetStatus() == CVirtualMachine::PAUSED)
+		gsHandler->SetPresentationParams(presentationParams);
+		if(!m_core->IsRunning())
 		{
-			m_virtualMachine->m_ee->m_gs->Flip(CGSHandler::FLIP_FLAG_WAIT | CGSHandler::FLIP_FLAG_FORCE);
+			gsHandler->Flip(CGSHandler::FLIP_FLAG_WAIT | CGSHandler::FLIP_FLAG_FORCE);
 		}
 	}
 }
@@ -319,7 +318,7 @@ void MainWindow::on_actionBoot_DiscImage_triggered()
 	if(dialog.exec())
 	{
 		auto filePath = QStringToPath(dialog.selectedFiles().first());
-		if(m_virtualMachine != nullptr)
+		if(m_core)
 		{
 			try
 			{
@@ -343,7 +342,7 @@ void MainWindow::on_actionBoot_DiscImage_S3_triggered()
 	if(browser.exec())
 	{
 		auto filePath = browser.GetSelectedPath();
-		if(m_virtualMachine != nullptr)
+		if(m_core)
 		{
 			try
 			{
@@ -385,7 +384,7 @@ void MainWindow::on_actionBoot_ELF_triggered()
 	{
 		auto filePath = QStringToPath(dialog.selectedFiles().first());
 		m_lastPath = filePath.parent_path();
-		if(m_virtualMachine != nullptr)
+		if(m_core)
 		{
 			try
 			{
@@ -403,11 +402,10 @@ void MainWindow::on_actionBoot_ELF_triggered()
 
 void MainWindow::BootElf(fs::path filePath)
 {
-	m_virtualMachine->Pause();
-	m_virtualMachine->Reset();
-	m_virtualMachine->m_ee->m_os->BootFromFile(filePath);
+	auto result = m_core->BootElf(filePath);
+	if(!result) throw std::runtime_error(result.error);
 #ifndef DEBUGGER_INCLUDED
-	m_virtualMachine->Resume();
+	m_core->Resume();
 #endif
 	{
 		TryRegisterBootable(filePath);
@@ -416,7 +414,7 @@ void MainWindow::BootElf(fs::path filePath)
 		UpdateUI();
 	}
 	m_msgLabel->setText(QString("Loaded executable '%1'.")
-	                        .arg(m_virtualMachine->m_ee->m_os->GetExecutableName()));
+	                        .arg(QString::fromStdString(m_core->GetExecutableName())));
 }
 
 void MainWindow::LoadCDROM(fs::path filePath)
@@ -427,28 +425,32 @@ void MainWindow::LoadCDROM(fs::path filePath)
 
 void MainWindow::BootCDROM()
 {
-	m_virtualMachine->Pause();
-	m_virtualMachine->Reset();
-	m_virtualMachine->m_ee->m_os->BootFromCDROM();
+	auto filePath = CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_CDROM0_PATH);
+	auto result = m_core->BootDisc(filePath);
+	if(!result) throw std::runtime_error(result.error);
 #ifndef DEBUGGER_INCLUDED
-	m_virtualMachine->Resume();
+	m_core->Resume();
 #endif
 	{
-		auto filePath = CAppConfig::GetInstance().GetPreferencePath(PREF_PS2_CDROM0_PATH);
 		TryRegisterBootable(filePath);
 		TryUpdateLastBootedTime(filePath);
 		m_lastOpenCommand = LastOpenCommand(BootType::CD, filePath);
 		UpdateUI();
 	}
 	m_msgLabel->setText(QString("Loaded executable '%1' from cdrom0.")
-	                        .arg(m_virtualMachine->m_ee->m_os->GetExecutableName()));
+	                        .arg(QString::fromStdString(m_core->GetExecutableName())));
 }
 
 void MainWindow::BootArcadeMachine(fs::path arcadeDefPath)
 {
 	try
 	{
-		ArcadeUtils::BootArcadeMachine(m_virtualMachine, arcadeDefPath);
+		auto result = m_core->BootArcade(arcadeDefPath);
+		if(!result) throw std::runtime_error(result.error);
+#ifndef DEBUGGER_INCLUDED
+		m_core->Resume();
+#endif
+		TryUpdateLastBootedTime(arcadeDefPath);
 		m_lastOpenCommand = LastOpenCommand(BootType::ARCADE, arcadeDefPath);
 		m_msgLabel->setText(QString("Started arcade machine '%1'.").arg(arcadeDefPath.filename().c_str()));
 		UpdateUI();
@@ -500,9 +502,9 @@ void MainWindow::CreateStatusBar()
 	connect(m_fpsLabel, &QLabel::customContextMenuRequested, [&]() {
 		auto value = CAppConfig::GetInstance().GetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE);
 		CAppConfig::GetInstance().SetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE, !value);
-		if(m_virtualMachine)
+		if(m_core)
 		{
-			m_virtualMachine->ReloadFrameRateLimit();
+			m_core->ReloadSettings();
 		}
 	});
 
@@ -528,10 +530,10 @@ void MainWindow::CreateStatusBar()
 				CAppConfig::GetInstance().SetPreferenceInteger(PREF_CGSH_OPENGL_RESOLUTION_FACTOR, value);
 				m_scaleFactorLabel->setText(QString("%1x").arg(value));
 
-				if(m_virtualMachine && factor != value)
+				if(m_core && factor != value)
 				{
 					outputWindow_resized();
-					auto gsHandler = m_virtualMachine->GetGSHandler();
+					auto gsHandler = m_core->GetVideoHandler();
 					if(gsHandler)
 					{
 						gsHandler->NotifyPreferencesChanged();
@@ -572,7 +574,7 @@ void MainWindow::CreateStatusBar()
 			auto gs_index = CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER);
 			gs_index = (gs_index + 1) % SettingsDialog::GS_HANDLERS::MAX_HANDLER;
 			CAppConfig::GetInstance().SetPreferenceInteger(PREF_VIDEO_GS_HANDLER, gs_index);
-			if(m_virtualMachine)
+			if(m_core)
 			{
 				SetupGsHandler();
 			}
@@ -614,10 +616,9 @@ void MainWindow::on_actionSettings_triggered()
 	SettingsDialog sd;
 	sd.exec();
 	SetupSoundHandler();
-	if(m_virtualMachine != nullptr)
+	if(m_core)
 	{
-		m_virtualMachine->ReloadSpuBlockCount();
-		m_virtualMachine->ReloadFrameRateLimit();
+		m_core->ReloadSettings();
 		UpdateCpuUsageLabel();
 		auto new_gs_index = CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER);
 		if(gs_index != new_gs_index)
@@ -627,7 +628,7 @@ void MainWindow::on_actionSettings_triggered()
 		else
 		{
 			outputWindow_resized();
-			auto gsHandler = m_virtualMachine->GetGSHandler();
+			auto gsHandler = m_core->GetVideoHandler();
 			if(gsHandler)
 			{
 				gsHandler->NotifyPreferencesChanged();
@@ -684,8 +685,8 @@ void MainWindow::SetupSaveLoadStateSlots()
 
 void MainWindow::saveState(int stateSlot)
 {
-	auto stateFilePath = m_virtualMachine->GenerateStatePath(stateSlot);
-	auto future = m_virtualMachine->SaveState(stateFilePath);
+	auto stateFilePath = m_core->GetStateSlotPath(stateSlot);
+	auto future = m_core->SaveState(stateFilePath);
 	m_continuationChecker->GetContinuationManager().Register(std::move(future),
 	                                                         [this, stateSlot = stateSlot](const bool& succeeded) {
 		                                                         if(succeeded)
@@ -697,34 +698,34 @@ void MainWindow::saveState(int stateSlot)
 		                                                         }
 		                                                         else
 		                                                         {
-			                                                         m_msgLabel->setText(QString("Error saving state to slot %1: %2").arg(stateSlot).arg(QString::fromStdString(m_virtualMachine->GetLastStateError())));
+			                                                         m_msgLabel->setText(QString("Error saving state to slot %1: %2").arg(stateSlot).arg(QString::fromStdString(m_core->GetLastStateError())));
 		                                                         }
 	                                                         });
 }
 
 void MainWindow::loadState(int stateSlot)
 {
-	auto stateFilePath = m_virtualMachine->GenerateStatePath(stateSlot);
-	auto future = m_virtualMachine->LoadState(stateFilePath);
+	auto stateFilePath = m_core->GetStateSlotPath(stateSlot);
+	auto future = m_core->LoadState(stateFilePath);
 	m_continuationChecker->GetContinuationManager().Register(std::move(future),
 	                                                         [this, stateSlot = stateSlot](const bool& succeeded) {
 		                                                         if(succeeded)
 		                                                         {
 			                                                         m_msgLabel->setText(QString("Loaded state from slot %1.").arg(stateSlot));
 #ifndef DEBUGGER_INCLUDED
-			                                                         m_virtualMachine->Resume();
+			                                                         m_core->Resume();
 #endif
 		                                                         }
 		                                                         else
 		                                                         {
-			                                                         m_msgLabel->setText(QString("Error loading state from slot %1: %2").arg(stateSlot).arg(QString::fromStdString(m_virtualMachine->GetLastStateError())));
+			                                                         m_msgLabel->setText(QString("Error loading state from slot %1: %2").arg(stateSlot).arg(QString::fromStdString(m_core->GetLastStateError())));
 		                                                         }
 	                                                         });
 }
 
 QString MainWindow::GetSaveStateInfo(int stateSlot)
 {
-	auto stateFilePath = m_virtualMachine->GenerateStatePath(stateSlot);
+	auto stateFilePath = m_core->GetStateSlotPath(stateSlot);
 	QFileInfo file(PathToQString(stateFilePath));
 	if(file.exists() && file.isFile())
 	{
@@ -738,17 +739,17 @@ QString MainWindow::GetSaveStateInfo(int stateSlot)
 
 void MainWindow::on_actionPause_Resume_triggered()
 {
-	if(m_virtualMachine != nullptr)
+	if(m_core)
 	{
-		if(m_virtualMachine->GetStatus() == CVirtualMachine::PAUSED)
+		if(!m_core->IsRunning())
 		{
 			m_msgLabel->setText("Virtual machine resumed.");
-			m_virtualMachine->Resume();
+			m_core->Resume();
 		}
 		else
 		{
 			m_msgLabel->setText("Virtual machine paused.");
-			m_virtualMachine->Pause();
+			m_core->Pause();
 		}
 	}
 }
@@ -799,9 +800,9 @@ void MainWindow::closeEvent(QCloseEvent* event)
 		m_debugger->close();
 		m_frameDebugger->close();
 #endif
-		if(m_virtualMachine != nullptr)
+		if(m_core)
 		{
-			m_virtualMachine->Pause();
+			m_core->Pause();
 		}
 	}
 }
@@ -842,14 +843,14 @@ void MainWindow::EmitOnExecutableChange()
 void MainWindow::HandleOnExecutableChange()
 {
 	UpdateUI();
-	auto titleString = QString("Play! - [ %1 ] - %2").arg(m_virtualMachine->m_ee->m_os->GetExecutableName(), QString(PLAY_VERSION));
+	auto titleString = QString("Play! - [ %1 ] - %2").arg(QString::fromStdString(m_core->GetExecutableName()), QString(PLAY_VERSION));
 	setWindowTitle(titleString);
 	ui->bootablesView->AsyncResetModel(true);
 }
 
 bool MainWindow::IsExecutableLoaded() const
 {
-	return (m_virtualMachine != nullptr ? (m_virtualMachine->m_ee->m_os->GetELF() != nullptr) : false);
+	return m_core ? m_core->IsExecutableLoaded() : false;
 }
 
 void MainWindow::UpdateUI()
@@ -879,40 +880,40 @@ void MainWindow::RegisterPreferences()
 
 void MainWindow::focusOutEvent(QFocusEvent* event)
 {
-	if(!m_pauseFocusLost || m_virtualMachine == nullptr || m_outputwindow == nullptr)
+	if(!m_pauseFocusLost || !m_core || m_outputwindow == nullptr)
 	{
 		return;
 	}
-	if(m_virtualMachine->GetStatus() != CVirtualMachine::RUNNING)
+	if(!m_core->IsRunning())
 	{
 		return;
 	}
 	if(!isActiveWindow() && !m_outputwindow->isActive())
 	{
-		m_virtualMachine->Pause();
+		m_core->Pause();
 		m_deactivatePause = true;
 	}
 }
 void MainWindow::focusInEvent(QFocusEvent* event)
 {
-	if(!m_pauseFocusLost || m_virtualMachine == nullptr || m_outputwindow == nullptr)
+	if(!m_pauseFocusLost || !m_core || m_outputwindow == nullptr)
 	{
 		return;
 	}
-	if(m_virtualMachine->GetStatus() != CVirtualMachine::PAUSED)
+	if(m_core->IsRunning())
 	{
 		return;
 	}
 	if(m_deactivatePause && (isActiveWindow() || m_outputwindow->isActive()))
 	{
-		m_virtualMachine->Resume();
+		m_core->Resume();
 		m_deactivatePause = false;
 	}
 }
 
 void MainWindow::outputWindow_doubleClickEvent(QMouseEvent* ev)
 {
-	if((!m_virtualMachine->HasGunListener() && !m_virtualMachine->HasTouchListener()) && (ev->button() == Qt::LeftButton))
+	if((!m_core->HasGunListener() && !m_core->HasTouchListener()) && (ev->button() == Qt::LeftButton))
 	{
 		on_actionToggleFullscreen_triggered();
 	}
@@ -920,9 +921,9 @@ void MainWindow::outputWindow_doubleClickEvent(QMouseEvent* ev)
 
 void MainWindow::outputWindow_mouseMoveEvent(QMouseEvent* ev)
 {
-	if(m_virtualMachine->HasGunListener())
+	if(m_core->HasGunListener())
 	{
-		auto gsHandler = m_virtualMachine->GetGSHandler();
+		auto gsHandler = m_core->GetVideoHandler();
 		if(!gsHandler) return;
 		qreal scale = 1.0;
 #if QT_VERSION >= QT_VERSION_CHECK(5, 6, 0)
@@ -939,7 +940,7 @@ void MainWindow::outputWindow_mouseMoveEvent(QMouseEvent* ev)
 		mouseY -= vpOfsY;
 		mouseX = std::clamp<float>(mouseX, 0, vpWidth);
 		mouseY = std::clamp<float>(mouseY, 0, vpHeight);
-		m_virtualMachine->ReportGunPosition(
+		m_core->ReportGunPosition(
 		    static_cast<float>(mouseX) / static_cast<float>(vpWidth),
 		    static_cast<float>(mouseY) / static_cast<float>(vpHeight));
 	}
@@ -948,9 +949,9 @@ void MainWindow::outputWindow_mouseMoveEvent(QMouseEvent* ev)
 void MainWindow::outputWindow_mousePressEvent(QMouseEvent* ev)
 {
 	m_qtMouseInputProvider->OnMousePress(ev->button());
-	if(m_virtualMachine->HasTouchListener() && (ev->button() == Qt::LeftButton))
+	if(m_core->HasTouchListener() && (ev->button() == Qt::LeftButton))
 	{
-		auto gsHandler = m_virtualMachine->GetGSHandler();
+		auto gsHandler = m_core->GetVideoHandler();
 		if(!gsHandler) return;
 		qreal scale = 1.0;
 #if QT_VERSION >= QT_VERSION_CHECK(5, 6, 0)
@@ -967,7 +968,7 @@ void MainWindow::outputWindow_mousePressEvent(QMouseEvent* ev)
 		mouseY -= vpOfsY;
 		mouseX = std::clamp<float>(mouseX, 0, vpWidth);
 		mouseY = std::clamp<float>(mouseY, 0, vpHeight);
-		m_virtualMachine->ReportTouchPosition(
+		m_core->ReportTouchPosition(
 		    static_cast<float>(mouseX) / static_cast<float>(vpWidth),
 		    static_cast<float>(mouseY) / static_cast<float>(vpHeight));
 	}
@@ -976,9 +977,9 @@ void MainWindow::outputWindow_mousePressEvent(QMouseEvent* ev)
 void MainWindow::outputWindow_mouseReleaseEvent(QMouseEvent* ev)
 {
 	m_qtMouseInputProvider->OnMouseRelease(ev->button());
-	if(m_virtualMachine->HasTouchListener())
+	if(m_core->HasTouchListener())
 	{
-		m_virtualMachine->ReleaseScreenPosition();
+		m_core->ReleaseScreenPosition();
 	}
 }
 
@@ -1072,7 +1073,7 @@ fs::path MainWindow::GetFrameDumpDirectoryPath()
 
 void MainWindow::DumpNextFrame()
 {
-	m_virtualMachine->m_ee->m_gs->TriggerFrameDump(
+	m_core->GetVideoHandler()->TriggerFrameDump(
 	    [&](const CFrameDump& frameDump) {
 		    try
 		    {
@@ -1100,7 +1101,7 @@ void MainWindow::DumpNextFrame()
 
 void MainWindow::ToggleGsDraw()
 {
-	auto gs = m_virtualMachine->GetGSHandler();
+	auto gs = m_core->GetVideoHandler();
 	if(gs == nullptr) return;
 	bool newState = !gs->GetDrawEnabled();
 	gs->SetDrawEnabled(newState);
@@ -1161,7 +1162,7 @@ void MainWindow::on_actionVFS_Manager_triggered()
 
 void MainWindow::on_actionController_Manager_triggered()
 {
-	auto padHandler = static_cast<CPH_GenericInput*>(m_virtualMachine->GetPadHandler());
+	auto padHandler = static_cast<CPH_GenericInput*>(m_core->GetInputHandler());
 	if(!padHandler) return;
 
 	ControllerConfigDialog ccd(&padHandler->GetBindingManager(), m_qtKeyInputProvider.get(), m_qtMouseInputProvider.get(), this);
@@ -1170,7 +1171,7 @@ void MainWindow::on_actionController_Manager_triggered()
 
 void MainWindow::on_actionCapture_Screen_triggered()
 {
-	m_screenShotCompleteConnection = CScreenShotUtils::TriggerGetScreenshot(m_virtualMachine,
+	m_screenShotCompleteConnection = CScreenShotUtils::TriggerGetScreenshot(*m_core,
 	                                                                        [&](int res, const char* msg) -> void {
 		                                                                        m_msgLabel->setText(msg);
 	                                                                        });
@@ -1247,7 +1248,7 @@ void MainWindow::SetupDebugger()
 #ifdef DEBUGGER_INCLUDED
 	CDebugSupportSettings::GetInstance().Initialize(&CAppConfig::GetInstance());
 
-	m_debugger = std::make_unique<QtDebugger>(*m_virtualMachine);
+	m_debugger = std::make_unique<QtDebugger>(m_core->GetVirtualMachine());
 	m_frameDebugger = std::make_unique<QtFramedebugger>();
 
 	{

@@ -1,13 +1,11 @@
 
 #include "StatsManager.h"
 #include "string_format.h"
-#include "PS2VM.h"
 
-void CStatsManager::OnNewFrame(CPS2VM* virtualMachine)
+void CStatsManager::OnNewFrame(const Play::CCore::CPU_UTILISATION& cpuUtilisation)
 {
 	{
 		std::lock_guard<std::mutex> statsLock(m_statsMutex);
-		auto cpuUtilisation = virtualMachine->GetCpuUtilisationInfo();
 		m_cpuUtilisation.eeTotalTicks += cpuUtilisation.eeTotalTicks;
 		m_cpuUtilisation.eeIdleTicks += cpuUtilisation.eeIdleTicks;
 		m_cpuUtilisation.iopTotalTicks += cpuUtilisation.iopTotalTicks;
@@ -58,7 +56,7 @@ uint32 CStatsManager::GetDrawCalls()
 	return m_drawCalls;
 }
 
-CPS2VM::CPU_UTILISATION_INFO CStatsManager::GetCpuUtilisationInfo()
+Play::CCore::CPU_UTILISATION CStatsManager::GetCpuUtilisationInfo()
 {
 	std::lock_guard<std::mutex> statsLock(m_statsMutex);
 	return m_cpuUtilisation;
@@ -117,7 +115,7 @@ void CStatsManager::ClearStats()
 	std::lock_guard<std::mutex> statsLock(m_statsMutex);
 	m_frames = 0;
 	m_drawCalls = 0;
-	m_cpuUtilisation = CPS2VM::CPU_UTILISATION_INFO();
+	m_cpuUtilisation = Play::CCore::CPU_UTILISATION();
 #ifdef PROFILE
 	for(auto& zonePair : m_profilerZones)
 	{

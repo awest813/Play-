@@ -1,7 +1,6 @@
 #include "ArcadeUtils.h"
 #include <cstdio>
 #include <set>
-#include "PS2VM.h"
 #include "BootablesDbClient.h"
 #include "BootablesProcesses.h"
 #include "core/arcade/ArcadeMachine.h"
@@ -50,15 +49,4 @@ void ArcadeUtils::RegisterArcadeMachines()
 	{
 		BootablesDb::CClient::GetInstance().UnregisterBootable(inactiveArcadeDef);
 	}
-}
-
-void ArcadeUtils::BootArcadeMachine(CPS2VM* virtualMachine, const fs::path& arcadeDefFilename)
-{
-	ArcadeMachine::Boot(virtualMachine, arcadeDefFilename);
-
-#ifndef DEBUGGER_INCLUDED
-	virtualMachine->Resume();
-#endif
-
-	TryUpdateLastBootedTime(arcadeDefFilename);
 }

@@ -5,19 +5,19 @@
 #include "Types.h"
 #include "Singleton.h"
 #include "Profiler.h"
-#include "../PS2VM.h"
+#include "core/Core.h"
 
 class CStatsManager : public CSingleton<CStatsManager>
 {
 public:
-	void OnNewFrame(CPS2VM*);
+	void OnNewFrame(const Play::CCore::CPU_UTILISATION&);
 	void OnGsNewFrame(uint32);
 
 	static float ComputeCpuUsageRatio(int32 idleTicks, int32 totalTicks);
 
 	uint32 GetFrames();
 	uint32 GetDrawCalls();
-	CPS2VM::CPU_UTILISATION_INFO GetCpuUtilisationInfo();
+	Play::CCore::CPU_UTILISATION GetCpuUtilisationInfo();
 #ifdef PROFILE
 	std::string GetProfilingInfo();
 #endif
@@ -30,7 +30,7 @@ private:
 	uint32 m_frames = 0;
 	uint32 m_drawCalls = 0;
 
-	CPS2VM::CPU_UTILISATION_INFO m_cpuUtilisation;
+	Play::CCore::CPU_UTILISATION m_cpuUtilisation;
 
 #ifdef PROFILE
 	struct ZONEINFO

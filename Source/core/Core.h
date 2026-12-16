@@ -77,7 +77,9 @@ namespace Play
 		CCore(const CCore&) = delete;
 		CCore& operator=(const CCore&) = delete;
 
-		//Host handlers. Setting one replaces the previous one.
+		//Host handlers. Setting one replaces the previous one; an empty
+		//factory removes it. A new video handler takes over the previous
+		//one's state, so it can be changed while a game runs.
 		void SetVideoHandler(const CGSHandler::FactoryFunction&);
 		void SetInputHandler(const CPadHandler::FactoryFunction&);
 		void SetAudioHandler(const CSoundHandler::FactoryFunction&);
@@ -98,9 +100,24 @@ namespace Play
 		void Resume();
 		void Pause();
 		bool IsRunning() const;
+		//True once a program has been booted, until the next reset.
+		bool IsExecutableLoaded() const;
 
 		//Unlimited speed (true) or real time (false, the default).
 		void SetFrameRateUnlimited(bool);
+
+		//Applies changed preferences that the machine reads once (frame rate
+		//limit, SPU block count). Video handlers have their own
+		//NotifyPreferencesChanged.
+		void ReloadSettings();
+
+		//Light gun and touch screen input, for the arcade machines that have
+		//them. Positions are relative to the presented image, from 0 to 1.
+		bool HasGunListener() const;
+		void ReportGunPosition(float x, float y);
+		bool HasTouchListener() const;
+		void ReportTouchPosition(float x, float y);
+		void ReleaseScreenPosition();
 
 		//Save states. The futures complete once the emulation thread has
 		//saved or loaded; on failure, GetLastStateError() says why.
@@ -121,6 +138,13 @@ namespace Play
 
 		//Fires at the start of each vertical blank.
 		Event OnNewFrame;
+		//Fires when the running state changes: on the thread that called
+		//Resume() or Pause(), or on the emulation thread when the debugger
+		//stops at a breakpoint.
+		Event OnRunningStateChange;
+		//Fires when the EE loads a new executable (a boot, or a program
+		//loading another).
+		Event OnExecutableChange;
 		//Fires when the program exits: the EE program calls Exit, or the IOP
 		//module started by BootIopModule returns.
 		Event OnProgramExit;

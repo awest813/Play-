@@ -131,3 +131,53 @@ TEST_CASE("CCore signals when an IOP module returns")
 	fixture.m_core.Resume();
 	CHECK(fixture.WaitForExit());
 }
+
+TEST_CASE("CCore reports executable and running state changes")
+{
+	CCoreFixture fixture;
+	std::atomic<uint32> executableChanges = 0;
+	uint32 runningStateChanges = 0;
+	auto executableConnection = fixture.m_core.OnExecutableChange.Connect([&]() { executableChanges++; });
+	auto runningConnection = fixture.m_core.OnRunningStateChange.Connect([&]() { runningStateChanges++; });
+
+	CHECK_FALSE(fixture.m_core.IsExecutableLoaded());
+	REQUIRE(fixture.m_core.BootElf(GetBenchProgramPath("ee_int.elf")));
+	CHECK(fixture.m_core.IsExecutableLoaded());
+	CHECK(executableChanges >= 1);
+	CHECK(fixture.m_core.GetExecutableName() == "ee_int.elf");
+
+	fixture.m_core.Resume();
+	CHECK(runningStateChanges == 1);
+	//Already running: no change
+	fixture.m_core.Resume();
+	CHECK(runningStateChanges == 1);
+	fixture.m_core.Pause();
+	CHECK(runningStateChanges == 2);
+}
+
+TEST_CASE("CCore replaces and removes host handlers")
+{
+	CCoreFixture fixture;
+	REQUIRE(fixture.m_core.BootElf(GetBenchProgramPath("ee_int.elf")));
+	fixture.m_core.Resume();
+	REQUIRE(fixture.WaitForFrames(2));
+	fixture.m_core.Pause();
+
+	//Replacing the video handler keeps the machine running.
+	auto oldVideoHandler = fixture.m_core.GetVideoHandler();
+	fixture.m_core.SetVideoHandler(CGSH_Null::GetFactoryFunction());
+	CHECK(fixture.m_core.GetVideoHandler() != nullptr);
+	CHECK(fixture.m_core.GetVideoHandler() != oldVideoHandler);
+	fixture.m_core.Resume();
+	CHECK(fixture.WaitForFrames(fixture.m_frames + 2));
+	fixture.m_core.Pause();
+
+	fixture.m_core.SetAudioHandler(CSoundHandler::FactoryFunction());
+	CHECK(fixture.m_core.GetAudioHandler() == nullptr);
+	fixture.m_core.SetAudioHandler([]() { return new CNullSoundHandler(); });
+	CHECK(fixture.m_core.GetAudioHandler() != nullptr);
+
+	fixture.m_core.ReloadSettings();
+	CHECK_FALSE(fixture.m_core.HasGunListener());
+	CHECK_FALSE(fixture.m_core.HasTouchListener());
+}

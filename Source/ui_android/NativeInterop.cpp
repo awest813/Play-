@@ -117,7 +117,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeIntero
 	g_virtualMachine->Initialize();
 	g_virtualMachine->CreatePadHandler(CPH_Generic::GetFactoryFunction());
 #ifdef PROFILE
-	g_OnNewFrameConnection = g_virtualMachine->OnNewFrame.Connect(std::bind(&CStatsManager::OnNewFrame, &CStatsManager::GetInstance(), g_virtualMachine));
+	g_OnNewFrameConnection = g_virtualMachine->OnNewFrame.Connect([]() {
+		auto info = g_virtualMachine->GetCpuUtilisationInfo();
+		CStatsManager::GetInstance().OnNewFrame({info.eeTotalTicks, info.eeIdleTicks, info.iopTotalTicks, info.iopIdleTicks});
+	});
 #endif
 	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_VIDEO_GS_HANDLER, PREFERENCE_VALUE_VIDEO_GS_HANDLER_OPENGL);
 	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREF_AUDIO_ENABLEOUTPUT, true);

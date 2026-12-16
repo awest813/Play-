@@ -339,7 +339,10 @@ CPS2VM::NewFrameEvent::Connection g_newFrameConnection;
 
 	g_gsNewFrameConnection = g_virtualMachine->GetGSHandler()->OnNewFrame.Connect(std::bind(&CStatsManager::OnGsNewFrame, &CStatsManager::GetInstance(), std::placeholders::_1));
 #ifdef PROFILE
-	g_newFrameConnection = g_virtualMachine->OnNewFrame.Connect(std::bind(&CStatsManager::OnNewFrame, &CStatsManager::GetInstance(), g_virtualMachine));
+	g_newFrameConnection = g_virtualMachine->OnNewFrame.Connect([]() {
+		auto info = g_virtualMachine->GetCpuUtilisationInfo();
+		CStatsManager::GetInstance().OnNewFrame({info.eeTotalTicks, info.eeIdleTicks, info.iopTotalTicks, info.iopIdleTicks});
+	});
 #endif
 	self.fpsCounterTimer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(updateFpsCounter) userInfo:nil repeats:YES];
 }
