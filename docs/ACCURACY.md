@@ -1,0 +1,32 @@
+# Accuracy log
+
+This file records changes that make Play! behave more like real hardware,
+measured with the `ps2autotests` suite (`tests/ps2autotests`). Each test's
+`.expected` file was captured on a real PS2, and the AutoTest goldens
+(`tests/goldens/ps2autotests`) record what Play! currently does. A change in
+accuracy shows up as a golden that differs, and the change's commit updates
+that golden.
+
+The bar is the number of tests whose output matches `.expected`. Run:
+
+```
+build_cmake/build/bench/tools/AutoTest/autotest --outdir OUT \
+    --goldens tests/goldens/ps2autotests tests/ps2autotests/tests
+```
+
+| Change | Tests fixed | Matching (of 78) |
+|---|---|---|
+| Baseline (phase 2 end) | — | 47 |
+| VU `CLIP`: clamp the operands before comparing, since the PS2 has no NaN or infinity and treats exponent-255 values as large finite numbers | `vu/upper/clip` | 48 |
+| EE `LWR`: on 64-bit registers, sign-extend only when the whole word is loaded (aligned address) and keep the upper 32 bits otherwise | `cpu/ee/lsu` | 49 |
+
+## Known failures
+
+| Test | Cause | Plan |
+|---|---|---|
+| `cpu/ee/branchdelay`, `cpu/ee_fpu/branchdelay` | A branch in another branch's delay slot: the R5900 runs one instruction at the first target and then takes the second branch | Needs recompiler block changes (3.5) |
+| `cpu/ee_cop0/performance` | Performance counters only update between blocks | 3.5 |
+| `cpu/ee_fpu/*`, `cpu/ee_simd/*` | FPU rounding, clamping and flag differences | 3.4 |
+| `vu/lower/efu`, `vu/games/triace`, `cpu/vu0_macro/transfer` | EFU precision, last-bit rounding of the VU multiply/add | 3.2 |
+| `dma/vif/*` | VIF stall, `STMOD` and unpack edge cases | 3.3 |
+| `cpu/iop/lsudelay`, IOP kernel tests | IOP load delay and HLE kernel behaviour | Phase 4 |

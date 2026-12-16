@@ -139,6 +139,19 @@ extern "C" uint32 LWR_Proxy(uint32 address, uint32 rt, CMIPS* context)
 	return rt;
 }
 
+//LWR on 64-bit registers: the R5900 sign-extends the result only when the
+//whole word is loaded (address aligned). Otherwise the upper 32 bits keep
+//their value (ps2autotests cpu/ee/lsu, "lwr +1").
+extern "C" uint64 LWR64_Proxy(uint32 address, uint64 rt, CMIPS* context)
+{
+	uint32 low = LWR_Proxy(address, static_cast<uint32>(rt), context);
+	if((address & 0x03) == 0)
+	{
+		return static_cast<uint64>(static_cast<int64>(static_cast<int32>(low)));
+	}
+	return (rt & 0xFFFFFFFF00000000ULL) | low;
+}
+
 extern "C" uint64 LDL_Proxy(uint32 address, uint64 rt, CMIPS* context)
 {
 	uint32 alignedAddress = address & ~0x07;
@@ -647,16 +660,17 @@ void CMA_MIPSIV::LWR()
 	if(m_nRT == 0) return;
 
 	ComputeMemAccessAddrNoXlat();
+	if(m_regSize == MIPS_REGSIZE_64)
+	{
+		m_codeGen->PushRel64(offsetof(CMIPS, m_State.nGPR[m_nRT]));
+		m_codeGen->PushCtx();
+		m_codeGen->Call(reinterpret_cast<void*>(&LWR64_Proxy), 3, Jitter::CJitter::RETURN_VALUE_64);
+		m_codeGen->PullRel64(offsetof(CMIPS, m_State.nGPR[m_nRT]));
+		return;
+	}
 	m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[m_nRT].nV[0]));
 	m_codeGen->PushCtx();
 	m_codeGen->Call(reinterpret_cast<void*>(&LWR_Proxy), 3, Jitter::CJitter::RETURN_VALUE_32);
-
-	if(m_regSize == MIPS_REGSIZE_64)
-	{
-		m_codeGen->PushTop();
-		m_codeGen->SignExt();
-		m_codeGen->PullRel(offsetof(CMIPS, m_State.nGPR[m_nRT].nV[1]));
-	}
 	m_codeGen->PullRel(offsetof(CMIPS, m_State.nGPR[m_nRT].nV[0]));
 }
 

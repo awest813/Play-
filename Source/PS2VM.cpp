@@ -474,6 +474,7 @@ extern "C" uint32 LWL_Proxy(uint32, uint32, CMIPS*);
 extern "C" uint32 LWR_Proxy(uint32, uint32, CMIPS*);
 extern "C" uint64 LDL_Proxy(uint32, uint64, CMIPS*);
 extern "C" uint64 LDR_Proxy(uint32, uint64, CMIPS*);
+extern "C" uint64 LWR64_Proxy(uint32, uint64, CMIPS*);
 extern "C" void SWL_Proxy(uint32, uint32, CMIPS*);
 extern "C" void SWR_Proxy(uint32, uint32, CMIPS*);
 extern "C" void SDL_Proxy(uint32, uint64, CMIPS*);
@@ -503,6 +504,7 @@ static void RegisterWasmFunctions()
 	        {reinterpret_cast<uintptr_t>(&LWR_Proxy), "_LWR_Proxy", "iiii"},
 	        {reinterpret_cast<uintptr_t>(&LDL_Proxy), "_LDL_Proxy", "jiji"},
 	        {reinterpret_cast<uintptr_t>(&LDR_Proxy), "_LDR_Proxy", "jiji"},
+	        {reinterpret_cast<uintptr_t>(&LWR64_Proxy), "_LWR64_Proxy", "jiji"},
 	        {reinterpret_cast<uintptr_t>(&SWL_Proxy), "_SWL_Proxy", "viii"},
 	        {reinterpret_cast<uintptr_t>(&SWR_Proxy), "_SWR_Proxy", "viii"},
 	        {reinterpret_cast<uintptr_t>(&SDL_Proxy), "_SDL_Proxy", "viji"},

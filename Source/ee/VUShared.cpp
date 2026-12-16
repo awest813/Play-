@@ -829,7 +829,11 @@ void VUShared::CLIP(CMipsJitter* codeGen, uint8 nFs, uint8 nFt, uint32 relativeP
 	}
 	else
 	{
+		//The PS2 has no NaN or infinity: 0x7FFFFFFF is its largest number.
+		//Clamping to the largest IEEE number keeps the comparisons ordered
+		//as they are on the VU (ps2autotests vu/upper/clip, "0 x MAX").
 		codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2[nFs]));
+		codeGen->MD_ClampS();
 
 		//Upper bound
 		if(nFt == 0)
@@ -840,6 +844,7 @@ void VUShared::CLIP(CMipsJitter* codeGen, uint8 nFs, uint8 nFt, uint32 relativeP
 		{
 			PushBcElement(codeGen, offsetof(CMIPS, m_State.nCOP2[nFt].nV[3]));
 			codeGen->MD_AbsS();
+			codeGen->MD_ClampS();
 		}
 
 		//Lower bound
@@ -851,6 +856,7 @@ void VUShared::CLIP(CMipsJitter* codeGen, uint8 nFs, uint8 nFt, uint32 relativeP
 		{
 			PushBcElement(codeGen, offsetof(CMIPS, m_State.nCOP2[nFt].nV[3]));
 			codeGen->MD_AbsS();
+			codeGen->MD_ClampS();
 			codeGen->MD_NegS();
 		}
 
