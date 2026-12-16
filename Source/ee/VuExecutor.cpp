@@ -21,6 +21,14 @@ void CVuExecutor::SetBlockNoClamping(BlockNoClampingSet blockNoClamping)
 	m_blockNoClamping = std::move(blockNoClamping);
 }
 
+void CVuExecutor::SetAccurateAdd(bool accurateAdd)
+{
+	//Cached blocks were compiled with the old value, so they can't be reused
+	if(m_accurateAdd == accurateAdd) return;
+	m_accurateAdd = accurateAdd;
+	m_cachedBlocks.clear();
+}
+
 void CVuExecutor::Reset()
 {
 	m_cachedBlocks.clear();
@@ -82,6 +90,10 @@ BasicBlockPtr CVuExecutor::BlockFactory(CMIPS& context, uint32 begin, uint32 end
 	   blockNoClamping != std::end(m_blockNoClamping))
 	{
 		result->AddBlockCompileHints(VUShared::COMPILEHINT_NO_CLAMPING);
+	}
+	if(m_accurateAdd)
+	{
+		result->AddBlockCompileHints(VUShared::COMPILEHINT_ACCURATE_ADD);
 	}
 
 	result->Compile();

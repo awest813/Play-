@@ -3,6 +3,7 @@
 #include <fenv.h>
 #include "DefaultAppConfig.h"
 #include "FpUtils.h"
+#include "AccurateAddTest.h"
 #include "AddTest.h"
 #include "BranchTest.h"
 #include "DynamicStallTest.h"
@@ -33,6 +34,7 @@ typedef std::function<CTest*()> TestFactoryFunction;
 static const TestFactoryFunction s_factories[] =
 {
 	[]() { return new CAddTest(); },
+	[]() { return new CAccurateAddTest(); },
 	[]() { return new CBranchTest(); },
 	[]() { return new CDynamicStallTest(); },
 	[]() { return new CDynamicStallTest2(); },

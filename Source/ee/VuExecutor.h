@@ -13,6 +13,7 @@ public:
 	virtual ~CVuExecutor() = default;
 
 	void SetBlockNoClamping(BlockNoClampingSet);
+	void SetAccurateAdd(bool);
 
 	void Reset() override;
 
@@ -29,6 +30,8 @@ protected:
 	void PartitionFunction(uint32) override;
 
 	static const BLOCK_COMPILE_HINTS g_blockCompileHints[];
+
+	bool m_accurateAdd = false;
 	CachedBlockMap m_cachedBlocks;
 
 	BlockNoClampingSet m_blockNoClamping;

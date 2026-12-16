@@ -16,6 +16,7 @@ if (NOT TARGET PlayCore)
 endif()
 
 add_executable(VuTest
+	AccurateAddTest.cpp
 	AddTest.cpp
 	BranchTest.cpp
 	DynamicStallTest.cpp
@@ -43,6 +44,7 @@ add_executable(VuTest
 	TriAceTest.cpp
 	VuAssembler.cpp
 
+	AccurateAddTest.h
 	AddTest.h
 	BranchTest.h
 	DynamicStallTest.h

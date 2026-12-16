@@ -488,168 +488,301 @@ void VUShared::SetStatus(CMipsJitter* codeGen, size_t srcOffset)
 	codeGen->PullRel(offsetof(CMIPS, m_State.nCOP2DF));
 }
 
-void VUShared::ADD_base(CMipsJitter* codeGen, uint8 dest, size_t fd, size_t fs, size_t ft, bool expand, uint32 relativePipeTime, uint32 compileHints)
+//The VU adder truncates the smaller operand as it's aligned, keeping one bit
+//below the larger one's last bit, then truncates the sum (Ps2Float::Add).
+//Masking those bits off first makes the host's round-toward-zero addition
+//give the same result. For an exponent difference d, the smaller operand
+//keeps its bits from d - 1 up: mask = -(1 << (d - 1)), or the sign only when
+//d > 24. Consumes d (per lane), leaves the mask.
+static void PushAlignmentMask(CMipsJitter* codeGen)
 {
-	codeGen->MD_PushRel(fs);
-	if(UseClamping(compileHints))
+	codeGen->PushTop();
+	//k = clamp(d - 1, 0, 23)
+	codeGen->MD_PushCstExpandW(1U);
+	codeGen->MD_SubW();
+	codeGen->MD_PushCstExpandW(0U);
+	codeGen->MD_MaxW();
+	codeGen->MD_PushCstExpandW(23U);
+	codeGen->MD_MinW();
+	//2^k, through the float with exponent k
+	codeGen->MD_PushCstExpandW(127U);
+	codeGen->MD_AddW();
+	codeGen->MD_SllW(23);
+	codeGen->MD_ToInt32TruncateS();
+	//-(2^k)
+	codeGen->MD_PushCstExpandW(0U);
+	codeGen->Swap();
+	codeGen->MD_SubW();
+	//d > 24: keep the sign only
+	codeGen->Swap();
+	codeGen->MD_PushCstExpandW(24U);
+	codeGen->MD_CmpGtW();
+	codeGen->MD_Not();
+	codeGen->MD_PushCstExpandW(0x80000000U);
+	codeGen->MD_Or();
+	codeGen->MD_And();
+}
+
+static void PushExponent(CMipsJitter* codeGen)
+{
+	codeGen->MD_SrlW(23);
+	codeGen->MD_PushCstExpandW(0xFFU);
+	codeGen->MD_And();
+}
+
+void VUShared::EmitAdd(CMipsJitter* codeGen, const std::function<void()>& pushA, const std::function<void()>& pushB, bool isSub, uint32 compileHints)
+{
+	if(compileHints & COMPILEHINT_ACCURATE_ADD)
 	{
-		codeGen->MD_ClampS();
-	}
-	if(expand)
-	{
-		PushBcElement(codeGen, ft);
+		//dBA = exponent(B) - exponent(A)
+		pushB();
+		PushExponent(codeGen);
+		pushA();
+		PushExponent(codeGen);
+		codeGen->MD_SubW();
+		//mask for A (smaller when dBA > 0), then for B (dAB = -dBA)
+		codeGen->PushTop();
+		PushAlignmentMask(codeGen);
+		codeGen->Swap();
+		codeGen->MD_PushCstExpandW(0U);
+		codeGen->Swap();
+		codeGen->MD_SubW();
+		PushAlignmentMask(codeGen);
+		//A & maskA, B & maskB
+		codeGen->Swap();
+		pushA();
+		codeGen->MD_And();
+		codeGen->Swap();
+		pushB();
+		codeGen->MD_And();
 	}
 	else
 	{
-		codeGen->MD_PushRel(ft);
+		pushA();
+		pushB();
 	}
-	codeGen->MD_AddS();
+	if(isSub)
+	{
+		codeGen->MD_SubS();
+	}
+	else
+	{
+		codeGen->MD_AddS();
+	}
+}
+
+void VUShared::ADD_base(CMipsJitter* codeGen, uint8 dest, size_t fd, size_t fs, size_t ft, bool expand, uint32 relativePipeTime, uint32 compileHints)
+{
+	auto pushFt = [&]() {
+		if(expand)
+		{
+			PushBcElement(codeGen, ft);
+		}
+		else
+		{
+			codeGen->MD_PushRel(ft);
+		}
+	};
+	EmitAdd(
+	    codeGen, [&]() {
+		    codeGen->MD_PushRel(fs);
+		    if(UseClamping(compileHints))
+		    {
+			    codeGen->MD_ClampS();
+		    } },
+	    [&]() {
+		    pushFt();
+	    },
+	    false, compileHints);
 	PullVector(codeGen, dest, fd);
 	TestSZFlags(codeGen, dest, fd, relativePipeTime, compileHints);
 }
 
 void VUShared::ADDA_base(CMipsJitter* codeGen, uint8 dest, size_t fs, size_t ft, bool expand, uint32 relativePipeTime, uint32 compileHints)
 {
-	codeGen->MD_PushRel(fs);
-	if(expand)
-	{
-		PushBcElement(codeGen, ft);
-	}
-	else
-	{
-		codeGen->MD_PushRel(ft);
-	}
-	codeGen->MD_AddS();
+	auto pushFt = [&]() {
+		if(expand)
+		{
+			PushBcElement(codeGen, ft);
+		}
+		else
+		{
+			codeGen->MD_PushRel(ft);
+		}
+	};
+	EmitAdd(
+	    codeGen, [&]() { codeGen->MD_PushRel(fs); },
+	    [&]() {
+		    pushFt();
+	    },
+	    false, compileHints);
 	PullVector(codeGen, dest, offsetof(CMIPS, m_State.nCOP2A));
 	TestSZFlags(codeGen, dest, offsetof(CMIPS, m_State.nCOP2A), relativePipeTime, compileHints);
 }
 
 void VUShared::MADD_base(CMipsJitter* codeGen, uint8 dest, size_t fd, size_t fs, size_t ft, bool expand, uint32 relativePipeTime, uint32 compileHints)
 {
-	codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2A));
-	codeGen->MD_PushRel(fs);
-	//Clamping is needed by Baldur's Gate Deadly Alliance here because it multiplies junk values (potentially NaN/INF) by 0
-	if(UseClamping(compileHints))
-	{
-		codeGen->MD_ClampS();
-	}
-	if(expand)
-	{
-		PushBcElement(codeGen, ft);
-		if(UseClamping(compileHints))
+	auto pushFt = [&]() {
+		if(expand)
 		{
-			codeGen->MD_ClampS(); //Fatal Frame 1's door-blocking bug can be fixed by this
+			PushBcElement(codeGen, ft);
 		}
-	}
-	else
-	{
-		codeGen->MD_PushRel(ft);
-	}
-	codeGen->MD_MulS();
-	codeGen->MD_AddS();
+		else
+		{
+			codeGen->MD_PushRel(ft);
+		}
+	};
+	EmitAdd(
+	    codeGen, [&]() { codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2A)); },
+	    [&]() {
+		    codeGen->MD_PushRel(fs);
+		    //Clamping is needed by Baldur's Gate Deadly Alliance here because it multiplies junk values (potentially NaN/INF) by 0
+		    if(UseClamping(compileHints))
+		    {
+			    codeGen->MD_ClampS();
+		    }
+		    pushFt();
+		    if(expand && UseClamping(compileHints))
+		    {
+			    codeGen->MD_ClampS(); //Fatal Frame 1's door-blocking bug can be fixed by this
+		    }
+		    codeGen->MD_MulS();
+	    },
+	    false, compileHints);
 	PullVector(codeGen, dest, fd);
 	TestSZFlags(codeGen, dest, fd, relativePipeTime, compileHints);
 }
 
 void VUShared::MADDA_base(CMipsJitter* codeGen, uint8 dest, size_t fs, size_t ft, bool expand, uint32 relativePipeTime, uint32 compileHints)
 {
-	codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2A));
-	codeGen->MD_PushRel(fs);
-	if(UseClamping(compileHints))
-	{
-		//Clamping is needed by Dynasty Warriors 2 here because it multiplies junk values (potentially NaN/INF) by some other value
-		codeGen->MD_ClampS();
-	}
-	if(expand)
-	{
-		PushBcElement(codeGen, ft);
-	}
-	else
-	{
-		codeGen->MD_PushRel(ft);
-	}
-	if(UseClamping(compileHints))
-	{
-		codeGen->MD_ClampS();
-	}
-	codeGen->MD_MulS();
-	codeGen->MD_AddS();
+	auto pushFt = [&]() {
+		if(expand)
+		{
+			PushBcElement(codeGen, ft);
+		}
+		else
+		{
+			codeGen->MD_PushRel(ft);
+		}
+	};
+	EmitAdd(
+	    codeGen, [&]() { codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2A)); },
+	    [&]() {
+		    codeGen->MD_PushRel(fs);
+		    //Clamping is needed by Dynasty Warriors 2 here because it multiplies junk values (potentially NaN/INF) by some other value
+		    if(UseClamping(compileHints))
+		    {
+			    codeGen->MD_ClampS();
+		    }
+		    pushFt();
+		    if(UseClamping(compileHints))
+		    {
+			    codeGen->MD_ClampS();
+		    }
+		    codeGen->MD_MulS();
+	    },
+	    false, compileHints);
 	PullVector(codeGen, dest, offsetof(CMIPS, m_State.nCOP2A));
 	TestSZFlags(codeGen, dest, offsetof(CMIPS, m_State.nCOP2A), relativePipeTime, compileHints);
 }
 
 void VUShared::SUB_base(CMipsJitter* codeGen, uint8 dest, size_t fd, size_t fs, size_t ft, bool expand, uint32 relativePipeTime, uint32 compileHints)
 {
-	codeGen->MD_PushRel(fs);
-	if(UseClamping(compileHints))
-	{
-		codeGen->MD_ClampS();
-	}
-	if(expand)
-	{
-		PushBcElement(codeGen, ft);
-	}
-	else
-	{
-		codeGen->MD_PushRel(ft);
-	}
-	if(UseClamping(compileHints))
-	{
-		codeGen->MD_ClampS();
-	}
-	codeGen->MD_SubS();
+	auto pushFt = [&]() {
+		if(expand)
+		{
+			PushBcElement(codeGen, ft);
+		}
+		else
+		{
+			codeGen->MD_PushRel(ft);
+		}
+	};
+	EmitAdd(
+	    codeGen, [&]() {
+		    codeGen->MD_PushRel(fs);
+		    if(UseClamping(compileHints))
+		    {
+			    codeGen->MD_ClampS();
+		    } },
+	    [&]() {
+		    pushFt();
+		    if(UseClamping(compileHints))
+		    {
+			    codeGen->MD_ClampS();
+		    }
+	    },
+	    true, compileHints);
 	PullVector(codeGen, dest, fd);
 	TestSZFlags(codeGen, dest, fd, relativePipeTime, compileHints);
 }
 
 void VUShared::SUBA_base(CMipsJitter* codeGen, uint8 dest, size_t fs, size_t ft, bool expand, uint32 relativePipeTime, uint32 compileHints)
 {
-	codeGen->MD_PushRel(fs);
-	if(expand)
-	{
-		PushBcElement(codeGen, ft);
-	}
-	else
-	{
-		codeGen->MD_PushRel(ft);
-	}
-	codeGen->MD_SubS();
+	auto pushFt = [&]() {
+		if(expand)
+		{
+			PushBcElement(codeGen, ft);
+		}
+		else
+		{
+			codeGen->MD_PushRel(ft);
+		}
+	};
+	EmitAdd(
+	    codeGen, [&]() { codeGen->MD_PushRel(fs); },
+	    [&]() {
+		    pushFt();
+	    },
+	    true, compileHints);
 	PullVector(codeGen, dest, offsetof(CMIPS, m_State.nCOP2A));
 	TestSZFlags(codeGen, dest, offsetof(CMIPS, m_State.nCOP2A), relativePipeTime, compileHints);
 }
 
 void VUShared::MSUB_base(CMipsJitter* codeGen, uint8 dest, size_t fd, size_t fs, size_t ft, bool expand, uint32 relativePipeTime, uint32 compileHints)
 {
-	codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2A));
-	codeGen->MD_PushRel(fs);
-	if(expand)
-	{
-		PushBcElement(codeGen, ft);
-	}
-	else
-	{
-		codeGen->MD_PushRel(ft);
-	}
-	codeGen->MD_MulS();
-	codeGen->MD_SubS();
+	auto pushFt = [&]() {
+		if(expand)
+		{
+			PushBcElement(codeGen, ft);
+		}
+		else
+		{
+			codeGen->MD_PushRel(ft);
+		}
+	};
+	EmitAdd(
+	    codeGen, [&]() { codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2A)); },
+	    [&]() {
+		    codeGen->MD_PushRel(fs);
+		    pushFt();
+		    codeGen->MD_MulS();
+	    },
+	    true, compileHints);
 	PullVector(codeGen, dest, fd);
 	TestSZFlags(codeGen, dest, fd, relativePipeTime, compileHints);
 }
 
 void VUShared::MSUBA_base(CMipsJitter* codeGen, uint8 dest, size_t fs, size_t ft, bool expand, uint32 relativePipeTime, uint32 compileHints)
 {
-	codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2A));
-	codeGen->MD_PushRel(fs);
-	if(expand)
-	{
-		PushBcElement(codeGen, ft);
-	}
-	else
-	{
-		codeGen->MD_PushRel(ft);
-	}
-	codeGen->MD_MulS();
-	codeGen->MD_SubS();
+	auto pushFt = [&]() {
+		if(expand)
+		{
+			PushBcElement(codeGen, ft);
+		}
+		else
+		{
+			codeGen->MD_PushRel(ft);
+		}
+	};
+	EmitAdd(
+	    codeGen, [&]() { codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2A)); },
+	    [&]() {
+		    codeGen->MD_PushRel(fs);
+		    pushFt();
+		    codeGen->MD_MulS();
+	    },
+	    true, compileHints);
 	PullVector(codeGen, dest, offsetof(CMIPS, m_State.nCOP2A));
 	TestSZFlags(codeGen, dest, offsetof(CMIPS, m_State.nCOP2A), relativePipeTime, compileHints);
 }
@@ -823,10 +956,13 @@ void VUShared::ADDi(CMipsJitter* codeGen, uint8 nDest, uint8 nFd, uint8 nFs, uin
 	}
 	else
 	{
-		codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2[nFs]));
-		codeGen->PushRel(offsetof(CMIPS, m_State.nCOP2I));
-		codeGen->MD_ExpandW();
-		codeGen->MD_AddS();
+		EmitAdd(
+		    codeGen, [&]() { codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2[nFs])); },
+		    [&]() {
+			    codeGen->PushRel(offsetof(CMIPS, m_State.nCOP2I));
+			    codeGen->MD_ExpandW();
+		    },
+		    false, compileHints);
 		PullVector(codeGen, nDest, offsetof(CMIPS, m_State.nCOP2[nFd]));
 	}
 	TestSZFlags(codeGen, nDest, offsetof(CMIPS, m_State.nCOP2[nFd]), relativePipeTime, compileHints);

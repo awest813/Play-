@@ -81,6 +81,7 @@ include a fixed start-up cost of about 170M instructions (VM reset).
 | VIF V4-32 unpack fast path (no mask, mode 0, CL == WL): copy whole runs from the stream | `vu1_xform` | 1,296M | 1,178M | -9.1% (unpack: 124M to 12M) |
 | EE FPU `DIV.S`/`SQRT.S`/`RSQRT.S` through `Ps2Float` (exact hardware rounding) instead of inline host instructions. Accepted for correctness: the benchmark divides and takes a root for every particle every frame | `ee_fpu` | 2,912M | 3,133M | +7.6% |
 | `ps2.ee.fpuaccurate` on (opt-in): every EE FPU add/multiply through `Ps2Float`. The benchmark does about 41M multiplies in 35 frames | `ee_fpu` | 3,133M | about 8,300M | about 2.7× |
+| `ps2.vu.accurateadd` on (opt-in): masked SIMD adds in VU micro mode | `vu1_xform` | 1,186M | 1,460M | +23% |
 
 ## Real games
 

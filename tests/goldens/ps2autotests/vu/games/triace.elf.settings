@@ -1,0 +1,2 @@
+# Exact VU addition is opt-in (slower), and this test needs it.
+ps2.vu.accurateadd = true

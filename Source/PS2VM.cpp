@@ -11,6 +11,7 @@
 #include "PS2VM_Preferences.h"
 #include "ee/PS2OS.h"
 #include "ee/EeExecutor.h"
+#include "ee/VuExecutor.h"
 #include "Ps2Const.h"
 #include "iop/Iop_SifManPs2.h"
 #include "iop/UsbBuzzerDevice.h"
@@ -216,6 +217,9 @@ void CPS2VM::ReloadFrameRateLimitImpl()
 	if(m_ee)
 	{
 		static_cast<CEeExecutor*>(m_ee->m_EE.m_executor.get())->SetFpuAccurate(Play::Settings::Get(Play::Settings::FPU_ACCURATE));
+		bool vuAccurateAdd = Play::Settings::Get(Play::Settings::VU_ACCURATE_ADD);
+		static_cast<CVuExecutor*>(m_ee->m_vpu0->GetContext().m_executor.get())->SetAccurateAdd(vuAccurateAdd);
+		static_cast<CVuExecutor*>(m_ee->m_vpu1->GetContext().m_executor.get())->SetAccurateAdd(vuAccurateAdd);
 	}
 	m_frameLimiter.SetFrameRate(limitFrameRate ? vRefreshRate : 0);
 
