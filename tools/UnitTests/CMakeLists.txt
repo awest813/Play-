@@ -25,6 +25,7 @@ add_executable(PlayUnitTests
 	ArcadeDefinitionTests.cpp
 	CoreTests.cpp
 	EventSchedulerTests.cpp
+	TimerDeadlineTests.cpp
 	SettingsTests.cpp
 	Main.cpp
 	SaveStateTests.cpp

@@ -66,6 +66,11 @@ public:
 	void NotifyVBlankStart();
 	void NotifyVBlankEnd();
 
+	static constexpr uint64 NO_INTERRUPT = ~0ULL;
+	//EE ticks Count() needs to raise the next timer interrupt, or
+	//NO_INTERRUPT. The machine ends its slice there (exact event timing).
+	uint64 GetTicksUntilNextInterrupt() const;
+
 private:
 	enum
 	{
@@ -86,6 +91,9 @@ private:
 
 		uint32 clockRemain;
 	};
+
+	//EE ticks per count.
+	uint32 GetDivider(const TIMER&) const;
 
 	TIMER m_timer[MAX_TIMER];
 	CINTC& m_intc;

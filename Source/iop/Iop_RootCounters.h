@@ -37,6 +37,11 @@ namespace Iop
 
 		void Update(unsigned int);
 
+		static constexpr uint64 NO_INTERRUPT = ~0ULL;
+		//IOP ticks Update() needs to raise the next counter interrupt, or
+		//NO_INTERRUPT.
+		uint64 GetTicksUntilNextInterrupt() const;
+
 		uint32 ReadRegister(uint32);
 		uint32 WriteRegister(uint32, uint32);
 
@@ -107,6 +112,10 @@ namespace Iop
 		void DisassembleWrite(uint32, uint32);
 
 		static unsigned int GetCounterIdByAddress(uint32);
+		//IOP ticks per count.
+		uint32 GetClockRatio(unsigned int) const;
+		//The count at which the counter wraps and interrupts.
+		uint64 GetCounterMax(unsigned int) const;
 
 		COUNTER m_counter[MAX_COUNTERS];
 		unsigned int m_hsyncClocks;

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstring>
 #include <stdio.h>
 #include "Log.h"
@@ -33,27 +34,7 @@ void CTimer::Count(unsigned int ticks)
 		uint32 previousCount = timer.nCOUNT;
 		uint32 nextCount = timer.nCOUNT;
 
-		uint32 divider = 1;
-		//BUSCLOCK runs at half EE frequency
-		switch(timer.nMODE & MODE_CLOCK_SELECT)
-		{
-		case MODE_CLOCK_SELECT_BUSCLOCK:
-			divider = 1 * 2;
-			break;
-		case MODE_CLOCK_SELECT_BUSCLOCK16:
-			divider = 16 * 2;
-			break;
-		case MODE_CLOCK_SELECT_BUSCLOCK256:
-			divider = 256 * 2;
-			break;
-		case MODE_CLOCK_SELECT_EXTERNAL:
-		{
-			assert(m_gs);
-			uint32 hSyncFreq = m_gs->GetCrtHSyncFrequency();
-			divider = PS2::EE_CLOCK_FREQ / hSyncFreq;
-		}
-		break;
-		}
+		uint32 divider = GetDivider(timer);
 
 		//Compute increment
 		uint32 totalTicks = timer.clockRemain + ticks;
@@ -96,6 +77,57 @@ void CTimer::Count(unsigned int ticks)
 			m_intc.AssertLine(CINTC::INTC_LINE_TIMER0 + i);
 		}
 	}
+}
+
+uint32 CTimer::GetDivider(const TIMER& timer) const
+{
+	//BUSCLOCK runs at half EE frequency
+	switch(timer.nMODE & MODE_CLOCK_SELECT)
+	{
+	default:
+	case MODE_CLOCK_SELECT_BUSCLOCK:
+		return 1 * 2;
+	case MODE_CLOCK_SELECT_BUSCLOCK16:
+		return 16 * 2;
+	case MODE_CLOCK_SELECT_BUSCLOCK256:
+		return 256 * 2;
+	case MODE_CLOCK_SELECT_EXTERNAL:
+	{
+		assert(m_gs);
+		uint32 hSyncFreq = m_gs->GetCrtHSyncFrequency();
+		return PS2::EE_CLOCK_FREQ / hSyncFreq;
+	}
+	}
+}
+
+uint64 CTimer::GetTicksUntilNextInterrupt() const
+{
+	uint64 result = NO_INTERRUPT;
+	for(unsigned int i = 0; i < MAX_TIMER; i++)
+	{
+		const auto& timer = m_timer[i];
+		if(!(timer.nMODE & MODE_COUNT_ENABLE)) continue;
+		if(!(timer.nMODE & (MODE_EQUAL_INT_ENABLE | MODE_OVERFLOW_INT_ENABLE))) continue;
+		//Counts Count() needs, from the current count, to reach the event.
+		uint32 count = timer.nCOUNT & 0xFFFF;
+		uint64 counts = NO_INTERRUPT;
+		if(timer.nMODE & MODE_OVERFLOW_INT_ENABLE)
+		{
+			counts = 0x10000 - count;
+		}
+		if(timer.nMODE & MODE_EQUAL_INT_ENABLE)
+		{
+			uint32 compare = (timer.nCOMP == 0) ? 0x10000 : timer.nCOMP;
+			//Past the compare value, the count has to wrap around first.
+			uint64 compareCounts = (count < compare) ? (compare - count) : (0x10000 - count + compare);
+			counts = std::min(counts, compareCounts);
+		}
+		uint64 divider = GetDivider(timer);
+		uint64 ticks = counts * divider;
+		ticks = (ticks > timer.clockRemain) ? (ticks - timer.clockRemain) : 1;
+		result = std::min(result, ticks);
+	}
+	return result;
 }
 
 uint32 CTimer::GetRegister(uint32 nAddress)

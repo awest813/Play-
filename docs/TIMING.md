@@ -17,6 +17,15 @@ deterministic.
 | `spu_update` | 45 samples at 44.1 kHz (keeps the fraction of a cycle) | renders a block of SPU audio |
 | `hblank` | one scanline | raises hblank on the GS |
 | `vblank` | 90% of a frame on screen, then 10% in vblank | vblank start and end on the EE, IOP and GS, pad update, frame pacing |
+| `timer_deadline` | set before each slice | nothing: it ends the slice when the next EE timer or IOP root counter interrupt is due |
+
+The timers still count as the processors run and raise their own
+interrupts. `CTimer::GetTicksUntilNextInterrupt()` and
+`CRootCounters::GetTicksUntilNextInterrupt()` predict when that happens,
+using the same clock dividers as their counting (`PlayUnitTests` checks
+that they agree), so the slice can end there instead of up to 4800 cycles
+later. A counter set up in the middle of a slice is only seen at the next
+one.
 
 Periodic handlers schedule their next occurrence from their own scheduled
 time, not from the time they ran, so they do not drift.
@@ -46,6 +55,12 @@ event is saved as the ticks left before it.
 The AutoTest goldens (`tests/goldens`) record every run's final RAM and its
 output, so a timing change shows up there. Each change is reviewed here
 before the goldens are updated.
+
+### Timer deadlines (step 2.1)
+
+No record changed. The HLE EE kernel keeps a timer armed through most of
+each run, but its interrupts never fall inside a slice in this corpus, and
+no test arms an IOP root counter's interrupt.
 
 ### Exact event timing (step 2.1)
 

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <assert.h>
 #include <cstring>
 #include "Iop_RootCounters.h"
@@ -112,57 +113,79 @@ void CRootCounters::SaveState(Framework::CZipArchiveWriter& archive)
 	archive.InsertFile(std::move(registerFile));
 }
 
+uint32 CRootCounters::GetClockRatio(unsigned int i) const
+{
+	const auto& counter = m_counter[i];
+	if(i == 0 && counter.mode.clc)
+	{
+		return m_pixelClocks;
+	}
+	if(((i == 1) || (i == 3)) && counter.mode.clc)
+	{
+		return m_hsyncClocks;
+	}
+	if(i == 2 && (counter.mode.div != COUNTER_SCALE_1))
+	{
+		assert(counter.mode.div == COUNTER_SCALE_8);
+		return 8;
+	}
+	if(((i == 4) || (i == 5)) && (counter.mode.div != COUNTER_SCALE_1))
+	{
+		switch(counter.mode.div)
+		{
+		case COUNTER_SCALE_8:
+			return 8;
+		case COUNTER_SCALE_16:
+			return 16;
+		case COUNTER_SCALE_256:
+			return 256;
+		}
+	}
+	return 1;
+}
+
+uint64 CRootCounters::GetCounterMax(unsigned int i) const
+{
+	const auto& counter = m_counter[i];
+	if(g_counterSizes[i] == 16)
+	{
+		return counter.mode.tar ? static_cast<uint16>(counter.target) : 0xFFFF;
+	}
+	else
+	{
+		return counter.mode.tar ? counter.target : 0xFFFFFFFF;
+	}
+}
+
+uint64 CRootCounters::GetTicksUntilNextInterrupt() const
+{
+	uint64 result = NO_INTERRUPT;
+	for(unsigned int i = 0; i < MAX_COUNTERS; i++)
+	{
+		const auto& counter = m_counter[i];
+		if(i == 2 && counter.mode.en) continue;
+		if(!(counter.mode.iq1 && counter.mode.iq2)) continue;
+		uint64 counterMax = GetCounterMax(i);
+		uint64 counts = (counter.count < counterMax) ? (counterMax - counter.count) : 0;
+		uint64 ticks = counts * GetClockRatio(i);
+		ticks = (ticks > counter.clockRemain) ? (ticks - counter.clockRemain) : 1;
+		result = std::min(result, ticks);
+	}
+	return result;
+}
+
 void CRootCounters::Update(unsigned int ticks)
 {
 	for(unsigned int i = 0; i < MAX_COUNTERS; i++)
 	{
 		auto& counter = m_counter[i];
 		if(i == 2 && counter.mode.en) continue;
-		//Compute count increment
-		uint32 clockRatio = 1;
-		if(i == 0 && counter.mode.clc)
-		{
-			clockRatio = m_pixelClocks;
-		}
-		if(((i == 1) || (i == 3)) && counter.mode.clc)
-		{
-			clockRatio = m_hsyncClocks;
-		}
-		if(i == 2 && (counter.mode.div != COUNTER_SCALE_1))
-		{
-			assert(counter.mode.div == COUNTER_SCALE_8);
-			clockRatio = 8;
-		}
-		if(
-		    ((i == 4) || (i == 5)) &&
-		    (counter.mode.div != COUNTER_SCALE_1))
-		{
-			switch(counter.mode.div)
-			{
-			case COUNTER_SCALE_8:
-				clockRatio = 8;
-				break;
-			case COUNTER_SCALE_16:
-				clockRatio = 16;
-				break;
-			case COUNTER_SCALE_256:
-				clockRatio = 256;
-				break;
-			}
-		}
+		uint32 clockRatio = GetClockRatio(i);
 		uint32 totalTicks = counter.clockRemain + ticks;
 		uint64 countAdd = totalTicks / clockRatio;
 		counter.clockRemain = totalTicks % clockRatio;
 		//Update count
-		uint64 counterMax = 0;
-		if(g_counterSizes[i] == 16)
-		{
-			counterMax = counter.mode.tar ? static_cast<uint16>(counter.target) : 0xFFFF;
-		}
-		else
-		{
-			counterMax = counter.mode.tar ? counter.target : 0xFFFFFFFF;
-		}
+		uint64 counterMax = GetCounterMax(i);
 		uint64 counterTemp = static_cast<uint64>(counter.count) + countAdd;
 		if(counterTemp >= counterMax)
 		{

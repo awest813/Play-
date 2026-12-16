@@ -1039,11 +1039,37 @@ void CPS2VM::RegisterEvents()
 	m_spuUpdateEvent = m_scheduler.RegisterEvent("spu_update", [this]() { OnSpuUpdateEvent(); });
 	m_hblankEvent = m_scheduler.RegisterEvent("hblank", [this]() { OnHBlankEvent(); });
 	m_vblankEvent = m_scheduler.RegisterEvent("vblank", [this]() { OnVBlankEvent(); });
+	//The EE timers and IOP counters raise their interrupts as they count;
+	//this event only ends the slice when the next one is due.
+	m_timerDeadlineEvent = m_scheduler.RegisterEvent("timer_deadline", []() {});
 }
 
 void CPS2VM::ScheduleSpuUpdate()
 {
 	m_scheduler.Schedule(m_spuUpdateEvent, m_spuUpdateTime + ((m_spuUpdateTimeFraction != 0) ? 1 : 0));
+}
+
+void CPS2VM::ScheduleTimerDeadline()
+{
+	uint64 eeTicks = m_ee->m_timer.GetTicksUntilNextInterrupt();
+	uint64 iopTicks = m_iop->m_counters.GetTicksUntilNextInterrupt();
+	if(iopTicks != Iop::CRootCounters::NO_INTERRUPT)
+	{
+		//The IOP still has to run the ticks it is owed or has run ahead by.
+		int64 neededIopTicks = std::max<int64>(1, static_cast<int64>(std::min<uint64>(iopTicks, 1ULL << 32)) - m_iopExecutionTicks);
+		//EE ticks after which the IOP is owed that many ticks (see EmuThread).
+		uint64 target = static_cast<uint64>(neededIopTicks) * 8 * m_eeFreqScaleNumerator;
+		uint64 iopEeTicks = (target > m_iopTickRemainder) ? ((target - m_iopTickRemainder + m_eeFreqScaleDenominator - 1) / m_eeFreqScaleDenominator) : 1;
+		eeTicks = std::min(eeTicks, iopEeTicks);
+	}
+	if(eeTicks == CTimer::NO_INTERRUPT)
+	{
+		m_scheduler.Cancel(m_timerDeadlineEvent);
+	}
+	else
+	{
+		m_scheduler.ScheduleIn(m_timerDeadlineEvent, static_cast<int64>(std::min<uint64>(eeTicks, 1ULL << 32)));
+	}
 }
 
 void CPS2VM::OnSpuUpdateEvent()
@@ -1145,6 +1171,7 @@ void CPS2VM::EmuThread()
 			{
 				if(m_exactEventTiming)
 				{
+					ScheduleTimerDeadline();
 					//Run up to the next event, at most one step. The time an
 					//earlier slice overran by is already on the clock.
 					int64 ticksUntilNextEvent = m_scheduler.GetTicksUntilNextEvent();

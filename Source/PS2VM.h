@@ -179,6 +179,7 @@ private:
 	void OnSpuUpdateEvent();
 	void OnHBlankEvent();
 	void OnVBlankEvent();
+	void ScheduleTimerDeadline();
 
 	void SetIopOpticalMedia(COpticalMedia*);
 
@@ -203,6 +204,7 @@ private:
 	CEventScheduler::EVENT_ID m_spuUpdateEvent = 0;
 	CEventScheduler::EVENT_ID m_hblankEvent = 0;
 	CEventScheduler::EVENT_ID m_vblankEvent = 0;
+	CEventScheduler::EVENT_ID m_timerDeadlineEvent = 0;
 	//Exact time of the next SPU update: SPU updates come every
 	//m_spuUpdateTicksTotal, a period with a fraction of a cycle. The event
 	//fires at this time rounded up.
