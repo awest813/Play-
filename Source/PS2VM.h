@@ -77,6 +77,15 @@ public:
 	std::future<bool> SaveState(const fs::path&);
 	std::future<bool> LoadState(const fs::path&);
 
+	//Save or load a state synchronously, on the calling thread. Only for a
+	//frontend that calls them while the emulation thread is stopped between
+	//frames (libretro); others use SaveState and LoadState above.
+	bool SaveStateToStream(Framework::CStream&);
+	bool LoadStateFromStream(Framework::CStream&);
+
+	//Why the last save or load failed, for the user.
+	std::string GetLastStateError() const;
+
 	CPU_UTILISATION_INFO GetCpuUtilisationInfo() const;
 
 #ifdef DEBUGGER_INCLUDED
@@ -120,6 +129,8 @@ protected:
 	bool SaveVMState(const fs::path&);
 	bool LoadVMState(const fs::path&);
 
+	std::string m_lastStateError;
+
 	CMailBox m_mailBox;
 
 private:
@@ -127,6 +138,9 @@ private:
 
 	void ResetVM();
 	void DestroyVM();
+
+	void SaveVMStateImpl(Framework::CStream&);
+	void LoadVMStateImpl(Framework::CStream&);
 
 	void SaveVmTimingState(Framework::CZipArchiveWriter&);
 	void LoadVmTimingState(Framework::CZipArchiveReader&);

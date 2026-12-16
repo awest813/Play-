@@ -16,6 +16,7 @@
 #include "StdStream.h"
 #include "StdStreamUtils.h"
 #include "states/MemoryStateFile.h"
+#include "states/StateManifest.h"
 #include "zip/ZipArchiveWriter.h"
 #include "zip/ZipArchiveReader.h"
 #include "xml/Node.h"
@@ -542,71 +543,142 @@ void CPS2VM::DestroyVM()
 	CDROM0_Reset();
 }
 
-bool CPS2VM::SaveVMState(const fs::path& statePath)
+std::string CPS2VM::GetLastStateError() const
 {
-	if(m_ee->m_gs == NULL)
-	{
-		printf("PS2VM: GS Handler was not instancied. Cannot save state.\r\n");
-		return false;
-	}
+	return m_lastStateError;
+}
 
+bool CPS2VM::SaveStateToStream(Framework::CStream& stream)
+{
+	m_lastStateError.clear();
 	try
 	{
-		auto stateStream = Framework::CreateOutputStdStream(statePath.native());
-		Framework::CZipArchiveWriter archive;
-
-		m_ee->SaveState(archive);
-		m_iop->SaveState(archive);
-		m_ee->m_gs->SaveState(archive);
-		SaveVmTimingState(archive);
-
-		archive.Write(stateStream);
+		SaveVMStateImpl(stream);
+		return true;
+	}
+	catch(const std::exception& exception)
+	{
+		m_lastStateError = exception.what();
 	}
 	catch(...)
 	{
+		m_lastStateError = "Unknown error.";
+	}
+	return false;
+}
+
+bool CPS2VM::LoadStateFromStream(Framework::CStream& stream)
+{
+	m_lastStateError.clear();
+	try
+	{
+		LoadVMStateImpl(stream);
+	}
+	catch(const std::exception& exception)
+	{
+		m_lastStateError = exception.what();
 		return false;
 	}
+	catch(...)
+	{
+		m_lastStateError = "Unknown error.";
+		return false;
+	}
+	OnMachineStateChange();
+	return true;
+}
 
+bool CPS2VM::SaveVMState(const fs::path& statePath)
+{
+	m_lastStateError.clear();
+	try
+	{
+		auto stateStream = Framework::CreateOutputStdStream(statePath.native());
+		SaveVMStateImpl(stateStream);
+	}
+	catch(const std::exception& exception)
+	{
+		m_lastStateError = exception.what();
+		CLog::GetInstance().Warn(LOG_NAME, "Failed to save state '%s': %s\n", statePath.string().c_str(), exception.what());
+		return false;
+	}
 	return true;
 }
 
 bool CPS2VM::LoadVMState(const fs::path& statePath)
 {
-	if(m_ee->m_gs == NULL)
-	{
-		printf("PS2VM: GS Handler was not instancied. Cannot load state.\r\n");
-		return false;
-	}
-
+	m_lastStateError.clear();
 	try
 	{
 		auto stateStream = Framework::CreateInputStdStream(statePath.native());
-		Framework::CZipArchiveReader archive(stateStream);
-
-		try
-		{
-			m_ee->LoadState(archive);
-			m_iop->LoadState(archive);
-			m_ee->m_gs->LoadState(archive);
-			LoadVmTimingState(archive);
-
-			ReloadFrameRateLimit();
-		}
-		catch(...)
-		{
-			//Any error that occurs in the previous block is critical
-			PauseImpl();
-			throw;
-		}
+		LoadVMStateImpl(stateStream);
 	}
-	catch(...)
+	catch(const StateManifest::CIncompatibleStateException& exception)
 	{
+		//Refused before anything was loaded: the machine is as it was.
+		m_lastStateError = exception.what();
+		CLog::GetInstance().Warn(LOG_NAME, "Refused state '%s': %s\n", statePath.string().c_str(), exception.what());
+		return false;
+	}
+	catch(const std::exception& exception)
+	{
+		//The machine may be partly loaded, so it can't go on running.
+		PauseImpl();
+		m_lastStateError = exception.what();
+		CLog::GetInstance().Warn(LOG_NAME, "Failed to load state '%s': %s\n", statePath.string().c_str(), exception.what());
 		return false;
 	}
 
 	OnMachineStateChange();
 
 	return true;
+}
+
+void CPS2VM::SaveVMStateImpl(Framework::CStream& stream)
+{
+	if(!m_ee->m_gs)
+	{
+		throw std::runtime_error("No GS handler: cannot save a state.");
+	}
+
+	Framework::CZipArchiveWriter archive;
+	StateManifest::Write(archive, StateManifest::MakeCurrent(m_ee->m_os->GetExecutableName()));
+	m_ee->SaveState(archive);
+	m_iop->SaveState(archive);
+	m_ee->m_gs->SaveState(archive);
+	SaveVmTimingState(archive);
+	archive.Write(stream);
+}
+
+void CPS2VM::LoadVMStateImpl(Framework::CStream& stream)
+{
+	if(!m_ee->m_gs)
+	{
+		//Nothing was changed yet, so this counts as a refusal.
+		throw StateManifest::CIncompatibleStateException("No GS handler: cannot load a state.");
+	}
+
+	Framework::CZipArchiveReader archive(stream);
+
+	//Check the whole state can be read before changing anything.
+	auto manifest = StateManifest::Read(archive);
+	StateManifest::CheckCompatibility(manifest);
+	const char* executableName = m_ee->m_os->GetExecutableName();
+	if(!manifest.gameId.empty() && manifest.gameId != executableName)
+	{
+		CLog::GetInstance().Warn(LOG_NAME, "Loading a state made with '%s' while '%s' is running.\n",
+		                         manifest.gameId.c_str(), executableName);
+	}
+
+	m_ee->LoadState(archive);
+	m_iop->LoadState(archive);
+	m_ee->m_gs->LoadState(archive);
+	//v1 states saved by the libretro core have no timing section: keep the current timing.
+	if((manifest.formatVersion >= 2) || archive.GetFileHeader(STATE_VM_TIMING_XML))
+	{
+		LoadVmTimingState(archive);
+	}
+	ReloadFrameRateLimit();
 }
 
 void CPS2VM::SaveVmTimingState(Framework::CZipArchiveWriter& archive)

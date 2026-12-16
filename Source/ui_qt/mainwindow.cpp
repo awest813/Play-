@@ -697,7 +697,7 @@ void MainWindow::saveState(int stateSlot)
 		                                                         }
 		                                                         else
 		                                                         {
-			                                                         m_msgLabel->setText(QString("Error saving state to slot %1.").arg(stateSlot));
+			                                                         m_msgLabel->setText(QString("Error saving state to slot %1: %2").arg(stateSlot).arg(QString::fromStdString(m_virtualMachine->GetLastStateError())));
 		                                                         }
 	                                                         });
 }
@@ -717,7 +717,7 @@ void MainWindow::loadState(int stateSlot)
 		                                                         }
 		                                                         else
 		                                                         {
-			                                                         m_msgLabel->setText(QString("Error loading state from slot %1.").arg(stateSlot));
+			                                                         m_msgLabel->setText(QString("Error loading state from slot %1: %2").arg(stateSlot).arg(QString::fromStdString(m_virtualMachine->GetLastStateError())));
 		                                                         }
 	                                                         });
 }

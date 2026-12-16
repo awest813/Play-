@@ -153,7 +153,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeIntero
 	if(!resultFuture.get())
 	{
 		jclass exceptionClass = env->FindClass("java/lang/Exception");
-		env->ThrowNew(exceptionClass, "LoadState failed.");
+		auto message = "LoadState failed: " + g_virtualMachine->GetLastStateError();
+		env->ThrowNew(exceptionClass, message.c_str());
 		return;
 	}
 }
@@ -167,7 +168,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeIntero
 	if(!resultFuture.get())
 	{
 		jclass exceptionClass = env->FindClass("java/lang/Exception");
-		env->ThrowNew(exceptionClass, "SaveState failed.");
+		auto message = "SaveState failed: " + g_virtualMachine->GetLastStateError();
+		env->ThrowNew(exceptionClass, message.c_str());
 		return;
 	}
 }

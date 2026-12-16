@@ -253,13 +253,16 @@ bool retro_serialize(void* data, size_t size)
 	try
 	{
 		Framework::CMemStream stateStream;
-		Framework::CZipArchiveWriter archive;
-
-		m_virtualMachine->m_ee->SaveState(archive);
-		m_virtualMachine->m_iop->SaveState(archive);
-		m_virtualMachine->m_ee->m_gs->SaveState(archive);
-
-		archive.Write(stateStream);
+		if(!m_virtualMachine->SaveStateToStream(stateStream))
+		{
+			CLog::GetInstance().Warn(LOG_NAME, "Failed to save state: %s\n", m_virtualMachine->GetLastStateError().c_str());
+			return false;
+		}
+		if(stateStream.GetSize() > size)
+		{
+			CLog::GetInstance().Warn(LOG_NAME, "State is larger than the serialization buffer.\n");
+			return false;
+		}
 		stateStream.Seek(0, Framework::STREAM_SEEK_DIRECTION::STREAM_SEEK_SET);
 		stateStream.Read(data, size);
 	}
@@ -275,29 +278,12 @@ bool retro_unserialize(const void* data, size_t size)
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
-	try
+	Framework::CPtrStream stateStream(data, size);
+	if(!m_virtualMachine->LoadStateFromStream(stateStream))
 	{
-		Framework::CPtrStream stateStream(data, size);
-		Framework::CZipArchiveReader archive(stateStream);
-
-		try
-		{
-			m_virtualMachine->m_ee->LoadState(archive);
-			m_virtualMachine->m_iop->LoadState(archive);
-			m_virtualMachine->m_ee->m_gs->LoadState(archive);
-		}
-		catch(...)
-		{
-			//Any error that occurs in the previous block is critical
-			throw;
-		}
-	}
-	catch(...)
-	{
+		CLog::GetInstance().Warn(LOG_NAME, "Failed to load state: %s\n", m_virtualMachine->GetLastStateError().c_str());
 		return false;
 	}
-
-	m_virtualMachine->OnMachineStateChange();
 	return true;
 }
 

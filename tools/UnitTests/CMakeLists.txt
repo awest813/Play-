@@ -23,9 +23,14 @@ endif()
 # Unit tests for core code, written with doctest. Add a .cpp file per area.
 add_executable(PlayUnitTests
 	Main.cpp
+	SaveStateTests.cpp
+	StateManifestTests.cpp
 	StringFormatTests.cpp
+	TestEnvironment.h
 )
 target_link_libraries(PlayUnitTests PlayCore doctest)
 target_include_directories(PlayUnitTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../deps/Framework/include)
+target_compile_definitions(PlayUnitTests PRIVATE PLAY_TEST_BENCH_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench"
+	PLAY_TEST_STATES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/states")
 
 add_test(NAME PlayUnitTests COMMAND PlayUnitTests)
