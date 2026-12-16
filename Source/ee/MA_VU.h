@@ -270,6 +270,8 @@ private:
 
 		void ApplySumSeries(size_t, const uint32*, const unsigned int*, unsigned int);
 		void GenerateEATAN();
+		void PushEfuOperand(size_t);
+		void PullEfuResult(size_t);
 
 		//General
 		void LQ();
@@ -336,6 +338,7 @@ private:
 		void ERSADD();
 		void EATANxz();
 		void ERSQRT();
+		void EATAN();
 
 		//Vector2
 		void LQD();

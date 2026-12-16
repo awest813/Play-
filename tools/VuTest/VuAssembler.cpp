@@ -282,6 +282,22 @@ uint32 CVuAssembler::Lower::DIV(VF_REGISTER fs, FVF fsf, VF_REGISTER ft, FVF ftf
 	return result;
 }
 
+uint32 CVuAssembler::Lower::EATAN(VF_REGISTER fs, FVF fsf)
+{
+	uint32 result = 0x800007FD;
+	result |= (fsf << 21);
+	result |= (fs << 11);
+	return result;
+}
+
+uint32 CVuAssembler::Lower::ESQRT(VF_REGISTER fs, FVF fsf)
+{
+	uint32 result = 0x800007BC;
+	result |= (fsf << 21);
+	result |= (fs << 11);
+	return result;
+}
+
 uint32 CVuAssembler::Lower::ERLENG(VF_REGISTER fs)
 {
 	uint32 result = 0x81C0073F;
@@ -424,6 +440,14 @@ uint32 CVuAssembler::Lower::SQ(DEST dest, VF_REGISTER fs, uint16 imm, VI_REGISTE
 	result |= (fs << 11);
 	result |= (it << 16);
 	result |= (dest << 21);
+	return result;
+}
+
+uint32 CVuAssembler::Lower::MFP(DEST dest, VF_REGISTER ft)
+{
+	uint32 result = 0x8000067C;
+	result |= (dest << 21);
+	result |= (ft << 16);
 	return result;
 }
 

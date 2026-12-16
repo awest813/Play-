@@ -714,7 +714,7 @@ INSTRUCTION CMA_VU::CLower::m_cReflVX1[32] =
 	{	"ERSADD",	NULL,			CopyMnemonic,		ReflOpPFs,			NULL,				NULL			},
 	{	"EATANxz",	NULL,			CopyMnemonic,		ReflOpPFs,			NULL,				NULL			},
 	{	"ERSQRT",	NULL,			CopyMnemonic,		ReflOpPFsf,			NULL,				NULL			},
-	{	NULL,		NULL,			NULL,				NULL,				NULL,				NULL			},
+	{	"EATAN",	NULL,			CopyMnemonic,		ReflOpPFsf,			NULL,				NULL			},
 };
 
 INSTRUCTION CMA_VU::CLower::m_cReflVX2[32] =
@@ -1098,7 +1098,7 @@ VUINSTRUCTION CMA_VU::CLower::m_cVuReflVX1[32] =
 	{	"ERSADD",	NULL,			ReflOpAffWrPRdFs	},
 	{	"EATANxz",	NULL,			ReflOpAffWrPRdFs	},
 	{	"ERSQRT",	NULL,			ReflOpAffWrPRdFsf	},
-	{	NULL,		NULL,			NULL				},
+	{	"EATAN",	NULL,			ReflOpAffWrPRdFsf	},
 };
 
 VUINSTRUCTION CMA_VU::CLower::m_cVuReflVX2[32] =

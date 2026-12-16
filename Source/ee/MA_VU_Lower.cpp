@@ -108,10 +108,45 @@ void CMA_VU::CLower::ApplySumSeries(size_t target, const uint32* seriesConstants
 	}
 }
 
+//The PS2 has no NaN or infinity: values with an exponent of 255 are large
+//finite numbers. EFU operands are clamped so the host computes with finite
+//values, and results that overflow saturate to +/-0x7FFFFFFF as on hardware
+//(ps2autotests vu/lower/efu).
+void CMA_VU::CLower::PushEfuOperand(size_t offset)
+{
+	m_codeGen->FP_PushRel32(offset);
+	m_codeGen->FP_ClampS();
+}
+
+void CMA_VU::CLower::PullEfuResult(size_t offset)
+{
+	m_codeGen->FP_PullRel32(offset);
+
+	//r |= -((r & 0x7F800000) == 0x7F800000) & 0x7FFFFFFF
+	m_codeGen->PushRel(offset);
+	m_codeGen->PushTop();
+	m_codeGen->PushCst(0x7F800000);
+	m_codeGen->And();
+	m_codeGen->PushCst(0x7F800000);
+	m_codeGen->Cmp(Jitter::CONDITION_EQ);
+	m_codeGen->PushCst(0);
+	m_codeGen->Swap();
+	m_codeGen->Sub();
+	m_codeGen->PushCst(0x7FFFFFFF);
+	m_codeGen->And();
+	m_codeGen->Or();
+	m_codeGen->PullRel(offset);
+}
+
 void CMA_VU::CLower::GenerateEATAN()
 {
 	auto destination = VUShared::g_pipeInfoP.heldValue;
 	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_EATAN, m_relativePipeTime);
+
+	//t can be out of range (e.g. when y + x is 0)
+	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2T));
+	m_codeGen->FP_ClampS();
+	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP2T));
 
 	static const uint32 pi4 = 0x3F490FDB;
 	const unsigned int seriesLength = 8;
@@ -146,7 +181,7 @@ void CMA_VU::CLower::GenerateEATAN()
 		m_codeGen->FP_AddS();
 	}
 
-	m_codeGen->FP_PullRel32(destination);
+	PullEfuResult(destination);
 }
 
 //////////////////////////////////////////////////
@@ -649,15 +684,15 @@ void CMA_VU::CLower::ESADD()
 	///////////////////////////////////////////////////
 	//Raise all components to the power of 2
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
 	m_codeGen->PushTop();
 	m_codeGen->FP_MulS();
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
 	m_codeGen->PushTop();
 	m_codeGen->FP_MulS();
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
 	m_codeGen->PushTop();
 	m_codeGen->FP_MulS();
 
@@ -667,19 +702,19 @@ void CMA_VU::CLower::ESADD()
 	m_codeGen->FP_AddS();
 	m_codeGen->FP_AddS();
 
-	m_codeGen->FP_PullRel32(destination);
+	PullEfuResult(destination);
 }
 
 //1D
 void CMA_VU::CLower::EATANxy()
 {
 	//Compute t = (y - x) / (y + x)
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
 	m_codeGen->FP_SubS();
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
 	m_codeGen->FP_AddS();
 
 	m_codeGen->FP_DivS();
@@ -694,9 +729,11 @@ void CMA_VU::CLower::ESQRT()
 	auto destination = VUShared::g_pipeInfoP.heldValue;
 	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ESQRT, m_relativePipeTime);
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
+	//The square root is taken of the absolute value
+	m_codeGen->FP_AbsS();
 	m_codeGen->FP_SqrtS();
-	m_codeGen->FP_PullRel32(destination);
+	PullEfuResult(destination);
 }
 
 //1F
@@ -721,10 +758,12 @@ void CMA_VU::CLower::ESIN()
 	        7,
 	        9};
 
-	ApplySumSeries(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]),
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
+	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP2T));
+	ApplySumSeries(offsetof(CMIPS, m_State.nCOP2T),
 	               seriesConstants, seriesExponents, seriesLength);
 
-	m_codeGen->FP_PullRel32(destination);
+	PullEfuResult(destination);
 }
 
 //////////////////////////////////////////////////
@@ -785,15 +824,15 @@ void CMA_VU::CLower::ERSADD()
 	///////////////////////////////////////////////////
 	//Raise all components to the power of 2
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
 	m_codeGen->PushTop();
 	m_codeGen->FP_MulS();
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
 	m_codeGen->PushTop();
 	m_codeGen->FP_MulS();
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
 	m_codeGen->PushTop();
 	m_codeGen->FP_MulS();
 
@@ -808,19 +847,19 @@ void CMA_VU::CLower::ERSADD()
 
 	m_codeGen->FP_RcplS();
 
-	m_codeGen->FP_PullRel32(destination);
+	PullEfuResult(destination);
 }
 
 //1D
 void CMA_VU::CLower::EATANxz()
 {
 	//Compute t = (z - x) / (z + x)
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
 	m_codeGen->FP_SubS();
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
 	m_codeGen->FP_AddS();
 
 	m_codeGen->FP_DivS();
@@ -835,9 +874,29 @@ void CMA_VU::CLower::ERSQRT()
 	auto destination = VUShared::g_pipeInfoP.heldValue;
 	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ERSQRT, m_relativePipeTime);
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
+	//The square root is taken of the absolute value
+	m_codeGen->FP_AbsS();
 	m_codeGen->FP_RsqrtS();
-	m_codeGen->FP_PullRel32(destination);
+	PullEfuResult(destination);
+}
+
+//1F
+void CMA_VU::CLower::EATAN()
+{
+	//Compute t = (x - 1) / (x + 1)
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
+	m_codeGen->FP_PushCst32(1.0f);
+	m_codeGen->FP_SubS();
+
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
+	m_codeGen->FP_PushCst32(1.0f);
+	m_codeGen->FP_AddS();
+
+	m_codeGen->FP_DivS();
+	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP2T));
+
+	GenerateEATAN();
 }
 
 //////////////////////////////////////////////////
@@ -877,15 +936,15 @@ void CMA_VU::CLower::ELENG()
 	///////////////////////////////////////////////////
 	//Raise all components to the power of 2
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
 	m_codeGen->PushTop();
 	m_codeGen->FP_MulS();
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
 	m_codeGen->PushTop();
 	m_codeGen->FP_MulS();
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
 	m_codeGen->PushTop();
 	m_codeGen->FP_MulS();
 
@@ -900,7 +959,7 @@ void CMA_VU::CLower::ELENG()
 
 	m_codeGen->FP_SqrtS();
 
-	m_codeGen->FP_PullRel32(destination);
+	PullEfuResult(destination);
 }
 
 //1D
@@ -909,16 +968,16 @@ void CMA_VU::CLower::ESUM()
 	auto destination = VUShared::g_pipeInfoP.heldValue;
 	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ESUM, m_relativePipeTime);
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[3]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[3]));
 
 	m_codeGen->FP_AddS();
 	m_codeGen->FP_AddS();
 	m_codeGen->FP_AddS();
 
-	m_codeGen->FP_PullRel32(destination);
+	PullEfuResult(destination);
 }
 
 //1E
@@ -927,9 +986,9 @@ void CMA_VU::CLower::ERCPR()
 	auto destination = VUShared::g_pipeInfoP.heldValue;
 	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ERCPR, m_relativePipeTime);
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
 	m_codeGen->FP_RcplS();
-	m_codeGen->FP_PullRel32(destination);
+	PullEfuResult(destination);
 }
 
 //1F
@@ -956,7 +1015,9 @@ void CMA_VU::CLower::EEXP()
 	        5,
 	        6};
 
-	ApplySumSeries(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]),
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
+	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP2T));
+	ApplySumSeries(offsetof(CMIPS, m_State.nCOP2T),
 	               seriesConstants, seriesExponents, seriesLength);
 
 	m_codeGen->FP_PushCst32(1.0f);
@@ -972,7 +1033,7 @@ void CMA_VU::CLower::EEXP()
 
 	m_codeGen->FP_RcplS();
 
-	m_codeGen->FP_PullRel32(destination);
+	PullEfuResult(destination);
 }
 
 //////////////////////////////////////////////////
@@ -1012,15 +1073,15 @@ void CMA_VU::CLower::ERLENG()
 	///////////////////////////////////////////////////
 	//Raise all components to the power of 2
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
 	m_codeGen->PushTop();
 	m_codeGen->FP_MulS();
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
 	m_codeGen->PushTop();
 	m_codeGen->FP_MulS();
 
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
+	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
 	m_codeGen->PushTop();
 	m_codeGen->FP_MulS();
 
@@ -1035,7 +1096,7 @@ void CMA_VU::CLower::ERLENG()
 
 	m_codeGen->FP_RsqrtS();
 
-	m_codeGen->FP_PullRel32(destination);
+	PullEfuResult(destination);
 }
 
 //1E
@@ -1126,7 +1187,7 @@ CMA_VU::CLower::InstructionFuncConstant CMA_VU::CLower::m_pOpVector1[0x20] =
 	//0x10
 	&CMA_VU::CLower::RGET,			&CMA_VU::CLower::Illegal,		&CMA_VU::CLower::Illegal,		&CMA_VU::CLower::Illegal,		&CMA_VU::CLower::Illegal,		&CMA_VU::CLower::Illegal,		&CMA_VU::CLower::Illegal,		&CMA_VU::CLower::Illegal,
 	//0x18
-	&CMA_VU::CLower::Illegal,		&CMA_VU::CLower::Illegal,		&CMA_VU::CLower::XITOP,			&CMA_VU::CLower::Illegal,		&CMA_VU::CLower::ERSADD,		&CMA_VU::CLower::EATANxz,		&CMA_VU::CLower::ERSQRT,		&CMA_VU::CLower::Illegal,
+	&CMA_VU::CLower::Illegal,		&CMA_VU::CLower::Illegal,		&CMA_VU::CLower::XITOP,			&CMA_VU::CLower::Illegal,		&CMA_VU::CLower::ERSADD,		&CMA_VU::CLower::EATANxz,		&CMA_VU::CLower::ERSQRT,		&CMA_VU::CLower::EATAN,
 };
 
 CMA_VU::CLower::InstructionFuncConstant CMA_VU::CLower::m_pOpVector2[0x20] =
