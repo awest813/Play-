@@ -21,6 +21,8 @@ build_cmake/build/bench/tools/AutoTest/autotest --outdir OUT \
 | EE `LWR`: on 64-bit registers, sign-extend only when the whole word is loaded (aligned address) and keep the upper 32 bits otherwise | `cpu/ee/lsu` | 49 |
 | EE FPU `C.cond.S`: compare on integer keys (denormals and -0 are zero, exponent-255 values are ordinary large numbers) instead of clamped host floats, which made distinct exponent-255 values equal | `cpu/ee_fpu/compare` | 50 |
 | EE FPU `CVT.W.S`: positive out-of-range values saturate to `0x7FFFFFFF`, on every host | `cpu/ee_fpu/convert` | 51 |
+| VIF `STMOD` mode 3 (undocumented): writes the data unchanged and copies it into the row registers | `dma/vif/stmod` | 52 |
+| VIF V2 unpacks fill z/w with copies of x/y; VIF1 `NUM` reads 256 for a pending 256-item unpack | `dma/vif/unpack` | 53 |
 
 ## Known failures
 
@@ -30,5 +32,5 @@ build_cmake/build/bench/tools/AutoTest/autotest --outdir OUT \
 | `cpu/ee_cop0/performance` | Performance counters only update between blocks | 3.5 |
 | `cpu/ee_fpu/*`, `cpu/ee_simd/*` | FPU rounding, clamping and flag differences | 3.4 |
 | `vu/lower/efu`, `vu/games/triace`, `cpu/vu0_macro/transfer` | EFU precision, last-bit rounding of the VU multiply/add | 3.2 |
-| `dma/vif/*` | VIF stall, `STMOD` and unpack edge cases | 3.3 |
+| `dma/vif/intstall` | Stall on a VIF `i`-bit interrupt | 3.3 |
 | `cpu/iop/lsudelay`, IOP kernel tests | IOP load delay and HLE kernel behaviour | Phase 4 |

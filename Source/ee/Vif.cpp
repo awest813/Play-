@@ -150,8 +150,16 @@ uint32 CVif::GetRegister(uint32 address)
 		result = m_MODE;
 		break;
 	case VIF0_NUM:
+		result = m_NUM;
+		break;
 	case VIF1_NUM:
 		result = m_NUM;
+		//On VIF1 (not VIF0), an UNPACK of 256 items that hasn't received any
+		//data yet reads back as 256, not 0 (ps2autotests dma/vif/unpack)
+		if((result == 0) && (m_STAT.nVPS != STAT_VPS_IDLE) && ((m_CODE.nCMD & 0x60) == 0x60))
+		{
+			result = 0x100;
+		}
 		break;
 	case VIF0_MASK:
 	case VIF1_MASK:

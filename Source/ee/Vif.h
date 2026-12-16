@@ -306,7 +306,10 @@ protected:
 	{
 		MODE_NORMAL = 0,
 		MODE_OFFSET = 1,
-		MODE_DIFFERENCE = 2
+		MODE_DIFFERENCE = 2,
+		//Undocumented: writes the data unchanged and also stores it in the row
+		//registers (ps2autotests dma/vif/stmod).
+		MODE_SETROW = 3,
 	};
 
 	enum MASKOP
@@ -404,11 +407,23 @@ protected:
 		return true;
 	}
 
+	//V2 unpacks fill z and w with copies of x and y (ps2autotests dma/vif/unpack)
+	template <unsigned int fields>
+	static inline void Unpack_RepeatV2(uint128& result)
+	{
+		if constexpr(fields == 2)
+		{
+			result.nV[2] = result.nV[0];
+			result.nV[3] = result.nV[1];
+		}
+	}
+
 	template <unsigned int fields>
 	inline bool Unpack_V32(StreamType& stream, uint128& result)
 	{
 		if(stream.GetAvailableReadBytes() < (fields * 4)) return false;
 		stream.ReadValue<fields * 4>(&result);
+		Unpack_RepeatV2<fields>(result);
 		return true;
 	}
 
@@ -431,6 +446,7 @@ protected:
 			result.nV[i] = temp;
 		}
 
+		Unpack_RepeatV2<fields>(result);
 		return true;
 	}
 
@@ -453,6 +469,7 @@ protected:
 			result.nV[i] = temp;
 		}
 
+		Unpack_RepeatV2<fields>(result);
 		return true;
 	}
 
@@ -616,6 +633,10 @@ protected:
 							else if(mode == MODE_DIFFERENCE)
 							{
 								writeValue.nV[i] += m_R[i];
+								m_R[i] = writeValue.nV[i];
+							}
+							else if(mode == MODE_SETROW)
+							{
 								m_R[i] = writeValue.nV[i];
 							}
 
