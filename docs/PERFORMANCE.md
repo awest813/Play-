@@ -60,6 +60,16 @@ counts as VU, not VIF1.
   but on both the GIF is a large part of the cost of a vertex. Every vertex
   becomes a `WriteRegister` call into the GS handler's queue, which makes it a
   target for phase 2 (batching GS writes).
+- After the GIF change, the VU1 microprogram's recompiled code is the largest
+  cost in `vu1_xform` (451M of 1,137M instructions): about 300 host
+  instructions per loop pass of 9 VU instruction pairs. Per multiply-add, about
+  20 go to the sticky status flags (sign and zero flags ORed into the flag
+  pipeline), which every FMAC instruction queues even when nothing reads them
+  (the MAC flag queue is already skipped when unused); 4 go to clamping both
+  operands; and vector registers are stored and reloaded between instructions.
+  Skipping unused sticky updates needs the skipped flags carried to the next
+  update, a temporary the recompiler doesn't have yet (MIPSSTATE can't grow
+  without a save-state change). That and register caching are the 3.5 work.
 - `gif_path3` puts 384,000 quadwords per frame through path 3 at about 5.5 ns
   each, the same per-register cost as path 1.
 - The fixed cost of an idle frame (IOP, SPU, GS sync and Other) is about
