@@ -57,7 +57,7 @@ uint64 CCdvdDriveModel::GetSeekCycles(uint32 distance) const
 	if(distance == 0) return 0;
 	double discSectors = (m_media == MEDIA::DVD) ? DVD_SECTORS : CD_SECTORS;
 	uint64 fullStrokeUsecs = (m_media == MEDIA::DVD) ? DVD_FULL_STROKE_USECS : CD_FULL_STROKE_USECS;
-	double fraction = std::min(1.0, static_cast<double>(distance) / discSectors);
+	double fraction = std::min<double>(1.0, static_cast<double>(distance) / discSectors);
 	uint64 usecs = SEEK_BASE_USECS + static_cast<uint64>(std::sqrt(fraction) * static_cast<double>(fullStrokeUsecs - SEEK_BASE_USECS));
 	return TimeUtils::UsecsToCycles(IOP_CLOCK, usecs);
 }

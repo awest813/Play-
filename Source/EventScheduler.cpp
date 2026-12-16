@@ -24,7 +24,7 @@ void CEventScheduler::Schedule(EVENT_ID id, int64 time)
 	}
 	else
 	{
-		m_nextEventTime = std::min(m_nextEventTime, time);
+		m_nextEventTime = std::min<int64>(m_nextEventTime, time);
 	}
 }
 
@@ -137,7 +137,7 @@ void CEventScheduler::UpdateNextEventTime()
 	{
 		if(event.scheduled)
 		{
-			m_nextEventTime = std::min(m_nextEventTime, event.time);
+			m_nextEventTime = std::min<int64>(m_nextEventTime, event.time);
 		}
 	}
 }

@@ -120,12 +120,12 @@ uint64 CTimer::GetTicksUntilNextInterrupt() const
 			uint32 compare = (timer.nCOMP == 0) ? 0x10000 : timer.nCOMP;
 			//Past the compare value, the count has to wrap around first.
 			uint64 compareCounts = (count < compare) ? (compare - count) : (0x10000 - count + compare);
-			counts = std::min(counts, compareCounts);
+			counts = std::min<uint64>(counts, compareCounts);
 		}
 		uint64 divider = GetDivider(timer);
 		uint64 ticks = counts * divider;
 		ticks = (ticks > timer.clockRemain) ? (ticks - timer.clockRemain) : 1;
-		result = std::min(result, ticks);
+		result = std::min<uint64>(result, ticks);
 	}
 	return result;
 }

@@ -169,7 +169,7 @@ uint64 CRootCounters::GetTicksUntilNextInterrupt() const
 		uint64 counts = (counter.count < counterMax) ? (counterMax - counter.count) : 0;
 		uint64 ticks = counts * GetClockRatio(i);
 		ticks = (ticks > counter.clockRemain) ? (ticks - counter.clockRemain) : 1;
-		result = std::min(result, ticks);
+		result = std::min<uint64>(result, ticks);
 	}
 	return result;
 }

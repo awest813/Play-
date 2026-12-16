@@ -1052,7 +1052,7 @@ void CPS2VM::ScheduleSpuUpdate()
 void CPS2VM::ScheduleDeviceDeadline()
 {
 	uint64 eeTicks = m_ee->m_timer.GetTicksUntilNextInterrupt();
-	uint64 iopTicks = std::min(m_iop->m_counters.GetTicksUntilNextInterrupt(), m_iop->m_bios->GetTicksUntilNextEvent());
+	uint64 iopTicks = std::min<uint64>(m_iop->m_counters.GetTicksUntilNextInterrupt(), m_iop->m_bios->GetTicksUntilNextEvent());
 	if(iopTicks != Iop::CRootCounters::NO_INTERRUPT)
 	{
 		//The IOP still has to run the ticks it is owed or has run ahead by.
@@ -1060,7 +1060,7 @@ void CPS2VM::ScheduleDeviceDeadline()
 		//EE ticks after which the IOP is owed that many ticks (see EmuThread).
 		uint64 target = static_cast<uint64>(neededIopTicks) * 8 * m_eeFreqScaleNumerator;
 		uint64 iopEeTicks = (target > m_iopTickRemainder) ? ((target - m_iopTickRemainder + m_eeFreqScaleDenominator - 1) / m_eeFreqScaleDenominator) : 1;
-		eeTicks = std::min(eeTicks, iopEeTicks);
+		eeTicks = std::min<uint64>(eeTicks, iopEeTicks);
 	}
 	if(eeTicks == CTimer::NO_INTERRUPT)
 	{

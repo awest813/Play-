@@ -24,7 +24,7 @@ public:
 	//events can schedule their next occurrence without drift.
 	typedef std::function<void()> Handler;
 
-	static constexpr int64 NO_EVENT = std::numeric_limits<int64>::max();
+	static constexpr int64 NO_EVENT = (std::numeric_limits<int64>::max)();
 
 	EVENT_ID RegisterEvent(std::string name, Handler);
 

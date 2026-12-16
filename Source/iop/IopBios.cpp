@@ -1972,12 +1972,12 @@ uint64 CIopBios::GetTicksUntilNextEvent() const
 		threadId = thread->nextThreadId;
 		if(thread->nextActivateTime >= currentTime)
 		{
-			result = std::min(result, thread->nextActivateTime - currentTime + 1);
+			result = std::min<uint64>(result, thread->nextActivateTime - currentTime + 1);
 		}
 	}
 #ifdef _IOP_EMULATE_MODULES
-	result = std::min(result, m_cdvdman->GetTicksUntilCompletion());
-	result = std::min(result, m_cdvdfsv->GetTicksUntilCompletion());
+	result = std::min<uint64>(result, m_cdvdman->GetTicksUntilCompletion());
+	result = std::min<uint64>(result, m_cdvdfsv->GetTicksUntilCompletion());
 #endif
 	return result;
 }
