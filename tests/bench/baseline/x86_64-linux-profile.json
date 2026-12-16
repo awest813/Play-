@@ -1,0 +1,149 @@
+{
+  "host": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "system": "Linux x86_64",
+    "cpuCount": 4
+  },
+  "settings": {
+    "runs": 5,
+    "warmupFrames": 120,
+    "frames": 600
+  },
+  "benchmarks": [
+    {
+      "name": "ee_int",
+      "frames": 600,
+      "warmupFrames": 120,
+      "seconds": 5.444511,
+      "fps": 110.203,
+      "eeBusyPercent": 100.0,
+      "iopBusyPercent": 0.33,
+      "zonesMsPerFrame": {
+        "EE": 8.7888,
+        "IOP": 0.0942,
+        "SPU": 0.1004,
+        "GSSYNC": 0.0139,
+        "OTHER": 0.077,
+        "GIF": 0.0,
+        "VIF0": 0.0,
+        "VU": 0.0,
+        "VIF1": 0.0
+      },
+      "fpsRuns": [
+        109.277,
+        110.007,
+        111.005,
+        111.033,
+        110.203
+      ]
+    },
+    {
+      "name": "ee_fpu",
+      "frames": 600,
+      "warmupFrames": 120,
+      "seconds": 2.60378,
+      "fps": 230.434,
+      "eeBusyPercent": 100.0,
+      "iopBusyPercent": 0.33,
+      "zonesMsPerFrame": {
+        "EE": 4.0563,
+        "IOP": 0.1016,
+        "SPU": 0.0969,
+        "GSSYNC": 0.011,
+        "OTHER": 0.0738,
+        "GIF": 0.0,
+        "VIF0": 0.0,
+        "VU": 0.0,
+        "VIF1": 0.0
+      },
+      "fpsRuns": [
+        231.662,
+        231.926,
+        230.418,
+        227.724,
+        230.434
+      ]
+    },
+    {
+      "name": "vu0_macro",
+      "frames": 600,
+      "warmupFrames": 120,
+      "seconds": 4.19142,
+      "fps": 143.15,
+      "eeBusyPercent": 100.0,
+      "iopBusyPercent": 0.33,
+      "zonesMsPerFrame": {
+        "EE": 6.7164,
+        "IOP": 0.0821,
+        "SPU": 0.0974,
+        "GSSYNC": 0.0124,
+        "OTHER": 0.0774,
+        "GIF": 0.0,
+        "VIF0": 0.0,
+        "VU": 0.0,
+        "VIF1": 0.0
+      },
+      "fpsRuns": [
+        131.591,
+        143.221,
+        140.649,
+        143.15,
+        143.679
+      ]
+    },
+    {
+      "name": "gif_path3",
+      "frames": 600,
+      "warmupFrames": 120,
+      "seconds": 1.511772,
+      "fps": 396.885,
+      "eeBusyPercent": 0.1,
+      "iopBusyPercent": 0.33,
+      "zonesMsPerFrame": {
+        "EE": 0.1364,
+        "IOP": 0.0711,
+        "SPU": 0.0955,
+        "GSSYNC": 0.0194,
+        "OTHER": 0.0699,
+        "GIF": 2.1273,
+        "VIF0": 0.0,
+        "VU": 0.0,
+        "VIF1": 0.0
+      },
+      "fpsRuns": [
+        400.024,
+        396.885,
+        383.033,
+        421.475,
+        383.039
+      ]
+    },
+    {
+      "name": "vu1_xform",
+      "frames": 600,
+      "warmupFrames": 120,
+      "seconds": 2.067386,
+      "fps": 290.222,
+      "eeBusyPercent": 0.19,
+      "iopBusyPercent": 0.33,
+      "zonesMsPerFrame": {
+        "EE": 0.2883,
+        "IOP": 0.0732,
+        "SPU": 0.1063,
+        "GSSYNC": 0.0118,
+        "OTHER": 0.0707,
+        "GIF": 1.7157,
+        "VIF0": 0.0,
+        "VU": 0.7496,
+        "VIF1": 0.4301
+      },
+      "fpsRuns": [
+        297.078,
+        280.567,
+        292.78,
+        290.222,
+        289.168
+      ]
+    }
+  ]
+}

@@ -1,12 +1,13 @@
 name: Tests
 
-# Overhaul plan step 0.5: the regression suite, sanitizer builds and fuzzing on
-# Linux. These jobs build only the headless core and tests, not the frontends.
+# Overhaul plan steps 0.5 and 0.6: the regression suite, sanitizer builds,
+# fuzzing and the benchmarks on Linux. These jobs build only the headless core and tests, not the frontends.
 #
 # On every push and pull request:
 #   regression  unit tests, AutoTest golden records and the fuzz corpus replay
 #   asan        the same tests under AddressSanitizer + UndefinedBehaviorSanitizer
 #   fuzz        a short libFuzzer run of every parser target
+#   bench       the benchmark suite (step 0.6); reports speed, never fails on it
 # Nightly and on manual runs, in addition:
 #   tsan        the tests under ThreadSanitizer
 #   fuzz        a longer libFuzzer run
@@ -155,3 +156,55 @@ jobs:
           fuzz-work/artifacts
           fuzz-work/*.log
         if-no-files-found: ignore
+
+  bench:
+    name: Benchmarks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install dependencies
+      run: |
+        # A third-party repository on the runner can fail to refresh. That
+        # doesn't matter for the Ubuntu packages installed here.
+        sudo apt-get update || echo "::warning::apt-get update reported errors"
+        sudo apt-get install -y $APT_PACKAGES
+    # The profile preset adds the per-zone times (EE, IOP, VU, GIF...). Its
+    # timers cost a few percent of speed, which the numbers here include.
+    - name: Configure
+      run: cmake --preset profile
+    - name: Build
+      run: cmake --build --preset profile -j $(nproc)
+    # Results from the last push to the default branch, to compare with. Runners
+    # differ in speed, so the comparison is a hint, not a verdict.
+    - name: Restore baseline
+      uses: actions/cache/restore@v4
+      with:
+        path: bench-baseline
+        key: bench-baseline-${{ github.run_id }}
+        restore-keys: bench-baseline-
+    - name: Run benchmarks
+      run: |
+        baseline=()
+        if [ -f bench-baseline/results.json ]; then
+          baseline=(--baseline bench-baseline/results.json)
+        fi
+        python3 tools/Benchmark/RunBenchmarks.py build_cmake/build/profile/tools/Benchmark/playbench \
+          --runs 3 --out bench-results "${baseline[@]}"
+        cat bench-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+    - name: Upload results
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: bench-results
+        path: bench-results
+        if-no-files-found: ignore
+    - name: Update baseline
+      if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      run: mkdir -p bench-baseline && cp bench-results/results.json bench-baseline/
+    - name: Save baseline
+      if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      uses: actions/cache/save@v4
+      with:
+        path: bench-baseline
+        key: bench-baseline-${{ github.run_id }}

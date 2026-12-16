@@ -244,6 +244,48 @@
                     "value": "ON"
                 }
             }
+        },
+        {
+            "name": "HEADLESS_RELEASE",
+            "description": "Headless core and tools, optimized, built with the default compiler (no UI frontends).",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build_cmake/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "BUILD_PLAY": {
+                    "type": "BOOL",
+                    "value": "OFF"
+                },
+                "BUILD_PSFPLAYER": {
+                    "type": "BOOL",
+                    "value": "OFF"
+                },
+                "BUILD_TESTS": {
+                    "type": "BOOL",
+                    "value": "ON"
+                }
+            },
+            "hidden": true
+        },
+        {
+            "name": "bench",
+            "displayName": "Benchmarks (Release, headless)",
+            "inherits": [
+                "HEADLESS_RELEASE"
+            ]
+        },
+        {
+            "name": "profile",
+            "displayName": "Benchmarks with CProfiler zones (Release, headless, PROFILE)",
+            "inherits": [
+                "HEADLESS_RELEASE"
+            ],
+            "cacheVariables": {
+                "PROFILE": {
+                    "type": "BOOL",
+                    "value": "ON"
+                }
+            }
         }
     ],
     "buildPresets": [
@@ -312,6 +354,20 @@
         {
             "name": "fuzz",
             "configurePreset": "fuzz"
+        },
+        {
+            "name": "bench",
+            "configurePreset": "bench",
+            "targets": [
+                "playbench"
+            ]
+        },
+        {
+            "name": "profile",
+            "configurePreset": "profile",
+            "targets": [
+                "playbench"
+            ]
         }
     ],
     "testPresets": [

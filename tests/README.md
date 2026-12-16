@@ -52,3 +52,8 @@ The same `--goldens` mechanism works for commercial games (overhaul plan step 0.
 ## Fuzzing corpora
 
 `tests/fuzz` holds the seed inputs and crash repros for the disc-image and ELF parser fuzzers. Every test build replays them through the `Fuzz*Corpus` tests. See [`fuzz/README.md`](fuzz/README.md).
+
+## Benchmarks
+
+`tests/bench` holds the benchmark programs for `playbench`, the performance
+baseline tool. See [`bench/README.md`](bench/README.md).

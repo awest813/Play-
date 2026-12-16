@@ -1,0 +1,79 @@
+# Benchmark programs
+
+Small PS2 programs that load the emulator in a known, repeatable way, for the
+performance baseline (overhaul plan step 0.6). They are open source and
+freestanding (no PS2 SDK, no C library), and the built ELFs are committed, so
+running the benchmarks needs no MIPS toolchain.
+
+| Program | What it exercises | Shape |
+|---|---|---|
+| `ee_int.elf` | EE integer code: CRC32, insertion sort, pointer chasing | runs flat out |
+| `ee_fpu.elf` | EE FPU: particle update with `sqrt.s` and division, 4x4 matrix chains | runs flat out |
+| `vu0_macro.elf` | VU0 macro mode (COP2): vertex transform with `vmula`/`vmadd` | runs flat out |
+| `gif_path3.elf` | DMA channel 2 and the GIF (path 3): 64 packets of 2000 sprites per frame | paced to vsync |
+| `vu1_xform.elf` | VIF1 DMA, UNPACK, a VU1 microprogram, XGKICK (path 1): 512 batches of 120 vertices per frame | paced to vsync |
+
+"Flat out" programs never wait, so the EE is always busy and frames per second
+measure how fast the recompiler runs EE code. "Paced" programs do a fixed amount
+of work per frame and then wait for the vertical blank, as games do, so frames
+per second measure how fast the emulator gets through that work.
+`vu1_xform` checks the microprogram's output for its first batch, and exits
+early if it is wrong, which `playbench` reports as an error.
+
+## Running them
+
+Build `playbench` (`tools/Benchmark`) with one of the presets:
+
+```
+cmake --preset bench   && cmake --build --preset bench     # speed only
+cmake --preset profile && cmake --build --preset profile   # adds time per CProfiler zone
+```
+
+The `profile` preset defines `PROFILE`, so `playbench` also reports the time per
+frame spent in each emulator zone (EE, IOP, SPU, VU, VIF0/VIF1, GIF, GS sync).
+Its timers cost a few percent of speed.
+
+Run one program:
+
+```
+build_cmake/build/profile/tools/Benchmark/playbench --warmup 120 --frames 600 tests/bench/vu1_xform.elf
+```
+
+`playbench` also boots disc images (`.iso`, `.chd`, `.cso`...; or any file with
+`--disc`), so a private game image can be measured the same way. Such images
+must stay out of this repository and out of public CI artifacts. Options:
+`--warmup`, `--frames`, `--timeout`, `--name` and `--json <path>`.
+
+Run the whole suite, several times each, and get a Markdown summary:
+
+```
+tools/Benchmark/RunBenchmarks.py build_cmake/build/profile/tools/Benchmark/playbench \
+    --runs 5 --out bench-results [--baseline old/results.json] [--extra private/game.iso]
+```
+
+Every test build also runs each program for a few frames (`Bench_*` tests in
+CTest), to catch a program that no longer boots. The `Benchmarks` job of the
+`Tests` workflow runs the suite on every push and pull request and compares it
+with the last run on the default branch. Runner speed varies, so that
+comparison is a hint, and the job never fails because of a slowdown.
+
+Baseline numbers are in [`docs/PERFORMANCE.md`](../../docs/PERFORMANCE.md).
+
+## Rebuilding the programs
+
+Install a MIPS cross-compiler that supports the R5900 (Debian and Ubuntu:
+`gcc-mipsel-linux-gnu`) and run `tests/bench/Build.py`. Set `CROSS_PREFIX` if
+the compiler isn't `mipsel-linux-gnu-gcc`.
+
+- `src/crt0.S` sets up the main thread with the `SetupThread` syscall, clears
+  `.bss`, calls `main` and exits.
+- `src/link.ld` loads the programs at 1 MB. It puts writable data 64 KB away
+  from the code: the EE recompiler write-protects host pages that hold compiled
+  code, and a store into such a page counts as self-modifying code, which would
+  make the benchmark measure code invalidation instead.
+- `MakeVu1Microcode.py` writes the VU1 microprogram as a C header. There is no
+  free VU assembler, so it encodes the instructions directly. The upper
+  instructions are the low 25 bits of the matching COP2 macro instructions, as
+  GNU as assembles them.
+
+Changing a program changes its numbers, so record a new baseline when you do.

@@ -1,0 +1,74 @@
+# Performance baseline
+
+Overhaul plan step 0.6. These numbers are the reference that later work
+(the recompiler, threading and renderer changes in phases 1 to 3) is measured
+against. They come from `playbench` running the programs in `tests/bench`; see
+[`tests/bench/README.md`](../tests/bench/README.md) for what each program does
+and how to run them.
+
+## Reference machine
+
+- Cloud VM, 4 vCPUs, Intel Xeon @ 2.30 GHz, x86-64 Linux (Ubuntu 24.04)
+- GCC 13.3, `bench` and `profile` presets (Release, headless)
+- Commit: the commit that added this file
+- 120 warm-up frames, 600 measured frames, median of 5 runs
+- Frame limiter off, null GS handler (no rendering), audio discarded
+
+Raw results: `tests/bench/baseline/x86_64-linux-release.json` and
+`x86_64-linux-profile.json`. Pass one to `RunBenchmarks.py --baseline` to
+compare a new build with it, on the same machine.
+
+## Speed (`bench` preset)
+
+| Benchmark | fps | ms/frame | Spread of 5 runs |
+|---|---:|---:|---:|
+| ee_int | 112.5 | 8.886 | 1.7% |
+| ee_fpu | 235.9 | 4.240 | 2.8% |
+| vu0_macro | 146.7 | 6.815 | 1.0% |
+| gif_path3 | 436.9 | 2.289 | 3.6% |
+| vu1_xform | 304.4 | 3.285 | 6.7% |
+
+60 fps is full speed. The flat-out programs (`ee_*`, `vu0_macro`) keep the
+emulated EE 100% busy, so their fps is the EE recompiler's throughput:
+`ee_int` runs at 1.9x the speed of a real PS2's EE.
+
+## Time per zone (`profile` preset)
+
+Milliseconds per frame in each `CProfiler` zone. The timers cost 2 to 10% of speed.
+
+| Benchmark | fps | EE | IOP | SPU | GS sync | Other | GIF | VU | VIF1 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| ee_int | 110.2 | 8.789 | 0.094 | 0.100 | 0.014 | 0.077 | 0 | 0 | 0 |
+| ee_fpu | 230.4 | 4.056 | 0.102 | 0.097 | 0.011 | 0.074 | 0 | 0 | 0 |
+| vu0_macro | 143.2 | 6.716 | 0.082 | 0.097 | 0.012 | 0.077 | 0 | 0 | 0 |
+| gif_path3 | 396.9 | 0.136 | 0.071 | 0.096 | 0.019 | 0.070 | 2.127 | 0 | 0 |
+| vu1_xform | 290.2 | 0.288 | 0.073 | 0.106 | 0.012 | 0.071 | 1.716 | 0.750 | 0.430 |
+
+What the zones cover: EE is EE code (VU0 macro mode included), IOP is IOP code,
+SPU is sound rendering, GS sync is the wait for the GS thread at vblank, VU is
+VU microprograms (both VUs), VIF0/VIF1 is VIF command processing (unpacking),
+GIF is GIF packet processing into GS register writes, and Other is everything
+else on the emulation thread. Zones nest, so VU time run from a VIF `MSCAL`
+counts as VU, not VIF1.
+
+## Observations
+
+- In `vu1_xform`, the GIF costs more than twice as much as the VU1
+  microprogram: about 28 ns per XGKICKed vertex, against 12 ns to transform it.
+  Every vertex becomes a `WriteRegister` call into the GS handler's queue. This
+  is a target for phase 2 (batching GS writes).
+- `gif_path3` puts 384,000 quadwords per frame through path 3 at about 5.5 ns
+  each, the same per-register cost as path 1.
+- The fixed cost of an idle frame (IOP, SPU, GS sync and Other) is about
+  0.3 ms, so an otherwise idle game can't run faster than about 3,000 fps.
+- Writable data on the same host page as recompiled code is very expensive:
+  each store faults and flushes the page's code. A first version of the
+  benchmarks did this and ran up to twice as slow. Games that mix code and data
+  in a page will see the same; worth counting in phase 1.
+
+## Real games
+
+Commercial games can't be part of the public suite. To measure one, keep its
+image in private storage and run
+`RunBenchmarks.py <playbench> --extra /private/game.iso`, which adds it to the
+summary. Record such results only in private storage, along with the machine.
