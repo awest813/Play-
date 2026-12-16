@@ -144,13 +144,15 @@ Rough effort is given for one experienced contributor. Phases 2–5 can overlap 
 | # | Work |
 |---|---|
 | 3.1 | **Run VU1 on its own thread**, fed by VIF1, with a sync point on `VU1`-dependent EE reads and on `FBRST`/`VPU-STAT` polling. Make it a setting with per-game opt-out. |
-| 3.2 | Finish VU flag and pipeline modelling: the `TODO: Write A/CF/P` items, the cross-block hazard in `VuBasicBlock.cpp:388/513`, and the Q/P pipeline. Grow `VuTest` for each fix. Remove `Vu1BlockNoClamping` entries once they are no longer needed. |
-| 3.3 | Arbitrate VIF/GIF paths correctly: `MSCALF` waits for PATH1/2 and FIFO reset happens on `FBRST` (`Vif.cpp:213-220, 536`). Model GIF PATH3 masking. |
-| 3.4 | EE FPU: make clamping and rounding modes per-block analysis results instead of per-game patches, and add a "full IEEE-compatible" slow path for debugging |
-| 3.5 | JIT (vendored `deps/CodeGen`): block linking, register caching across blocks, and a block-invalidation audit on self-modifying code |
+| 3.2 | 🔶 **Started.** Finish VU flag and pipeline modelling: the `TODO: Write A/CF/P` items, the cross-block hazard in `VuBasicBlock.cpp:388/513`, and the Q/P pipeline. Grow `VuTest` for each fix. Remove `Vu1BlockNoClamping` entries once they are no longer needed. Done so far: `CLIP` clamps its operands; the EFU has the missing `EATAN`, clamps its operands, takes `ESQRT`/`ERSQRT` of the absolute value and saturates overflowing results (new VuTest `EfuTest`). Still to do: the U/O/I/D sticky status flags (`cpu/vu0_macro/transfer`), last-bit rounding (`vu/games/triace`) and the items above. |
+| 3.3 | 🔶 **Started.** Arbitrate VIF/GIF paths correctly: `MSCALF` waits for PATH1/2 and FIFO reset happens on `FBRST` (`Vif.cpp:213-220, 536`). Model GIF PATH3 masking. Done so far: `STMOD` mode 3, V2 unpacks fill z/w, VIF1 `NUM` reads 256 for a pending 256-item unpack, and a bulk-copy path for V4-32 unpacks (-9% instructions on `vu1_xform`). Still to do: the VIF FIFO, so that DMA can finish while the VIF is stalled (`dma/vif/intstall`), and the items above. |
+| 3.4 | 🔶 **Started.** EE FPU: make clamping and rounding modes per-block analysis results instead of per-game patches, and add a "full IEEE-compatible" slow path for debugging. Done so far: `C.cond.S` compares exactly (exponent-255 values are ordinary numbers, denormals are zero) and `CVT.W.S` saturates on every host; EE `LWR` keeps the upper 32 bits. Still to do: the FCR31 flags, exponent-255 arithmetic (`cpu/ee_fpu/*`, which needs a soft-float path) and the items above. |
+| 3.5 | JIT (vendored `deps/CodeGen`): block linking (already in place),  register caching across blocks, and a block-invalidation audit on self-modifying code |
 | 3.6 | IPU: move MPEG decode off the EE thread and verify it against reference output |
 
 **Exit:** VuTest and the regression suite pass, and 3D-heavy test scenes speed up measurably.
+
+Progress is logged in `docs/ACCURACY.md`: 53 of 78 ps2autotests now match hardware, up from 47, and no golden got worse.
 
 ### Phase 4: HLE BIOS restructuring (6–10 weeks)
 
