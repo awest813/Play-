@@ -211,6 +211,11 @@ protected:
 		uint8* GetDirectPointer() const;
 		void Advance(uint32);
 
+		inline bool IsTagIncluded() const
+		{
+			return m_tagIncluded;
+		}
+
 		uint128 GetBuffer() const;
 		void SetBuffer(uint128);
 
@@ -575,6 +580,28 @@ protected:
 		nDstAddr *= 0x10;
 		assert(nDstAddr < vuMemSize);
 		nDstAddr &= (vuMemSize - 1);
+
+		if constexpr((dataType == 0x0C) && clGreaterEqualWl && !useMask && (mode == MODE_NORMAL))
+		{
+			//Fast path for the commonest unpack (V4-32, no mask, normal mode, CL == WL):
+			//every qword read is written to the next qword of VU memory, so whole
+			//runs can be copied from the stream's backing memory.
+			if((cl == wl) && !stream.IsTagIncluded())
+			{
+				while(currentNum != 0)
+				{
+					uint32 count = std::min<uint32>(currentNum, stream.GetRemainingDmaTransferSize() / 0x10);
+					count = std::min<uint32>(count, (vuMemSize - nDstAddr) / 0x10);
+					if(count == 0) break;
+					memcpy(vuMem + nDstAddr, stream.GetDirectPointer(), count * 0x10);
+					stream.Advance(count * 0x10);
+					currentNum -= count;
+					m_readTick = (m_readTick + count) % cl;
+					m_writeTick = m_readTick;
+					nDstAddr = (nDstAddr + (count * 0x10)) & (vuMemSize - 1);
+				}
+			}
+		}
 
 		while(currentNum != 0)
 		{

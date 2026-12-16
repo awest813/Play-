@@ -69,6 +69,17 @@ counts as VU, not VIF1.
   benchmarks did this and ran up to twice as slow. Games that mix code and data
   in a page will see the same; worth counting in phase 1.
 
+## Changes
+
+Speed changes are measured in instructions (`valgrind --tool=callgrind
+--smc-check=all-non-file`, `playbench --warmup 5 --frames 30`), because
+wall-clock fps on shared machines varies by 20-35% between runs. The counts
+include a fixed start-up cost of about 170M instructions (VM reset).
+
+| Change | Benchmark | Instructions before | After | Change |
+|---|---|---:|---:|---:|
+| VIF V4-32 unpack fast path (no mask, mode 0, CL == WL): copy whole runs from the stream | `vu1_xform` | 1,296M | 1,178M | -9.1% (unpack: 124M to 12M) |
+
 ## Real games
 
 Commercial games can't be part of the public suite. To measure one, keep its
