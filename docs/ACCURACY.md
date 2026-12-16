@@ -24,6 +24,7 @@ build_cmake/build/bench/tools/AutoTest/autotest --outdir OUT \
 | VIF `STMOD` mode 3 (undocumented): writes the data unchanged and copies it into the row registers | `dma/vif/stmod` | 52 |
 | VIF V2 unpacks fill z/w with copies of x/y; VIF1 `NUM` reads 256 for a pending 256-item unpack | `dma/vif/unpack` | 53 |
 | VU EFU: add the missing `EATAN` (it was decoded as illegal), clamp EFU operands, take `ESQRT`/`ERSQRT` of the absolute value, saturate exponent-255 results to ±`0x7FFFFFFF`. VuTest `EfuTest` covers it | `vu/lower/efu` improves from 123 to 88 differing lines; still fails on last-bit precision of the series and on exponent-255 inputs, which need a soft-float path (3.4) | 53 |
+| VU status: `DIV`/`SQRT`/`RSQRT` set I (0/0, root of a negative) or D (x/0) and the IS/DS sticky bits; `CTC2` to the status register keeps US/OS/IS/DS; `CFC2` reads CMSAR0, CMSAR1 and the reserved registers 19 and 24 as on hardware. VuTest `DivFlagsTest` covers the flags | `cpu/vu0_macro/transfer` | 54 |
 
 ## Known failures
 
@@ -33,6 +34,5 @@ build_cmake/build/bench/tools/AutoTest/autotest --outdir OUT \
 | `cpu/ee_cop0/performance` | Performance counters only update between blocks | 3.5 |
 | `cpu/ee_fpu/*`, `cpu/ee_simd/*` | FPU rounding, clamping and flag differences | 3.4 |
 | `vu/lower/efu`, `vu/games/triace` | EFU series precision, last-bit rounding of the VU multiply/add, exponent-255 operands | 3.2 / 3.4 |
-| `cpu/vu0_macro/transfer` | `CFC2` reads of VI16+ (status, clip, R, I, TPC...) return 0 | 3.2 |
 | `dma/vif/intstall` | On hardware the DMA finishes into the VIF FIFO while the VIF is stalled on an `i` bit; Play stops the DMA | 3.3 |
 | `cpu/iop/lsudelay`, IOP kernel tests | IOP load delay and HLE kernel behaviour | Phase 4 |

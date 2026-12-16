@@ -15,6 +15,7 @@
 
 #define STATE_REGS_VUSTATE ("vuState")
 #define STATE_REGS_FBRST ("fbrst")
+#define STATE_REGS_CMSAR1 ("cmsar1")
 
 CVpu::CVpu(unsigned int number, const VPUINIT& vpuInit, CGIF& gif, CINTC& intc, uint8* ram, uint8* spr)
     : m_number(number)
@@ -124,6 +125,7 @@ uint32 CVpu::GetVuItopMiniState() const
 void CVpu::Reset()
 {
 	m_vuState = VU_STATE_READY;
+	m_cmsar1 = 0;
 	m_ctx->m_executor->Reset();
 	m_vif->Reset();
 }
@@ -135,6 +137,7 @@ void CVpu::SaveState(Framework::CZipArchiveWriter& archive)
 		auto registerFile = std::make_unique<CRegisterStateFile>(path.c_str());
 		registerFile->SetRegister32(STATE_REGS_VUSTATE, m_vuState);
 		registerFile->SetRegister32(STATE_REGS_FBRST, m_fbrst);
+		registerFile->SetRegister32(STATE_REGS_CMSAR1, m_cmsar1);
 		archive.InsertFile(std::move(registerFile));
 	}
 
@@ -148,9 +151,20 @@ void CVpu::LoadState(Framework::CZipArchiveReader& archive)
 		CRegisterStateFile registerFile(*archive.BeginReadFile(path.c_str()));
 		m_vuState = static_cast<VU_STATE>(registerFile.GetRegister32(STATE_REGS_VUSTATE));
 		m_fbrst = registerFile.GetRegister32(STATE_REGS_FBRST);
+		m_cmsar1 = registerFile.GetRegister32(STATE_REGS_CMSAR1);
 	}
 
 	m_vif->LoadState(archive);
+}
+
+uint32 CVpu::GetCmsar1() const
+{
+	return m_cmsar1;
+}
+
+void CVpu::SetCmsar1(uint32 cmsar1)
+{
+	m_cmsar1 = cmsar1 & 0xFFFF;
 }
 
 CMIPS& CVpu::GetContext() const

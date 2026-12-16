@@ -7,6 +7,7 @@
 #include "BranchTest.h"
 #include "DynamicStallTest.h"
 #include "DynamicStallTest2.h"
+#include "DivFlagsTest.h"
 #include "EfuTest.h"
 #include "FdivEfuMixTest.h"
 #include "FlagsTest.h"
@@ -35,6 +36,7 @@ static const TestFactoryFunction s_factories[] =
 	[]() { return new CBranchTest(); },
 	[]() { return new CDynamicStallTest(); },
 	[]() { return new CDynamicStallTest2(); },
+	[]() { return new CDivFlagsTest(); },
 	[]() { return new CEfuTest(); },
 	[]() { return new CFdivEfuMixTest(); },
 	[]() { return new CFlagsTest(); },

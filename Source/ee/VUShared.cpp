@@ -12,6 +12,16 @@
 #define STATUS_D 0x20
 #define STATUS_ZS 0x40
 #define STATUS_SS 0x80
+#define STATUS_US 0x100
+#define STATUS_OS 0x200
+#define STATUS_IS 0x400
+#define STATUS_DS 0x800
+
+//nCOP2DF holds the status bits that aren't derived from the MAC flags, in
+//their status register positions: I and D (set by the last DIV, SQRT or
+//RSQRT) and the US, OS, IS and DS sticky bits.
+#define STATUS_DF_CURRENT (STATUS_I | STATUS_D)
+#define STATUS_DF_STICKY (STATUS_US | STATUS_OS | STATUS_IS | STATUS_DS)
 
 // clang-format off
 const VUShared::REGISTER_PIPEINFO VUShared::g_pipeInfoQ =
@@ -362,19 +372,72 @@ void VUShared::GetStatus(CMipsJitter* codeGen, size_t dstOffset, uint32 relative
 	}
 	codeGen->EndIf();
 
-	//Check D flag
+	//I and D flags, and the US, OS, IS and DS sticky flags
+	codeGen->PushRel(dstOffset);
 	codeGen->PushRel(offsetof(CMIPS, m_State.nCOP2DF));
+	codeGen->PushCst(STATUS_DF_CURRENT | STATUS_DF_STICKY);
+	codeGen->And();
+	codeGen->Or();
+	codeGen->PullRel(dstOffset);
+
+	//TODO: U and O flags (overflow and underflow aren't computed)
+}
+
+void VUShared::SetDivFlags(CMipsJitter* codeGen, uint32 flags)
+{
+	//Replace I and D, and accumulate them in IS and DS
+	codeGen->PushRel(offsetof(CMIPS, m_State.nCOP2DF));
+	codeGen->PushCst(~STATUS_DF_CURRENT);
+	codeGen->And();
+	if(flags != 0)
+	{
+		uint32 sticky = ((flags & STATUS_I) ? STATUS_IS : 0) | ((flags & STATUS_D) ? STATUS_DS : 0);
+		codeGen->PushCst(flags | sticky);
+		codeGen->Or();
+	}
+	codeGen->PullRel(offsetof(CMIPS, m_State.nCOP2DF));
+}
+
+void VUShared::SetDivZeroFlags(CMipsJitter* codeGen, size_t numeratorOffset)
+{
+	//0/0 sets I, x/0 sets D
+	FpUtils::IsZero(codeGen, numeratorOffset);
+	codeGen->BeginIf(Jitter::CONDITION_EQ);
+	{
+		SetDivFlags(codeGen, STATUS_I);
+	}
+	codeGen->Else();
+	{
+		SetDivFlags(codeGen, STATUS_D);
+	}
+	codeGen->EndIf();
+}
+
+void VUShared::SetNegativeRootFlags(CMipsJitter* codeGen, size_t operandOffset)
+{
+	//The root of a negative (non-zero) number sets I
+	codeGen->PushRel(operandOffset);
+	codeGen->PushCst(0x80000000);
+	codeGen->And();
 	codeGen->PushCst(0);
 	codeGen->BeginIf(Jitter::CONDITION_NE);
 	{
-		codeGen->PushRel(dstOffset);
-		codeGen->PushCst(STATUS_D);
-		codeGen->Or();
-		codeGen->PullRel(dstOffset);
+		FpUtils::IsZero(codeGen, operandOffset);
+		codeGen->BeginIf(Jitter::CONDITION_EQ);
+		{
+			SetDivFlags(codeGen, 0);
+		}
+		codeGen->Else();
+		{
+			SetDivFlags(codeGen, STATUS_I);
+		}
+		codeGen->EndIf();
+	}
+	codeGen->Else();
+	{
+		SetDivFlags(codeGen, 0);
 	}
 	codeGen->EndIf();
-
-	//TODO: Check other flags
 }
 
 void VUShared::SetStatus(CMipsJitter* codeGen, size_t srcOffset)
@@ -413,6 +476,16 @@ void VUShared::SetStatus(CMipsJitter* codeGen, size_t srcOffset)
 
 	codeGen->PushRel(offsetof(CMIPS, m_State.nCOP2SF));
 	ResetFlagPipeline(VUShared::g_pipeInfoSticky, codeGen);
+
+	//US, OS, IS and DS
+	codeGen->PushRel(offsetof(CMIPS, m_State.nCOP2DF));
+	codeGen->PushCst(STATUS_DF_CURRENT);
+	codeGen->And();
+	codeGen->PushRel(srcOffset);
+	codeGen->PushCst(STATUS_DF_STICKY);
+	codeGen->And();
+	codeGen->Or();
+	codeGen->PullRel(offsetof(CMIPS, m_State.nCOP2DF));
 }
 
 void VUShared::ADD_base(CMipsJitter* codeGen, uint8 dest, size_t fd, size_t fs, size_t ft, bool expand, uint32 relativePipeTime, uint32 compileHints)
@@ -883,8 +956,7 @@ void VUShared::DIV(CMipsJitter* codeGen, uint8 nFs, uint8 nFsf, uint8 nFt, uint8
 		                               GetVectorElement(nFt, nFtf));
 		codeGen->PullRel(destination);
 
-		codeGen->PushCst(1);
-		codeGen->PullRel(offsetof(CMIPS, m_State.nCOP2DF));
+		SetDivZeroFlags(codeGen, GetVectorElement(nFs, nFsf));
 	}
 	codeGen->Else();
 	{
@@ -893,8 +965,7 @@ void VUShared::DIV(CMipsJitter* codeGen, uint8 nFs, uint8 nFsf, uint8 nFt, uint8
 		codeGen->FP_DivS();
 		codeGen->FP_PullRel32(destination);
 
-		codeGen->PushCst(0);
-		codeGen->PullRel(offsetof(CMIPS, m_State.nCOP2DF));
+		SetDivFlags(codeGen, 0);
 	}
 	codeGen->EndIf();
 }
@@ -1604,8 +1675,7 @@ void VUShared::RSQRT(CMipsJitter* codeGen, uint8 nFs, uint8 nFsf, uint8 nFt, uin
 		                               GetVectorElement(nFt, nFtf));
 		codeGen->PullRel(destination);
 
-		codeGen->PushCst(1);
-		codeGen->PullRel(offsetof(CMIPS, m_State.nCOP2DF));
+		SetDivZeroFlags(codeGen, GetVectorElement(nFs, nFsf));
 	}
 	codeGen->Else();
 	{
@@ -1615,8 +1685,7 @@ void VUShared::RSQRT(CMipsJitter* codeGen, uint8 nFs, uint8 nFsf, uint8 nFt, uin
 		codeGen->FP_MulS();
 		codeGen->FP_PullRel32(destination);
 
-		codeGen->PushCst(0);
-		codeGen->PullRel(offsetof(CMIPS, m_State.nCOP2DF));
+		SetNegativeRootFlags(codeGen, GetVectorElement(nFt, nFtf));
 	}
 	codeGen->EndIf();
 }
@@ -1709,8 +1778,7 @@ void VUShared::SQRT(CMipsJitter* codeGen, uint8 nFt, uint8 nFtf, uint32 relative
 	codeGen->FP_SqrtS();
 	codeGen->FP_PullRel32(destination);
 
-	codeGen->PushCst(0);
-	codeGen->PullRel(offsetof(CMIPS, m_State.nCOP2DF));
+	SetNegativeRootFlags(codeGen, GetVectorElement(nFt, nFtf));
 }
 
 void VUShared::SUB(CMipsJitter* codeGen, uint8 dest, uint8 fd, uint8 fs, uint8 ft, uint32 relativePipeTime, uint32 compileHints)

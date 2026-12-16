@@ -83,6 +83,8 @@ public:
 	CVif& GetVif();
 
 	void SetFbrst(uint32);
+	uint32 GetCmsar1() const;
+	void SetCmsar1(uint32);
 
 	void ExecuteMicroProgram(uint32);
 	void InvalidateMicroProgram();
@@ -132,6 +134,7 @@ protected:
 
 	VU_STATE m_vuState = VU_STATE_READY;
 	uint32 m_fbrst = 0;
+	uint32 m_cmsar1 = 0;
 
 	CProfiler::ZoneHandle m_vuProfilerZone = 0;
 };

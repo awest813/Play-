@@ -129,6 +129,9 @@ namespace VUShared
 
 	void GetStatus(CMipsJitter*, size_t, uint32);
 	void SetStatus(CMipsJitter*, size_t);
+	void SetDivFlags(CMipsJitter*, uint32);
+	void SetDivZeroFlags(CMipsJitter*, size_t);
+	void SetNegativeRootFlags(CMipsJitter*, size_t);
 
 	void ADD_base(CMipsJitter*, uint8, size_t, size_t, size_t, bool, uint32, uint32);
 	void ADDA_base(CMipsJitter*, uint8, size_t, size_t, bool, uint32, uint32);

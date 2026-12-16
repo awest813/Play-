@@ -14,9 +14,11 @@ enum CTRL_REG
 	CTRL_REG_STATUS = 16,
 	CTRL_REG_MAC = 17,
 	CTRL_REG_CLIP = 18,
+	CTRL_REG_REVISION = 19,
 	CTRL_REG_R = 20,
 	CTRL_REG_I = 21,
 	CTRL_REG_Q = 22,
+	CTRL_REG_RESERVED24 = 24,
 	CTRL_REG_TPC = 26,
 	CTRL_REG_CMSAR0 = 27,
 	CTRL_REG_FBRST = 28,
@@ -205,9 +207,24 @@ void CCOP_VU::CFC2()
 		case CTRL_REG_Q:
 			m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP2Q));
 			break;
+		case CTRL_REG_CMSAR0:
+			m_codeGen->PushRel(offsetof(CMIPS, m_State.cmsar0));
+			break;
+		case CTRL_REG_CMSAR1:
+			m_codeGen->PushCtx();
+			m_codeGen->PushCst(CVpu::EE_ADDR_VU_CMSAR1);
+			m_codeGen->Call(reinterpret_cast<void*>(&MemoryUtils_GetWordProxy), 2, Jitter::CJitter::RETURN_VALUE_32);
+			break;
+		//The reserved registers read back as constants on hardware
+		//(ps2autotests cpu/vu0_macro/transfer)
+		case CTRL_REG_REVISION:
+			m_codeGen->PushCst(0x2E30);
+			break;
+		case CTRL_REG_RESERVED24:
+			m_codeGen->PushCst(0x0C0C);
+			break;
 		default:
-			assert(false);
-			m_codeGen->PushRel(offsetof(CMIPS, m_State.nGPR[0].nV[0]));
+			m_codeGen->PushCst(0);
 			break;
 		}
 	}

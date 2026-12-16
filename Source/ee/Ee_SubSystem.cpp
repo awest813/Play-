@@ -466,6 +466,10 @@ uint32 CSubSystem::IOPortReadHandler(uint32 nAddress)
 		uint32 offset = nAddress - CVpu::EE_ADDR_VU1AREA_START;
 		nReturn = HandleVu1AreaRead(offset);
 	}
+	else if(nAddress == CVpu::EE_ADDR_VU_CMSAR1)
+	{
+		nReturn = m_vpu1->GetCmsar1();
+	}
 	else if(nAddress >= 0x12000000 && nAddress <= 0x1200108C)
 	{
 		if(m_gs != NULL)
@@ -577,6 +581,7 @@ uint32 CSubSystem::IOPortWriteHandler(uint32 nAddress, uint32 nData)
 	else if(nAddress == CVpu::EE_ADDR_VU_CMSAR1)
 	{
 		bool validAddress = (nData & 0x7) == 0;
+		m_vpu1->SetCmsar1(nData);
 		if(validAddress)
 		{
 			m_vpu1->ExecuteMicroProgram(nData);
@@ -718,6 +723,7 @@ void CSubSystem::CopyVuState(CMIPS& dst, const CMIPS& src)
 	dst.m_State.nCOP2R = src.m_State.nCOP2R;
 	dst.m_State.nCOP2MF = src.m_State.nCOP2MF;
 	dst.m_State.nCOP2SF = src.m_State.nCOP2SF;
+	dst.m_State.nCOP2DF = src.m_State.nCOP2DF;
 	dst.m_State.nCOP2CF = src.m_State.nCOP2CF;
 	dst.m_State.pipeQ.counter = 0;
 	dst.m_State.pipeQ.heldValue = src.m_State.nCOP2Q;
