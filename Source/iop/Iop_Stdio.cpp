@@ -150,6 +150,8 @@ void CStdio::__printf(CMIPS& context)
 	auto format = reinterpret_cast<const char*>(m_ram + args.GetNext());
 	auto output = PrintFormatted(format, args);
 	m_ioman.Write(CIoman::FID_STDOUT, output.length(), output.c_str());
+	//Returns the number of characters printed, as the C library does.
+	context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(output.length());
 }
 
 int32 CStdio::__puts(uint32 stringPtr)

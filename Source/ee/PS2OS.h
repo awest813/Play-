@@ -14,6 +14,7 @@
 #include "SIF.h"
 #include "Ee_IdleEvaluator.h"
 #include "Ee_LibMc2.h"
+#include "../core/SyscallTrace.h"
 
 #define INTERRUPTS_ENABLED_MASK (CMIPS::STATUS_IE | CMIPS::STATUS_EIE)
 
@@ -73,6 +74,9 @@ public:
 	RequestLoadExecutableEvent OnRequestLoadExecutable;
 	Framework::CSignal<void()> OnRequestExit;
 	Framework::CSignal<void()> OnCrtModeChange;
+
+	//Reports every syscall to the listener (null: none). Set it while the machine is paused.
+	void SetSyscallTraceListener(Play::CSyscallTraceListener*);
 
 private:
 	enum
@@ -448,6 +452,7 @@ private:
 	CSIF& m_sif;
 	Ee::CLibMc2 m_libMc2;
 	CIopBios& m_iopBios;
+	Play::CSyscallTraceListener* m_syscallTraceListener = nullptr;
 
 	std::unique_ptr<CELF32> m_elf;
 	Deci2HandlerList m_deci2Handlers;

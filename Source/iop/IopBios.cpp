@@ -603,7 +603,14 @@ void CIopBios::HandleException()
 		auto module(m_modules.find(moduleName));
 		if(module != m_modules.end())
 		{
-			module->second->Invoke(m_cpu, functionId);
+			if(m_syscallTraceListener)
+			{
+				InvokeTraced(*module->second, functionId);
+			}
+			else
+			{
+				module->second->Invoke(m_cpu, functionId);
+			}
 		}
 		else
 		{
@@ -728,3 +735,31 @@ void CIopBios::PopulateSystemIntcHandlers()
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
 //Debug Stuff
+
+void CIopBios::InvokeTraced(Iop::CModule& module, uint32 functionId)
+{
+	Play::SYSCALL_TRACE_EVENT traceEvent;
+	traceEvent.cpu = Play::SYSCALL_TRACE_EVENT::CPU::IOP;
+	traceEvent.module = module.GetId();
+	traceEvent.function = module.GetFunctionName(functionId);
+	traceEvent.id = functionId;
+	traceEvent.threadId = m_currentThreadId;
+	traceEvent.address = m_cpu.m_State.nGPR[CMIPS::RA].nV0;
+	for(unsigned int i = 0; i < 4; i++)
+	{
+		traceEvent.args[i] = m_cpu.m_State.nGPR[CMIPS::A0 + i].nV0;
+	}
+
+	module.Invoke(m_cpu, functionId);
+
+	//A call that put its thread to wait has no result yet: the thread gets it when it wakes.
+	auto thread = m_threads[traceEvent.threadId];
+	traceEvent.hasResult = !thread || (thread->status == THREAD_STATUS_RUNNING);
+	traceEvent.result = traceEvent.hasResult ? m_cpu.m_State.nGPR[CMIPS::V0].nV0 : 0;
+	m_syscallTraceListener->OnSyscall(traceEvent);
+}
+
+void CIopBios::SetSyscallTraceListener(Play::CSyscallTraceListener* listener)
+{
+	m_syscallTraceListener = listener;
+}

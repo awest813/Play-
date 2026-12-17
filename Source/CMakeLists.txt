@@ -595,6 +595,7 @@ set(COMMON_SRC_FILES
 	core/arcade/NamcoSys246Driver.cpp
 	core/arcade/NamcoSys246Driver.h
 	core/Core.cpp
+	core/SyscallTrace.h
 	core/Core.h
 	core/Settings.cpp
 	core/Settings.h

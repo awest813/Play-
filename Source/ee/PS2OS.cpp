@@ -476,6 +476,22 @@ void CPS2OS::HandleSyscall()
 
 	uint32 func = m_ee.m_State.nGPR[CMIPS::V1].nV[0];
 
+	//The kernel's own syscalls (reschedule, exit interrupt) are not traced.
+	Play::SYSCALL_TRACE_EVENT traceEvent;
+	bool traced = false;
+	uint32 traceThreadId = m_currentThreadId;
+	if(m_syscallTraceListener && (func != SYSCALL_CUSTOM_RESCHEDULE) && (func != SYSCALL_CUSTOM_EXITINTERRUPT))
+	{
+		traced = true;
+		traceEvent.cpu = Play::SYSCALL_TRACE_EVENT::CPU::EE;
+		traceEvent.threadId = traceThreadId;
+		traceEvent.address = searchAddress;
+		for(unsigned int i = 0; i < 4; i++)
+		{
+			traceEvent.args[i] = m_ee.m_State.nGPR[CMIPS::A0 + i].nV0;
+		}
+	}
+
 	if(func == SYSCALL_CUSTOM_RESCHEDULE)
 	{
 		//Reschedule
@@ -496,6 +512,11 @@ void CPS2OS::HandleSyscall()
 	}
 	else if((func >= Ee::CLibMc2::SYSCALL_RANGE_START) && (func < Ee::CLibMc2::SYSCALL_RANGE_END))
 	{
+		if(traced)
+		{
+			traceEvent.module = "libmc2";
+			traceEvent.id = func;
+		}
 		m_libMc2.HandleSyscall(m_ee);
 	}
 	else
@@ -506,6 +527,14 @@ void CPS2OS::HandleSyscall()
 		}
 		//Save for custom handler
 		m_ee.m_State.nGPR[3].nV[0] = func;
+
+		if(traced)
+		{
+			traceEvent.module = "kernel";
+			traceEvent.id = func;
+			auto description = GetSysCallDescription(static_cast<uint8>(func & 0xFF));
+			traceEvent.function = description.substr(0, description.find('('));
+		}
 
 		if(GetCustomSyscallTable()[func] == 0)
 		{
@@ -519,8 +548,18 @@ void CPS2OS::HandleSyscall()
 		}
 		else
 		{
+			//A handler the program installed: it runs as guest code, so its result isn't known here.
+			if(traced) traceEvent.module = "custom";
 			m_ee.GenerateException(0x1FC00100);
 		}
+	}
+
+	if(traced)
+	{
+		//A call that blocked or switched threads has no result yet.
+		traceEvent.hasResult = (traceEvent.module != "custom") && (m_currentThreadId == traceThreadId);
+		traceEvent.result = traceEvent.hasResult ? m_ee.m_State.nGPR[CMIPS::V0].nV0 : 0;
+		m_syscallTraceListener->OnSyscall(traceEvent);
 	}
 
 	m_ee.m_State.nHasException = MIPS_EXCEPTION_NONE;
@@ -600,3 +639,8 @@ CPS2OS::SystemCallHandler CPS2OS::m_sysCall[0x80] =
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
 //Debug Stuff
+
+void CPS2OS::SetSyscallTraceListener(Play::CSyscallTraceListener* listener)
+{
+	m_syscallTraceListener = listener;
+}

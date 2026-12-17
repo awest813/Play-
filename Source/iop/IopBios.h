@@ -28,6 +28,7 @@
 #include "Iop_McServ.h"
 #include "Iop_Usbd.h"
 #include "Iop_PowerOff.h"
+#include "../core/SyscallTrace.h"
 #endif
 
 class CIopBios : public Iop::CBiosBase
@@ -329,6 +330,9 @@ public:
 
 	ModuleLoadedEvent OnModuleLoaded;
 	ModuleStartedEvent OnModuleStarted;
+
+	//Reports every call to an HLE module to the listener (null: none). Set it while the machine is paused.
+	void SetSyscallTraceListener(Play::CSyscallTraceListener*);
 
 private:
 	enum
@@ -646,6 +650,7 @@ private:
 	void SaveThreadContext(uint32);
 	uint32 GetNextReadyThread();
 	void ReturnFromException();
+	void InvokeTraced(Iop::CModule&, uint32);
 
 	void LinkThread(uint32);
 	void UnlinkThread(uint32);
@@ -720,6 +725,7 @@ private:
 	IopModuleMapType m_modules;
 
 	OsVariableWrapper<uint32> m_currentThreadId;
+	Play::CSyscallTraceListener* m_syscallTraceListener = nullptr;
 
 #ifdef DEBUGGER_INCLUDED
 	BiosDebugModuleInfoArray m_moduleTags;

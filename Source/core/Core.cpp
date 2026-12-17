@@ -403,6 +403,16 @@ void CCore::SetProgramOutput(std::unique_ptr<Framework::CStream> stream)
 	iopBios->GetIoman()->SetFileStream(Iop::CIoman::FID_STDOUT, stream.release());
 }
 
+void CCore::SetSyscallTraceListener(CSyscallTraceListener* listener)
+{
+	m_virtualMachine->m_ee->m_os->SetSyscallTraceListener(listener);
+	//The PS1 BIOS (arcade boards) has no HLE modules to trace.
+	if(auto iopBios = dynamic_cast<CIopBios*>(m_virtualMachine->m_iop->m_bios.get()))
+	{
+		iopBios->SetSyscallTraceListener(listener);
+	}
+}
+
 #ifdef DEBUGGER_INCLUDED
 CPS2VM& CCore::GetVirtualMachine()
 {

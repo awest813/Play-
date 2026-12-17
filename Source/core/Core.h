@@ -11,6 +11,7 @@
 #include "PadHandler.h"
 #include "gs/GSHandler.h"
 #include "sound/SoundHandler.h"
+#include "SyscallTrace.h"
 
 class CPS2VM;
 
@@ -190,6 +191,11 @@ namespace Play
 		//Where the emulated program's standard output goes (default: the log).
 		//Set it after booting: a boot resets it.
 		void SetProgramOutput(std::unique_ptr<Framework::CStream>);
+
+		//Reports every HLE BIOS call (EE kernel syscalls and IOP module
+		//calls) to the listener, on the emulation thread; null stops it. Set
+		//it while paused. It stays set across boots.
+		void SetSyscallTraceListener(CSyscallTraceListener*);
 
 		//Fires at the start of each vertical blank.
 		Event OnNewFrame;
