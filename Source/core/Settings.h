@@ -77,6 +77,19 @@ namespace Play
 		extern const PATH_SETTING MC1_DIRECTORY;
 		extern const PATH_SETTING HDD_DIRECTORY;
 		extern const PATH_SETTING DISC_IMAGE_PATH;
+		//BIOS (OVERHAUL_PLAN.md, Phase 4b). The built-in HLE BIOS needs no
+		//files; the console BIOS runs a dump the user made of their own
+		//console's ROM.
+		enum BIOS_MODE : int32
+		{
+			BIOS_MODE_HLE = 0,
+			BIOS_MODE_LLE = 1,
+		};
+		extern const INTEGER_SETTING BIOS_MODE;
+		//Where the user keeps BIOS dumps.
+		extern const PATH_SETTING BIOS_DIRECTORY;
+		//The dump to run; empty: the first valid dump in BIOS_DIRECTORY.
+		extern const PATH_SETTING BIOS_IMAGE_PATH;
 
 		struct CHOICE
 		{

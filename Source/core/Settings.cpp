@@ -39,6 +39,9 @@ const PATH_SETTING    Play::Settings::MC0_DIRECTORY            = {PREF_PS2_MC0_D
 const PATH_SETTING    Play::Settings::MC1_DIRECTORY            = {PREF_PS2_MC1_DIRECTORY, "vfs/mc1", SCOPE::GLOBAL};
 const PATH_SETTING    Play::Settings::HDD_DIRECTORY            = {PREF_PS2_HDD_DIRECTORY, "vfs/hdd", SCOPE::GLOBAL};
 const PATH_SETTING    Play::Settings::DISC_IMAGE_PATH          = {PREF_PS2_CDROM0_PATH, "", SCOPE::GLOBAL};
+const INTEGER_SETTING Play::Settings::BIOS_MODE                = {"ps2.bios.mode", BIOS_MODE_HLE, SCOPE::GAME};
+const PATH_SETTING    Play::Settings::BIOS_DIRECTORY           = {"ps2.bios.directory", "bios", SCOPE::GLOBAL};
+const PATH_SETTING    Play::Settings::BIOS_IMAGE_PATH          = {"ps2.bios.image", "", SCOPE::GLOBAL};
 // clang-format on
 
 namespace
@@ -67,6 +70,7 @@ namespace
 	        &MC0_DIRECTORY,
 	        &MC1_DIRECTORY,
 	        &HDD_DIRECTORY,
+	        &BIOS_DIRECTORY,
 	};
 
 	fs::path GetDefaultPath(const PATH_SETTING& setting)
@@ -206,6 +210,13 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	        Describe(MC1_DIRECTORY, TYPE::PATH, "Memory card 2 directory"),
 	        Describe(HDD_DIRECTORY, TYPE::PATH, "Hard disk directory"),
 	        Describe(DISC_IMAGE_PATH, TYPE::PATH, "Disc image"),
+	        Describe(BIOS_MODE, TYPE::INTEGER, "BIOS",
+	                 {
+	                     {BIOS_MODE_HLE, "Built-in (HLE)"},
+	                     {BIOS_MODE_LLE, "Console BIOS (LLE)"},
+	                 }),
+	        Describe(BIOS_DIRECTORY, TYPE::PATH, "BIOS directory"),
+	        Describe(BIOS_IMAGE_PATH, TYPE::PATH, "BIOS dump"),
 	    };
 	return settings;
 }
@@ -226,7 +237,7 @@ void Play::Settings::RegisterAll()
 	{
 		config.RegisterPreferenceBoolean(setting->key, setting->defaultValue);
 	}
-	for(const auto* setting : {&SPU_BLOCK_COUNT, &SYSTEM_LANGUAGE, &PRESENTATION_MODE, &RESOLUTION_FACTOR, &ARCADE_IO_SERVER_PORT})
+	for(const auto* setting : {&SPU_BLOCK_COUNT, &SYSTEM_LANGUAGE, &PRESENTATION_MODE, &RESOLUTION_FACTOR, &ARCADE_IO_SERVER_PORT, &BIOS_MODE})
 	{
 		config.RegisterPreferenceInteger(setting->key, setting->defaultValue);
 	}
@@ -235,6 +246,7 @@ void Play::Settings::RegisterAll()
 		config.RegisterPreferencePath(setting->key, GetDefaultPath(*setting));
 	}
 	config.RegisterPreferencePath(DISC_IMAGE_PATH.key, GetDefaultPath(DISC_IMAGE_PATH));
+	config.RegisterPreferencePath(BIOS_IMAGE_PATH.key, GetDefaultPath(BIOS_IMAGE_PATH));
 }
 
 void Play::Settings::PrepareDirectories()

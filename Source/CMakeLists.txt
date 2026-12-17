@@ -296,6 +296,8 @@ set(COMMON_SRC_FILES
 	ScreenPositionListener.h
 	InputConfig.cpp
 	InputConfig.h
+	BiosImage.cpp
+	BiosImage.h
 	BiosProvider.h
 	GameConfig.cpp
 	GameConfig.h
