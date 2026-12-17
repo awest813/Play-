@@ -29,6 +29,7 @@ namespace Play
 		CHleBiosProvider(Ee::CSubSystem&, Iop::CSubSystem&, OpticalMediaPtr& cdrom0);
 
 		const char* GetName() const override;
+		void Activate() override;
 		void Reset(uint32 iopRamSize) override;
 
 		void BootElf(const fs::path&) override;
@@ -42,6 +43,7 @@ namespace Play
 		void ConnectPad(CPadHandler*) override;
 		void SetProgramOutput(std::unique_ptr<Framework::CStream>) override;
 		void SetSyscallTraceListener(CSyscallTraceListener*) override;
+		std::string GetStateIdentity() const override;
 
 		//For HLE-only features (IOP test modules, arcade drivers).
 		CPS2OS& GetEeKernel();
@@ -53,6 +55,7 @@ namespace Play
 		OpticalMediaPtr& m_cdrom0;
 		CPS2OS& m_eeKernel;
 		CIopBios& m_iopBios;
+		std::shared_ptr<CIopBios> m_iopBiosPtr;
 		std::vector<Framework::CSignal<void()>::Connection> m_connections;
 		Framework::CSignal<void(const char*, const ArgumentList&)>::Connection m_loadExecutableConnection;
 	};

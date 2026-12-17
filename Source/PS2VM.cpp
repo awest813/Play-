@@ -34,7 +34,7 @@
 #include "Log.h"
 #include "DiskUtils.h"
 #include "GameConfig.h"
-#include "HleBiosProvider.h"
+#include "BiosImage.h"
 #include "core/Settings.h"
 #ifdef __ANDROID__
 #include "android/JavaVM.h"
@@ -555,12 +555,35 @@ void CPS2VM::CreateVM()
 	auto iopOs = dynamic_cast<CIopBios*>(m_iop->m_bios.get());
 
 	m_ee = std::make_unique<Ee::CSubSystem>(m_iop->m_ram, *iopOs);
-	m_biosProvider = std::make_unique<Play::CHleBiosProvider>(*m_ee, *m_iop, m_cdrom0);
-	m_OnRequestLoadExecutableConnection = m_biosProvider->OnRequestLoadExecutable.Connect(std::bind(&CPS2VM::ReloadExecutable, this, std::placeholders::_1, std::placeholders::_2));
-	m_OnExecutableChangeConnection = m_biosProvider->OnExecutableChange.Connect(std::bind(&CPS2VM::OnExecutableChange, this));
-	m_OnCrtModeChangeConnection = m_biosProvider->OnCrtModeChange.Connect(std::bind(&CPS2VM::OnCrtModeChange, this));
+	m_iop->MapRoms(m_ee->m_bios, m_ee->m_extRom);
+	m_hleBiosProvider = std::make_unique<Play::CHleBiosProvider>(*m_ee, *m_iop, m_cdrom0);
+	m_lleBiosProvider = std::make_unique<Play::CLleBiosProvider>(*m_ee, *m_iop);
+	m_biosProvider = m_hleBiosProvider.get();
+	//Only the HLE BIOS sends these.
+	m_OnRequestLoadExecutableConnection = m_hleBiosProvider->OnRequestLoadExecutable.Connect(std::bind(&CPS2VM::ReloadExecutable, this, std::placeholders::_1, std::placeholders::_2));
+	m_OnExecutableChangeConnection = m_hleBiosProvider->OnExecutableChange.Connect(std::bind(&CPS2VM::OnExecutableChange, this));
+	m_OnCrtModeChangeConnection = m_hleBiosProvider->OnCrtModeChange.Connect(std::bind(&CPS2VM::OnCrtModeChange, this));
 
 	ResetVM();
+}
+
+void CPS2VM::SelectBios(bool allowConsoleBios)
+{
+	Play::CBiosProvider* provider = m_hleBiosProvider.get();
+	if(allowConsoleBios && (Play::Settings::Get(Play::Settings::BIOS_MODE) == Play::Settings::BIOS_MODE_LLE))
+	{
+		auto image = std::make_shared<const Play::CBiosImage>(Play::CBiosImage::LoadConfigured());
+		CLog::GetInstance().Print(LOG_NAME, "Running the console BIOS %s from '%s'.\n",
+		                          image->GetInfo().GetDescription().c_str(), image->GetPath().string().c_str());
+		m_lleBiosProvider->SetImage(std::move(image));
+		provider = m_lleBiosProvider.get();
+	}
+	provider->Activate();
+	if(provider != m_biosProvider)
+	{
+		m_biosProvider = provider;
+		RegisterModulesInPadHandler();
+	}
 }
 
 void CPS2VM::ResetVM()

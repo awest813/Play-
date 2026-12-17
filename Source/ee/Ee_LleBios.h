@@ -1,0 +1,84 @@
+#pragma once
+
+#include <memory>
+#include "Ee_BiosBase.h"
+#include "../MIPS.h"
+
+class CINTC;
+class CDMAC;
+
+namespace Play
+{
+	class CBiosImage;
+}
+
+namespace Ee
+{
+	//The EE side of a console BIOS: the dump's own code runs, from the reset
+	//vector, and this class only does what the R5900 does in hardware on an
+	//exception: it saves the state in COP0 and jumps to the BIOS's vector.
+	class CLleBios : public CBiosBase
+	{
+	public:
+		enum : uint32
+		{
+			RESET_VECTOR = 0xBFC00000,
+			//Vectors with Status.BEV set (during boot) and clear.
+			BOOT_COMMON_VECTOR = 0xBFC00380,
+			BOOT_INTERRUPT_VECTOR = 0xBFC00400,
+			COMMON_VECTOR = 0x80000180,
+			INTERRUPT_VECTOR = 0x80000200,
+
+			PRID = 0x2E20,
+
+			STATUS_BEV = (1 << 22),
+			STATUS_IM_INT0 = (1 << 10),
+			STATUS_IM_INT1 = (1 << 11),
+			CAUSE_IP_INT0 = (1 << 10),
+			CAUSE_IP_INT1 = (1 << 11),
+			CAUSE_BD = (1U << 31),
+
+			EXCCODE_INTERRUPT = 0,
+			EXCCODE_SYSCALL = 8,
+
+			//Where the optional ROMs go, from 0x1E000000.
+			EXTROM_ADDR = 0x1E000000,
+			EXTROM_SIZE = 0x800000,
+			ROM1_OFFSET = 0x000000,
+			EROM_OFFSET = 0x040000,
+			ROM2_OFFSET = 0x400000,
+		};
+
+		//rom0 and extRom are the EE's ROM buffers (EE_BIOS_SIZE and EXTROM_SIZE bytes).
+		CLleBios(CMIPS&, uint8* rom0, uint8* extRom, CINTC&, CDMAC&);
+
+		void SetImage(std::shared_ptr<const Play::CBiosImage>);
+
+		//Ee::CBiosBase
+		void Release() override;
+		void Initialize(uint32 ramSize) override;
+		bool IsIdle() const override;
+		void HandleSyscall() override;
+		void HandleTLBException() override;
+		void HandleReturnFromException() override;
+		void HandleInterrupt(int32) override;
+		bool NotifyVBlankStart() override;
+		void SaveState(Framework::CZipArchiveWriter&) override;
+		void LoadState(Framework::CZipArchiveReader&) override;
+
+#ifdef DEBUGGER_INCLUDED
+		//CBiosDebugInfoProvider
+		BiosDebugModuleInfoArray GetModulesDebugInfo() const override;
+#endif
+
+	private:
+		void EnterException(uint32 excCode, uint32 bootVector, uint32 vector, bool fromDelaySlot);
+
+		CMIPS& m_ee;
+		uint8* m_rom0 = nullptr;
+		uint8* m_extRom = nullptr;
+		CINTC& m_intc;
+		CDMAC& m_dmac;
+		std::shared_ptr<const Play::CBiosImage> m_image;
+	};
+}

@@ -43,6 +43,9 @@ namespace Ee
 
 		uint8* m_ram = nullptr;
 		uint8* m_bios = nullptr;
+		//ROM1, EROM and ROM2 of a console BIOS, from 0x1E000000
+		//(Ee::CLleBios::EXTROM_SIZE bytes; zero unless a console BIOS runs).
+		uint8* m_extRom = nullptr;
 		uint8* m_spr = nullptr;
 		uint8* m_fakeIopRam = nullptr;
 
@@ -69,8 +72,10 @@ namespace Ee
 		//debugger, arcade drivers) uses it; the rest of the subsystem goes
 		//through m_kernel.
 		CPS2OS* m_os = nullptr;
-		//The BIOS the EE runs: the HLE kernel for now.
+		//The BIOS the EE runs: the HLE kernel unless a console BIOS was selected.
 		Ee::CBiosBase* m_kernel = nullptr;
+		//Changes the BIOS the EE runs. Takes effect at the next reset.
+		void SetKernel(Ee::CBiosBase*);
 		CIopBios& m_iopBios;
 
 		void* operator new(size_t allocSize)

@@ -34,6 +34,7 @@ add_executable(PlayUnitTests
 	VuMacroTests.cpp
 	McServTests.cpp
 	BiosImageTests.cpp
+	LleBiosTests.cpp
 	SettingsTests.cpp
 	SmcTests.cpp
 	Main.cpp

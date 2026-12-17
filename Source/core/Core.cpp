@@ -9,6 +9,7 @@
 #include "ee/PS2OS.h"
 #include "iop/IopBios.h"
 #include "HleBiosProvider.h"
+#include "DiskUtils.h"
 #include "arcade/ArcadeMachine.h"
 
 using namespace Play;
@@ -79,14 +80,16 @@ CSoundHandler* CCore::GetAudioHandler()
 	return m_virtualMachine->GetSoundHandler();
 }
 
-//Resets the machine and runs bootFunction. The machine must be paused.
+//Picks the BIOS, resets the machine and runs bootFunction. The machine
+//must be paused. Only disc boots can use the console BIOS.
 template <typename BootFunction>
-static CCore::BOOT_RESULT BootPaused(CPS2VM& virtualMachine, Framework::CSignal<void(uint32)>::Connection& moduleConnection, const BootFunction& bootFunction)
+static CCore::BOOT_RESULT BootPaused(CPS2VM& virtualMachine, Framework::CSignal<void(uint32)>::Connection& moduleConnection, bool allowConsoleBios, const BootFunction& bootFunction)
 {
 	CCore::BOOT_RESULT result;
 	moduleConnection.reset();
 	try
 	{
+		virtualMachine.SelectBios(allowConsoleBios);
 		virtualMachine.Reset();
 		bootFunction();
 		result.succeeded = true;
@@ -103,15 +106,25 @@ static CCore::BOOT_RESULT BootPaused(CPS2VM& virtualMachine, Framework::CSignal<
 }
 
 template <typename BootFunction>
-static CCore::BOOT_RESULT Boot(CPS2VM& virtualMachine, Framework::CSignal<void(uint32)>::Connection& moduleConnection, const BootFunction& bootFunction)
+static CCore::BOOT_RESULT Boot(CPS2VM& virtualMachine, Framework::CSignal<void(uint32)>::Connection& moduleConnection, bool allowConsoleBios, const BootFunction& bootFunction)
 {
 	virtualMachine.Pause();
-	return BootPaused(virtualMachine, moduleConnection, bootFunction);
+	return BootPaused(virtualMachine, moduleConnection, allowConsoleBios, bootFunction);
+}
+
+//A game's settings can choose the BIOS, so they apply before the boot: the
+//disc's id ("SLUS-20312") becomes the executable name the game's settings
+//use ("SLUS_203.12").
+static void UseDiscGameSettings(const fs::path& path)
+{
+	std::string diskId;
+	if(!DiskUtils::TryGetDiskId(path, &diskId) || (diskId.size() != 10)) return;
+	Settings::SetCurrentGame(diskId.substr(0, 4) + "_" + diskId.substr(5, 3) + "." + diskId.substr(8, 2));
 }
 
 CCore::BOOT_RESULT CCore::BootElf(const fs::path& path)
 {
-	return Boot(*m_virtualMachine, m_moduleStartedConnection,
+	return Boot(*m_virtualMachine, m_moduleStartedConnection, false,
 	            [&]() { m_virtualMachine->m_biosProvider->BootElf(path); });
 }
 
@@ -119,13 +132,14 @@ CCore::BOOT_RESULT CCore::BootDisc(const fs::path& path)
 {
 	//The reset in Boot() mounts the disc set here.
 	Settings::Set(Settings::DISC_IMAGE_PATH, path);
-	return Boot(*m_virtualMachine, m_moduleStartedConnection,
+	UseDiscGameSettings(path);
+	return Boot(*m_virtualMachine, m_moduleStartedConnection, true,
 	            [&]() { m_virtualMachine->m_biosProvider->BootDisc(); });
 }
 
 CCore::BOOT_RESULT CCore::BootIopModule(const fs::path& path)
 {
-	return Boot(*m_virtualMachine, m_moduleStartedConnection,
+	return Boot(*m_virtualMachine, m_moduleStartedConnection, false,
 	            [&]() {
 		            std::vector<uint8> moduleData;
 		            {
@@ -134,7 +148,7 @@ CCore::BOOT_RESULT CCore::BootIopModule(const fs::path& path)
 			            if(!moduleData.empty()) stream.Read(moduleData.data(), moduleData.size());
 		            }
 		            //Only the HLE BIOS can run a module on its own.
-		            auto hleBios = dynamic_cast<CHleBiosProvider*>(m_virtualMachine->m_biosProvider.get());
+		            auto hleBios = dynamic_cast<CHleBiosProvider*>(m_virtualMachine->m_biosProvider);
 		            if(!hleBios)
 		            {
 			            throw std::runtime_error("IOP modules can only run with the built-in BIOS.");
@@ -160,6 +174,8 @@ CCore::BOOT_RESULT CCore::BootArcade(const fs::path& arcadeDefFilename)
 	m_moduleStartedConnection.reset();
 	try
 	{
+		//Arcade boards run with the built-in BIOS.
+		m_virtualMachine->SelectBios(false);
 		//Resets the machine itself, with the arcade boards' larger memories.
 		ArcadeMachine::Boot(m_virtualMachine.get(), arcadeDefFilename);
 		result.succeeded = true;
@@ -192,13 +208,13 @@ void CCore::SetHandlersAsync(const HANDLER_FACTORIES& factories, DoneCallback do
 }
 
 template <typename BootFunction>
-void CCore::BootAsync(BootFunction bootFunction, BootCallback callback)
+void CCore::BootAsync(bool allowConsoleBios, BootFunction bootFunction, BootCallback callback)
 {
 	m_virtualMachine->m_mailBox.SendCall(
-	    [this, bootFunction = std::move(bootFunction), callback = std::move(callback)]() {
+	    [this, allowConsoleBios, bootFunction = std::move(bootFunction), callback = std::move(callback)]() {
 		    auto virtualMachine = m_virtualMachine.get();
 		    virtualMachine->PauseImpl();
-		    auto result = BootPaused(*virtualMachine, m_moduleStartedConnection, bootFunction);
+		    auto result = BootPaused(*virtualMachine, m_moduleStartedConnection, allowConsoleBios, bootFunction);
 		    if(result)
 		    {
 			    virtualMachine->ResumeImpl();
@@ -210,14 +226,17 @@ void CCore::BootAsync(BootFunction bootFunction, BootCallback callback)
 
 void CCore::BootElfAsync(const fs::path& path, BootCallback callback)
 {
-	BootAsync([this, path]() { m_virtualMachine->m_biosProvider->BootElf(path); }, std::move(callback));
+	BootAsync(
+	    false, [this, path]() { m_virtualMachine->m_biosProvider->BootElf(path); }, std::move(callback));
 }
 
 void CCore::BootDiscAsync(const fs::path& path, BootCallback callback)
 {
 	//The reset in BootPaused() mounts the disc set here.
 	Settings::Set(Settings::DISC_IMAGE_PATH, path);
-	BootAsync([this]() { m_virtualMachine->m_biosProvider->BootDisc(); }, std::move(callback));
+	UseDiscGameSettings(path);
+	BootAsync(
+	    true, [this]() { m_virtualMachine->m_biosProvider->BootDisc(); }, std::move(callback));
 }
 
 void CCore::SaveStateSlotAsync(unsigned int slot, StateCallback callback)

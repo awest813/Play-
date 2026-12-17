@@ -269,7 +269,7 @@ INSTRUCTION CCOP_SCU::m_cReflC0[64] =
 	{	NULL,			NULL,			NULL,				NULL,				NULL,				NULL			},
 	{	NULL,			NULL,			NULL,				NULL,				NULL,				NULL			},
 	//0x10
-	{	NULL,			NULL,			NULL,				NULL,				NULL,				NULL			},
+	{	"RFE",			NULL,			CopyMnemonic,		NULL,				NULL,				NULL			},
 	{	NULL,			NULL,			NULL,				NULL,				NULL,				NULL			},
 	{	NULL,			NULL,			NULL,				NULL,				NULL,				NULL			},
 	{	NULL,			NULL,			NULL,				NULL,				NULL,				NULL			},

@@ -13,6 +13,8 @@
 #include "ee/Ee_SubSystem.h"
 #include "iop/Iop_SubSystem.h"
 #include "BiosProvider.h"
+#include "HleBiosProvider.h"
+#include "LleBiosProvider.h"
 #include "sound/SoundHandler.h"
 #include "EventScheduler.h"
 #include "FrameLimiter.h"
@@ -123,8 +125,18 @@ public:
 
 	EeSubSystemPtr m_ee;
 	IopSubSystemPtr m_iop;
-	//The BIOS the machine runs. Declared after the subsystems it refers to.
-	std::unique_ptr<Play::CBiosProvider> m_biosProvider;
+	//The BIOS the machine runs: one of the two below. They are declared
+	//after the subsystems they refer to.
+	Play::CBiosProvider* m_biosProvider = nullptr;
+	std::unique_ptr<Play::CHleBiosProvider> m_hleBiosProvider;
+	std::unique_ptr<Play::CLleBiosProvider> m_lleBiosProvider;
+
+	//Picks the BIOS for the next boot: the built-in one, or the one the
+	//settings ask for (ps2.bios.mode, with the current game's override)
+	//when allowConsoleBios is set. Throws with a message for the user if
+	//the console BIOS can't be used. Call it on a paused machine, before
+	//the boot's reset.
+	void SelectBios(bool allowConsoleBios);
 
 	NewFrameEvent OnNewFrame;
 

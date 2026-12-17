@@ -1,5 +1,6 @@
 #include "Ee_SubSystem.h"
 #include "EeExecutor.h"
+#include "Ee_LleBios.h"
 #include "VuExecutor.h"
 #include "AppConfig.h"
 #include "StdStreamUtils.h"
@@ -29,6 +30,7 @@ using namespace Ee;
 CSubSystem::CSubSystem(uint8* iopRam, CIopBios& iopBios)
     : m_ram(reinterpret_cast<uint8*>(framework_aligned_alloc(PS2::EE_RAM_SIZE, framework_getpagesize())))
     , m_bios(new uint8[PS2::EE_BIOS_SIZE])
+    , m_extRom(static_cast<uint8*>(calloc(Ee::CLleBios::EXTROM_SIZE, 1)))
     , m_spr(reinterpret_cast<uint8*>(framework_aligned_alloc(PS2::EE_SPR_SIZE, 0x10)))
     , m_fakeIopRam(new uint8[FAKE_IOP_RAM_SIZE])
     , m_vuMem0(reinterpret_cast<uint8*>(framework_aligned_alloc(PS2::VUMEM0SIZE, 0x10)))
@@ -86,6 +88,7 @@ CSubSystem::CSubSystem(uint8* iopRam, CIopBios& iopBios)
 		m_EE.m_pMemoryMap->InsertReadMap(0x12000000, 0x12FFFFFF, std::bind(&CSubSystem::IOPortReadHandler, this, PLACEHOLDER_1), 0x07);
 		m_EE.m_pMemoryMap->InsertReadMap(0x1C000000, 0x1C001000, m_fakeIopRam, 0x08);
 		m_EE.m_pMemoryMap->InsertReadMap(PS2::EE_BIOS_ADDR, PS2::EE_BIOS_ADDR + PS2::EE_BIOS_SIZE - 1, m_bios, 0x09);
+		m_EE.m_pMemoryMap->InsertReadMap(Ee::CLleBios::EXTROM_ADDR, Ee::CLleBios::EXTROM_ADDR + Ee::CLleBios::EXTROM_SIZE - 1, m_extRom, 0x0A);
 
 		//Write map
 		m_EE.m_pMemoryMap->InsertWriteMap(0x00000000, PS2::EE_RAM_SIZE - 1, m_ram, 0x00);
@@ -100,6 +103,7 @@ CSubSystem::CSubSystem(uint8* iopRam, CIopBios& iopBios)
 		//Instruction map
 		m_EE.m_pMemoryMap->InsertInstructionMap(0x00000000, PS2::EE_RAM_SIZE - 1, m_ram, 0x00);
 		m_EE.m_pMemoryMap->InsertInstructionMap(PS2::EE_BIOS_ADDR, PS2::EE_BIOS_ADDR + PS2::EE_BIOS_SIZE - 1, m_bios, 0x01);
+		m_EE.m_pMemoryMap->InsertInstructionMap(Ee::CLleBios::EXTROM_ADDR, Ee::CLleBios::EXTROM_ADDR + Ee::CLleBios::EXTROM_SIZE - 1, m_extRom, 0x02);
 
 		m_EE.m_pArch = &m_EEArch;
 		m_EE.m_pCOP[0] = &m_COP_SCU;
@@ -178,12 +182,20 @@ CSubSystem::~CSubSystem()
 	delete m_os;
 	framework_aligned_free(m_ram);
 	delete[] m_bios;
+	free(m_extRom);
 	framework_aligned_free(m_spr);
 	delete[] m_fakeIopRam;
 	framework_aligned_free(m_vuMem0);
 	delete[] m_microMem0;
 	framework_aligned_free(m_vuMem1);
 	delete[] m_microMem1;
+}
+
+void CSubSystem::SetKernel(Ee::CBiosBase* kernel)
+{
+	if(kernel == m_kernel) return;
+	m_kernel->Release();
+	m_kernel = kernel;
 }
 
 void CSubSystem::SetVpu0(std::shared_ptr<CVpu> newVpu0)

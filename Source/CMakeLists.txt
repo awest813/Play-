@@ -250,6 +250,8 @@ set(COMMON_SRC_FILES
 	ee/MA_VU_Upper.cpp
 	ee/MA_VU_UpperReflection.cpp
 	ee/Ee_BiosBase.h
+	ee/Ee_LleBios.cpp
+	ee/Ee_LleBios.h
 	ee/PS2OS.cpp
 	ee/PS2OS.h
 	ee/PS2OS_Assembler.cpp
@@ -303,6 +305,8 @@ set(COMMON_SRC_FILES
 	GameConfig.h
 	HleBiosProvider.cpp
 	HleBiosProvider.h
+	LleBiosProvider.cpp
+	LleBiosProvider.h
 	GenericMipsExecutor.h
 	gs/GsCachedArea.cpp
 	gs/GsCachedArea.h
@@ -475,6 +479,8 @@ set(COMMON_SRC_FILES
 	iop/Iop_Usbd.h
 	iop/Iop_Vblank.cpp
 	iop/Iop_Vblank.h
+	iop/Iop_LleBios.cpp
+	iop/Iop_LleBios.h
 	iop/IopBios.cpp
 	iop/IopBios.h
 	iop/IopBios_Debug.cpp

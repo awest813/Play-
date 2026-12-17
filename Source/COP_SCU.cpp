@@ -299,6 +299,29 @@ void CCOP_SCU::TLBP()
 {
 }
 
+//10
+void CCOP_SCU::RFE()
+{
+	//R3000 (IOP): pops the KU/IE stack in the status register (KUo/IEo to
+	//KUp/IEp, KUp/IEp to KUc/IEc). The IOP's HLE BIOS never uses it; the
+	//console BIOS returns from exceptions with it.
+	m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP0[STATUS]));
+	m_codeGen->PushCst(~0x0FU);
+	m_codeGen->And();
+
+	m_codeGen->PushRel(offsetof(CMIPS, m_State.nCOP0[STATUS]));
+	m_codeGen->Srl(2);
+	m_codeGen->PushCst(0x0F);
+	m_codeGen->And();
+
+	m_codeGen->Or();
+	m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP0[STATUS]));
+
+	//Interrupts may be enabled again
+	m_codeGen->PushCst(MIPS_EXCEPTION_CHECKPENDINGINT);
+	m_codeGen->PullRel(offsetof(CMIPS, m_State.nHasException));
+}
+
 //18
 void CCOP_SCU::ERET()
 {
@@ -396,7 +419,7 @@ CCOP_SCU::InstructionFuncConstant CCOP_SCU::m_pOpC0[0x40] =
 	//0x08
 	&CCOP_SCU::TLBP,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,
 	//0x10
-	&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,
+	&CCOP_SCU::RFE,			&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,
 	//0x18
 	&CCOP_SCU::ERET,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,		&CCOP_SCU::Illegal,
 	//0x20

@@ -219,7 +219,7 @@ namespace Play
 	private:
 		void ConnectProgramEvents();
 		template <typename BootFunction>
-		void BootAsync(BootFunction, BootCallback);
+		void BootAsync(bool allowConsoleBios, BootFunction, BootCallback);
 
 		std::unique_ptr<CPS2VM> m_virtualMachine;
 		std::vector<Framework::CSignal<void()>::Connection> m_connections;

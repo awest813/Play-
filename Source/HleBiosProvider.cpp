@@ -26,6 +26,7 @@ CHleBiosProvider::CHleBiosProvider(Ee::CSubSystem& ee, Iop::CSubSystem& iop, Opt
     , m_cdrom0(cdrom0)
     , m_eeKernel(*ee.m_os)
     , m_iopBios(GetHleIopBios(iop))
+    , m_iopBiosPtr(std::dynamic_pointer_cast<CIopBios>(iop.m_bios))
 {
 	m_loadExecutableConnection = m_eeKernel.OnRequestLoadExecutable.Connect(
 	    [this](const char* path, const ArgumentList& arguments) { OnRequestLoadExecutable(path, arguments); });
@@ -35,6 +36,18 @@ CHleBiosProvider::CHleBiosProvider(Ee::CSubSystem& ee, Iop::CSubSystem& iop, Opt
 }
 
 const char* CHleBiosProvider::GetName() const
+{
+	return "hle";
+}
+
+void CHleBiosProvider::Activate()
+{
+	m_ee.SetKernel(&m_eeKernel);
+	m_iop.m_bios = m_iopBiosPtr;
+	m_iop.SetRomExecution(false);
+}
+
+std::string CHleBiosProvider::GetStateIdentity() const
 {
 	return "hle";
 }

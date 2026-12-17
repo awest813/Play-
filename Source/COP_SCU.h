@@ -21,6 +21,7 @@ public:
 		STATUS = 0x0C,
 		CAUSE = 0x0D,
 		EPC = 0x0E,
+		PRID = 0x0F,
 		CPCOND0 = 0x15,
 		ERROREPC = 0x1E,
 	};
@@ -136,6 +137,7 @@ private:
 	void TLBR();
 	void TLBWI();
 	void TLBP();
+	void RFE();
 	void ERET();
 	void EI();
 	void DI();

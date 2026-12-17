@@ -1,6 +1,8 @@
 #include "Iop_SubSystem.h"
 #include "IopBios.h"
 #include "GenericMipsExecutor.h"
+#include "BlockLookupTwoWay.h"
+#include "../ee/Ee_LleBios.h"
 #include "../psx/PsxBios.h"
 #include "../states/MemoryStateFile.h"
 #include "../states/RegisterStateFile.h"
@@ -177,6 +179,31 @@ void CSubSystem::LoadState(Framework::CZipArchiveReader& archive)
 		CRegisterStateFile registerFile(*archive.BeginReadFile(STATE_TIMING));
 		m_dmaUpdateTicks = registerFile.GetRegister32(STATE_TIMING_DMA_UPDATE_TICKS);
 		m_spuIrqUpdateTicks = registerFile.GetRegister32(STATE_TIMING_SPU_IRQ_UPDATE_TICKS);
+	}
+}
+
+void CSubSystem::MapRoms(uint8* rom0, uint8* extRom)
+{
+	m_cpu.m_pMemoryMap->InsertReadMap(PS2::EE_BIOS_ADDR, PS2::EE_BIOS_ADDR + PS2::EE_BIOS_SIZE - 1, rom0, 0x08);
+	m_cpu.m_pMemoryMap->InsertReadMap(Ee::CLleBios::EXTROM_ADDR, Ee::CLleBios::EXTROM_ADDR + Ee::CLleBios::EXTROM_SIZE - 1, extRom, 0x09);
+	m_cpu.m_pMemoryMap->InsertInstructionMap(PS2::EE_BIOS_ADDR, PS2::EE_BIOS_ADDR + PS2::EE_BIOS_SIZE - 1, rom0, 0x05);
+	m_cpu.m_pMemoryMap->InsertInstructionMap(Ee::CLleBios::EXTROM_ADDR, Ee::CLleBios::EXTROM_ADDR + Ee::CLleBios::EXTROM_SIZE - 1, extRom, 0x06);
+}
+
+void CSubSystem::SetRomExecution(bool enabled)
+{
+	if(enabled == m_romExecution) return;
+	m_romExecution = enabled;
+	//The executor's block table covers RAM only, unless code may run from ROM.
+	m_cpu.m_executor.reset();
+	m_cpu.m_emptyBlockHandler = nullptr;
+	if(enabled)
+	{
+		m_cpu.m_executor = std::make_unique<CGenericMipsExecutor<BlockLookupTwoWay>>(m_cpu, 0x20000000, BLOCK_CATEGORY_PS2_IOP);
+	}
+	else
+	{
+		m_cpu.m_executor = std::make_unique<CGenericMipsExecutor<BlockLookupOneWay>>(m_cpu, (IOP_RAM_SIZE * 4), BLOCK_CATEGORY_PS2_IOP);
 	}
 }
 

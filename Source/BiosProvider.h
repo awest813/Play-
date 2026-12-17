@@ -18,9 +18,8 @@ namespace Play
 	//tells the machine back. The EE and IOP subsystems reach the BIOS's CPU
 	//side through Ee::CBiosBase and Iop::CBiosBase.
 	//
-	//The built-in HLE BIOS (CHleBiosProvider) is the only provider for now.
-	//An optional console BIOS (OVERHAUL_PLAN.md, Phase 4b) is meant to be a
-	//second one, without changes to the HLE code.
+	//Two providers: the built-in HLE BIOS (CHleBiosProvider), the default,
+	//and a console BIOS dump (CLleBiosProvider, OVERHAUL_PLAN.md Phase 4b).
 	class CBiosProvider
 	{
 	public:
@@ -30,6 +29,10 @@ namespace Play
 
 		//Short name for logs and save states, such as "hle".
 		virtual const char* GetName() const = 0;
+
+		//Makes this the BIOS the machine runs, from the next reset on.
+		//Throws with a message for the user if it can't run.
+		virtual void Activate() = 0;
 
 		//After each machine reset: connects the BIOS to the machine's
 		//devices (SIF, host files, memory cards, discs).
@@ -51,6 +54,10 @@ namespace Play
 		//Where the program's standard output goes; the BIOS takes ownership.
 		virtual void SetProgramOutput(std::unique_ptr<Framework::CStream>) = 0;
 		virtual void SetSyscallTraceListener(CSyscallTraceListener*) = 0;
+
+		//Which BIOS a save state was made with ("hle", or "lle:" and the
+		//dump's hash). A state only loads with the same BIOS.
+		virtual std::string GetStateIdentity() const = 0;
 
 		//The program asked for another program to run (LoadExecPS2): the
 		//machine resets, then boots it with BootVirtualPath.

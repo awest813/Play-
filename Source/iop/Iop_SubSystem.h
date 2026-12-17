@@ -26,6 +26,13 @@ namespace Iop
 		virtual ~CSubSystem();
 
 		void Reset();
+
+		//Maps a console BIOS's ROMs, which the EE subsystem holds: ROM0 at
+		//0x1FC00000 and the optional ROMs from 0x1E000000.
+		void MapRoms(uint8* rom0, uint8* extRom);
+		//Lets the IOP run code from the ROMs (console BIOS), at some cost in
+		//block lookup speed; off for the HLE BIOS.
+		void SetRomExecution(bool);
 		int ExecuteCpu(int);
 		bool IsCpuIdle();
 		void CountTicks(int);
@@ -60,6 +67,8 @@ namespace Iop
 		BiosBasePtr m_bios;
 
 	private:
+		bool m_romExecution = false;
+
 		enum
 		{
 			SPEED_REG_BEGIN = 0x10000000,

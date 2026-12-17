@@ -1,0 +1,94 @@
+#include "Iop_LleBios.h"
+#include "../COP_SCU.h"
+#include "Iop_Intc.h"
+
+using namespace Iop;
+
+CLleBios::CLleBios(CMIPS& cpu, CIntc& intc)
+    : m_cpu(cpu)
+    , m_intc(intc)
+{
+}
+
+void CLleBios::Reset()
+{
+	m_cpu.m_State.nPC = RESET_VECTOR;
+	m_cpu.m_State.nDelayedJumpAddr = MIPS_INVALID_PC;
+	m_cpu.m_State.nCOP0[CCOP_SCU::STATUS] = STATUS_BEV;
+	m_cpu.m_State.nCOP0[CCOP_SCU::CAUSE] = 0;
+	m_cpu.m_State.nCOP0[CCOP_SCU::PRID] = PRID;
+}
+
+void CLleBios::EnterException(uint32 excCode, bool fromDelaySlot)
+{
+	auto& status = m_cpu.m_State.nCOP0[CCOP_SCU::STATUS];
+	auto& cause = m_cpu.m_State.nCOP0[CCOP_SCU::CAUSE];
+	//Push the KU/IE stack: current to previous, previous to old; kernel mode, interrupts off.
+	status = (status & ~0x3FU) | ((status << 2) & 0x3CU);
+	cause = (cause & ~(CAUSE_BD | 0x7CU)) | (excCode << 2) | (fromDelaySlot ? CAUSE_BD : 0);
+	m_cpu.m_State.nPC = (status & STATUS_BEV) ? BOOT_VECTOR : VECTOR;
+	m_cpu.m_State.nDelayedJumpAddr = MIPS_INVALID_PC;
+}
+
+void CLleBios::HandleException()
+{
+	//The JIT left the SYSCALL instruction's address in EPC.
+	EnterException(EXCCODE_SYSCALL, false);
+	m_cpu.m_State.nHasException = MIPS_EXCEPTION_NONE;
+}
+
+void CLleBios::HandleInterrupt()
+{
+	//The interrupt controller drives the R3000's INT0 line.
+	auto& status = m_cpu.m_State.nCOP0[CCOP_SCU::STATUS];
+	auto& cause = m_cpu.m_State.nCOP0[CCOP_SCU::CAUSE];
+	cause &= ~CAUSE_IP_INT;
+	if(m_intc.HasPendingInterrupt()) cause |= CAUSE_IP_INT;
+	if(!(status & STATUS_IEC) || !(status & cause & STATUS_IM_INT)) return;
+
+	bool fromDelaySlot = (m_cpu.m_State.nDelayedJumpAddr != MIPS_INVALID_PC);
+	m_cpu.m_State.nCOP0[CCOP_SCU::EPC] = fromDelaySlot ? (m_cpu.m_State.nPC - 4) : m_cpu.m_State.nPC;
+	EnterException(EXCCODE_INTERRUPT, fromDelaySlot);
+}
+
+void CLleBios::CountTicks(uint32)
+{
+}
+
+void CLleBios::NotifyVBlankStart()
+{
+	//The subsystem raises the interrupt line; the BIOS's handler does the rest.
+}
+
+void CLleBios::NotifyVBlankEnd()
+{
+}
+
+bool CLleBios::IsIdle()
+{
+	return false;
+}
+
+void CLleBios::SaveState(Framework::CZipArchiveWriter&)
+{
+	//Everything the console BIOS keeps is in the machine's memory and registers.
+}
+
+void CLleBios::LoadState(Framework::CZipArchiveReader&)
+{
+}
+
+#ifdef DEBUGGER_INCLUDED
+void CLleBios::SaveDebugTags(Framework::Xml::CNode*)
+{
+}
+
+void CLleBios::LoadDebugTags(Framework::Xml::CNode*)
+{
+}
+
+BiosDebugModuleInfoArray CLleBios::GetModulesDebugInfo() const
+{
+	return BiosDebugModuleInfoArray();
+}
+#endif
