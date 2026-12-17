@@ -100,6 +100,13 @@ namespace VUShared
 		COMPILEHINT_USE_ACCURATE_ADDI = (1 << 1), //For decompression in Tri-Ace games
 		COMPILEHINT_NO_CLAMPING = (1 << 2),
 		COMPILEHINT_ACCURATE_ADD = (1 << 3), //Exact PS2 addition (opt-in, slower)
+		//Sticky flags: don't queue them, add them to CMIPS::m_vuStickyCarry for a
+		//later instruction of the block to queue (set by CVuBasicBlock)
+		COMPILEHINT_STICKY_DEFER = (1 << 4),
+		//With STICKY_DEFER: the carry holds nothing yet
+		COMPILEHINT_STICKY_CARRY_EMPTY = (1 << 5),
+		//Sticky flags: queue them together with the carry
+		COMPILEHINT_STICKY_CARRY_IN = (1 << 6),
 	};
 
 	static bool UseClamping(uint32 compileHints)

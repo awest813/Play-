@@ -173,6 +173,11 @@ public:
 	//at the end of every execution slice.
 	int32 m_perfCounterSyncQuota = 0;
 
+	//Sticky (status) flags of VU instructions whose pipeline update was folded
+	//into a later instruction of the same block (see COMPILEHINT_STICKY_DEFER).
+	//Always consumed before the block ends, so not part of the saved state.
+	uint32 m_vuStickyCarry = 0;
+
 	void* m_vuMem = nullptr;
 	void** m_pageLookup = nullptr;
 

@@ -67,9 +67,9 @@ counts as VU, not VIF1.
   pipeline), which every FMAC instruction queues even when nothing reads them
   (the MAC flag queue is already skipped when unused); 4 go to clamping both
   operands; and vector registers are stored and reloaded between instructions.
-  Skipping unused sticky updates needs the skipped flags carried to the next
-  update, a temporary the recompiler doesn't have yet (MIPSSTATE can't grow
-  without a save-state change). That and register caching are the 3.5 work.
+  Unused sticky updates are now folded into the block's last queued update
+  (see Changes), which removed three of the four per vertex. Clamping and
+  register caching are the rest of the 3.5 work.
 - `gif_path3` puts 384,000 quadwords per frame through path 3 at about 5.5 ns
   each, the same per-register cost as path 1.
 - The fixed cost of an idle frame (IOP, SPU, GS sync and Other) is about
@@ -94,6 +94,7 @@ include a fixed start-up cost of about 170M instructions (VM reset).
 | `ps2.vu.accurateadd` on (opt-in): masked SIMD adds in VU micro mode | `vu1_xform` | 1,186M | 1,460M | +23% |
 | GIF `PACKED` loop keeps its state in locals and writes straight into the GS write buffer (the compiler reloaded every member after each buffered write); the emulation thread's scan of each batch for `SIGNAL`/`FINISH`/`LABEL` writes is skipped when the batch has none | `gif_path3` | 1,631M | 1,363M | -16% (`ProcessPacked` 691M to 604M, write-buffer scan 180M to 0) |
 | Same change | `vu1_xform` | 1,187M | 1,137M | -4% |
+| VU blocks with no `FSAND`/`FSOR`/`FSSET`: an FMAC instruction leaves its sticky flags to a later one of the block (through a scratch word outside the saved state) when that one's result is visible before the block ends; VuTest `StickyCarryTest` checks what the next block sees | `vu1_xform` | 1,137M | 1,072M | -5.7% (VU1 code 451M to 384M, -15%) |
 | IPU, bit-identical output: VLC codes up to 10 bits found with one table lookup instead of a search per code length; the reference IDCT skips zero rows and is arranged so it vectorises; colour conversion uses precomputed chroma products and reads its input a run of bytes at a time instead of bit by bit. Measured with `PlayUnitTests --no-skip -tc="IPU IDEC benchmark"` (100 pictures of 128×96, 4,800 macroblocks; the test's own stream parsing, about 98M, excluded) | IPU `IDEC` | 773M (161k per macroblock) | 409M (85k per macroblock) | -47% |
 
 For scale: a 640×448 picture is 1,120 macroblocks, so before this change a

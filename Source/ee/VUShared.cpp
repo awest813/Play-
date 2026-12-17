@@ -275,8 +275,25 @@ void VUShared::TestSZFlags(CMipsJitter* codeGen, uint8 dest, size_t regOffset, u
 	}
 
 	//Update sticky flags
+	if(compileHints & COMPILEHINT_STICKY_DEFER)
 	{
 		codeGen->PushTop();
+		if((compileHints & COMPILEHINT_STICKY_CARRY_EMPTY) == 0)
+		{
+			codeGen->PushRel(offsetof(CMIPS, m_vuStickyCarry));
+			codeGen->Or();
+		}
+		codeGen->PullRel(offsetof(CMIPS, m_vuStickyCarry));
+	}
+	else
+	{
+		codeGen->PushTop();
+
+		if(compileHints & COMPILEHINT_STICKY_CARRY_IN)
+		{
+			codeGen->PushRel(offsetof(CMIPS, m_vuStickyCarry));
+			codeGen->Or();
+		}
 
 		//Load previous value
 		{

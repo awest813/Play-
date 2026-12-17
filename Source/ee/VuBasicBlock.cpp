@@ -1,4 +1,5 @@
 #include "VuBasicBlock.h"
+#include <numeric>
 #include "MA_VU.h"
 #include "offsetof_def.h"
 #include "MemoryUtils.h"
@@ -42,6 +43,7 @@ void CVuBasicBlock::CompileRange(CMipsJitter* jitter)
 	hints.resize(maxInstructions);
 
 	ComputeSkipFlagsHints(fmacPipelineInfo.stallDelays, hints);
+	ComputeStickyFlagsHints(fmacPipelineInfo.stallDelays, hints);
 
 	uint32 relativePipeTime = 0;
 	uint32 instructionIndex = 0;
@@ -649,6 +651,94 @@ void CVuBasicBlock::ComputeSkipFlagsHints(const std::vector<uint32>& fmacStallDe
 			hints[instructionIndex] |= VUShared::COMPILEHINT_SKIP_FMAC_UPDATE;
 		}
 	}
+}
+
+void CVuBasicBlock::ComputeStickyFlagsHints(const std::vector<uint32>& fmacStallDelays, std::vector<uint32>& hints) const
+{
+	//Every FMAC instruction ORs its sign and zero flags into the sticky flags
+	//and queues the result in the flag pipeline. When nothing in the block reads
+	//the status flags, an instruction can leave its flags to the next one that
+	//queues (through CMIPS::m_vuStickyCarry), as long as that one's result is
+	//visible before the block ends: code after the block then sees the same
+	//values, and nothing inside the block looks in between.
+
+	auto arch = static_cast<CMA_VU*>(m_context.m_pArch);
+	uint32 maxInstructions = static_cast<uint32>(hints.size());
+
+	struct WRITER
+	{
+		uint32 index;
+		uint32 pipeTime;
+	};
+	std::vector<WRITER> writers;
+
+	uint32 relativePipeTime = 0;
+	for(uint32 address = m_begin; address <= m_end; address += 8)
+	{
+		uint32 instructionIndex = (address - m_begin) / 8;
+		uint32 addressLo = address + 0;
+		uint32 addressHi = address + 4;
+
+		uint32 opcodeLo = m_context.m_pMemoryMap->GetInstruction(addressLo);
+		uint32 opcodeHi = m_context.m_pMemoryMap->GetInstruction(addressHi);
+
+		//FSSET, FSAND and FSOR access the status flags. (When the upper
+		//instruction has the I bit, the lower word is data, which can only make
+		//this test more careful.)
+		uint32 loPrimary = opcodeLo >> 25;
+		if((loPrimary == 0x15) || (loPrimary == 0x16) || (loPrimary == 0x17))
+		{
+			return;
+		}
+
+		relativePipeTime += fmacStallDelays[instructionIndex];
+
+		auto hiOps = arch->GetAffectedOperands(&m_context, addressHi, opcodeHi);
+		if(hiOps.writeMACflags)
+		{
+			writers.push_back({instructionIndex, relativePipeTime});
+		}
+
+		relativePipeTime++;
+	}
+	uint32 maxPipeTime = relativePipeTime;
+	assert(maxPipeTime == maxInstructions + std::accumulate(fmacStallDelays.begin(), fmacStallDelays.end(), 0U));
+
+	if(writers.size() < 2) return;
+
+	//Walk back from the last writer, which always queues. A writer defers to
+	//the next queuing writer when that one's result is visible within the block.
+	std::vector<bool> defers(writers.size(), false);
+	uint32 queuerPipeTime = writers.back().pipeTime;
+	for(size_t i = writers.size() - 1; i-- > 0;)
+	{
+		if((queuerPipeTime + VUShared::LATENCY_MAC) <= maxPipeTime)
+		{
+			defers[i] = true;
+		}
+		else
+		{
+			queuerPipeTime = writers[i].pipeTime;
+		}
+	}
+
+	bool carryEmpty = true;
+	for(size_t i = 0; i < writers.size(); i++)
+	{
+		auto& hint = hints[writers[i].index];
+		if(defers[i])
+		{
+			hint |= VUShared::COMPILEHINT_STICKY_DEFER;
+			if(carryEmpty) hint |= VUShared::COMPILEHINT_STICKY_CARRY_EMPTY;
+			carryEmpty = false;
+		}
+		else
+		{
+			if(!carryEmpty) hint |= VUShared::COMPILEHINT_STICKY_CARRY_IN;
+			carryEmpty = true;
+		}
+	}
+	assert(carryEmpty);
 }
 
 CVuBasicBlock::BlockFmacPipelineInfo CVuBasicBlock::ComputeFmacStallDelays(uint32 begin, uint32 end) const
