@@ -251,6 +251,14 @@ set(COMMON_SRC_FILES
 	ee/MA_VU_UpperReflection.cpp
 	ee/PS2OS.cpp
 	ee/PS2OS.h
+	ee/PS2OS_Assembler.cpp
+	ee/PS2OS_Debug.cpp
+	ee/PS2OS_Interrupts.cpp
+	ee/PS2OS_Private.h
+	ee/PS2OS_Semaphores.cpp
+	ee/PS2OS_Syscalls.cpp
+	ee/PS2OS_Threads.cpp
+	ee/PS2OS_Tlb.cpp
 	ee/SIF.cpp
 	ee/SIF.h
 	ee/Timer.cpp
@@ -463,6 +471,13 @@ set(COMMON_SRC_FILES
 	iop/Iop_Vblank.h
 	iop/IopBios.cpp
 	iop/IopBios.h
+	iop/IopBios_Debug.cpp
+	iop/IopBios_Interrupts.cpp
+	iop/IopBios_Memory.cpp
+	iop/IopBios_Modules.cpp
+	iop/IopBios_Private.h
+	iop/IopBios_Sync.cpp
+	iop/IopBios_Threads.cpp
 	iop/UsbDefs.h
 	iop/UsbDevice.h
 	iop/UsbBuzzerDevice.cpp
