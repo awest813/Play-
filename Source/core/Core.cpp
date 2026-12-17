@@ -112,14 +112,13 @@ static CCore::BOOT_RESULT Boot(CPS2VM& virtualMachine, Framework::CSignal<void(u
 	return BootPaused(virtualMachine, moduleConnection, allowConsoleBios, bootFunction);
 }
 
-//A game's settings can choose the BIOS, so they apply before the boot: the
-//disc's id ("SLUS-20312") becomes the executable name the game's settings
-//use ("SLUS_203.12").
+//A game's settings can choose the BIOS, so they apply before the boot,
+//under the name the game's executable will have once it runs.
 static void UseDiscGameSettings(const fs::path& path)
 {
-	std::string diskId;
-	if(!DiskUtils::TryGetDiskId(path, &diskId) || (diskId.size() != 10)) return;
-	Settings::SetCurrentGame(diskId.substr(0, 4) + "_" + diskId.substr(5, 3) + "." + diskId.substr(8, 2));
+	std::string executableName;
+	if(!DiskUtils::TryGetBootExecutableName(path, &executableName)) return;
+	Settings::SetCurrentGame(executableName);
 }
 
 CCore::BOOT_RESULT CCore::BootElf(const fs::path& path)

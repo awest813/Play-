@@ -39,6 +39,9 @@ those keys edit the same global values.
 | `MC1_DIRECTORY` | `ps2.mc1.directory.v2` | `vfs/mc1` | global |
 | `HDD_DIRECTORY` | `ps2.hdd.directory` | `vfs/hdd` | global |
 | `DISC_IMAGE_PATH` | `ps2.cdrom0.path.v2` | none | global |
+| `BIOS_MODE` | `ps2.bios.mode` | 0 (built-in) | game |
+| `BIOS_DIRECTORY` | `ps2.bios.directory` | `bios` | global |
+| `BIOS_IMAGE_PATH` | `ps2.bios.image` | none | global |
 
 A path's default is relative to the app's base path. `RegisterAll()` touches
 no files; `PrepareDirectories()`, which the machine calls when it is
@@ -50,8 +53,8 @@ game's file is a UTF-8 string, but every path setting is global for now.
 
 A setting with game scope can be overridden for one game. Overrides live in
 `<base path>/games/<game id>.toml`, where the game id is the running
-executable's name (such as `SLUS_203.12`), with unsafe characters replaced
-by `_`:
+executable's name (such as `SLUS_203.12;1`), with unsafe characters replaced
+by `_` (`SLUS_203.12_1.toml`):
 
 ```toml
 [settings]
@@ -60,7 +63,9 @@ by `_`:
 ```
 
 Overrides apply when the game's executable loads: the machine reapplies the
-frame rate limit, the SPU block count and the video settings. The layers,
+frame rate limit, the SPU block count and the video settings. A disc boot
+also applies them before the boot, under the name from the disc's
+`SYSTEM.CNF`, so a game's file can choose the BIOS (`docs/BIOS.md`). The layers,
 from lowest to highest:
 
 1. the setting's default;

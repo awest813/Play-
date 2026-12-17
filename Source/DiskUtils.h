@@ -18,4 +18,7 @@ namespace DiskUtils
 	SystemConfigMap ParseSystemConfigFile(Framework::CStream*);
 
 	bool TryGetDiskId(const fs::path&, std::string*);
+	//The name of the executable the disc boots, as the BIOS reports it once
+	//running ("SLUS_203.12;1"): the game id of per-game settings.
+	bool TryGetBootExecutableName(const fs::path&, std::string*);
 }

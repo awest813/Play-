@@ -331,20 +331,35 @@ static std::string GetDiskIdFromPath(const std::string& filePath)
 	return regionCode + "-" + serial1 + serial2;
 }
 
-bool DiskUtils::TryGetDiskId(const fs::path& imagePath, std::string* diskIdPtr)
+static bool TryGetBootPath(const fs::path& imagePath, std::string* bootPath)
 {
 	try
 	{
-		auto opticalMedia = CreateOpticalMediaFromPath(imagePath, COpticalMedia::CREATE_AUTO_DISABLE_DL_DETECT);
+		auto opticalMedia = DiskUtils::CreateOpticalMediaFromPath(imagePath, COpticalMedia::CREATE_AUTO_DISABLE_DL_DETECT);
 		auto fileSystem = opticalMedia->GetFileSystem();
 		auto systemConfigFile = std::unique_ptr<Framework::CStream>(fileSystem->Open("SYSTEM.CNF;1"));
 		if(!systemConfigFile) return false;
 
-		auto systemConfig = ParseSystemConfigFile(systemConfigFile.get());
+		auto systemConfig = DiskUtils::ParseSystemConfigFile(systemConfigFile.get());
 		auto bootItemIterator = systemConfig.find("BOOT2");
 		if(bootItemIterator == std::end(systemConfig)) return false;
 
-		auto diskId = GetDiskIdFromPath(bootItemIterator->second);
+		(*bootPath) = bootItemIterator->second;
+		return true;
+	}
+	catch(const std::exception&)
+	{
+		return false;
+	}
+}
+
+bool DiskUtils::TryGetDiskId(const fs::path& imagePath, std::string* diskIdPtr)
+{
+	std::string bootPath;
+	if(!TryGetBootPath(imagePath, &bootPath)) return false;
+	try
+	{
+		auto diskId = GetDiskIdFromPath(bootPath);
 		if(diskIdPtr)
 		{
 			(*diskIdPtr) = diskId;
@@ -355,4 +370,16 @@ bool DiskUtils::TryGetDiskId(const fs::path& imagePath, std::string* diskIdPtr)
 	{
 		return false;
 	}
+}
+
+bool DiskUtils::TryGetBootExecutableName(const fs::path& imagePath, std::string* name)
+{
+	std::string bootPath;
+	if(!TryGetBootPath(imagePath, &bootPath)) return false;
+	//As CPS2OS names the executable it loads: after the last separator.
+	auto separatorPosition = bootPath.find_last_of("/\\:");
+	auto executableName = (separatorPosition == std::string::npos) ? bootPath : bootPath.substr(separatorPosition + 1);
+	if(executableName.empty()) return false;
+	if(name) (*name) = executableName;
+	return true;
 }

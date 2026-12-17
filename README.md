@@ -1,7 +1,7 @@
 # Play! #
 Play! is a PlayStation2 emulator for Windows, macOS, UNIX, Android, iOS & web browser platforms.
 
-Play! uses a built-in high-level emulation BIOS. Using an external BIOS file is not necessary or possible.
+Play! uses a built-in high-level emulation BIOS, so no BIOS file is needed. A dump of your own console's BIOS can optionally run discs instead. That mode is still in development (see [docs/BIOS.md](docs/BIOS.md)).
 
 Compatibility information is available on the official [Compatibility Tracker](https://github.com/jpd002/Play-Compatibility).
 If a specific game doesn't work with the emulator, please create a new issue there.

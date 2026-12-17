@@ -22,6 +22,7 @@ Format 2 adds `manifest.toml` to the archive:
 build = '0.70-12-gabcdef0'
 format = 2
 game = 'SLUS_203.12;1'
+bios = 'hle'
 
 [sections]
 ee = 1
@@ -34,6 +35,9 @@ vm_timing = 1
 - `build` is the Play! version that wrote the state, shown in error messages.
 - `game` is the running executable's name. Loading a state made with another
   game is allowed, but logged.
+- `bios` is the BIOS that ran the machine: `hle` for the built-in one, or
+  `lle:` and the dump's hash for a console BIOS (`docs/BIOS.md`). States
+  without it predate the console BIOS and count as `hle`.
 - `sections` holds one version number per section, for the layout of that
   section's files.
 
@@ -48,6 +52,9 @@ The loader reads the manifest and checks it before it changes anything:
 - **A newer format, a newer section version, or an unknown section:** the
   state is refused with a message that names the build that wrote it and says
   to update Play!. The running game is left as it was.
+- **Another BIOS or another dump:** refused, with a message that says which
+  BIOS the state needs. A state holds the BIOS's own memory, so it can't
+  move between them.
 - **An older section version:** loads through a migration for that section,
   or is refused with a clear message if there is none. There are none yet,
   since every section is still at version 1.
