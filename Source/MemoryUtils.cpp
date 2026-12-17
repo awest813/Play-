@@ -83,22 +83,34 @@ uint128 MemoryUtils_GetQuadProxy(CMIPS* context, uint32 vAddress)
 	return result;
 }
 
+//Lets the executor see stores to pages it left out of the write page table
+static void NotifyWrite(CMIPS* context, uint32 address, uint32 size)
+{
+	if(context->m_pageWriteLookup != context->m_pageLookup)
+	{
+		context->m_executor->NotifyMemoryWrite(address, size);
+	}
+}
+
 void MemoryUtils_SetByteProxy(CMIPS* context, uint32 value, uint32 vAddress)
 {
 	uint32 address = context->m_pAddrTranslator(context, vAddress);
 	context->m_pMemoryMap->SetByte(address, static_cast<uint8>(value));
+	NotifyWrite(context, address, 1);
 }
 
 void MemoryUtils_SetHalfProxy(CMIPS* context, uint32 value, uint32 vAddress)
 {
 	uint32 address = context->m_pAddrTranslator(context, vAddress);
 	context->m_pMemoryMap->SetHalf(address, static_cast<uint16>(value));
+	NotifyWrite(context, address, 2);
 }
 
 void MemoryUtils_SetWordProxy(CMIPS* context, uint32 value, uint32 vAddress)
 {
 	uint32 address = context->m_pAddrTranslator(context, vAddress);
 	context->m_pMemoryMap->SetWord(address, value);
+	NotifyWrite(context, address, 4);
 }
 
 void MemoryUtils_SetDoubleProxy(CMIPS* context, uint64 value64, uint32 vAddress)
@@ -118,6 +130,7 @@ void MemoryUtils_SetDoubleProxy(CMIPS* context, uint64 value64, uint32 vAddress)
 	{
 	case CMemoryMap::MEMORYMAP_TYPE_MEMORY:
 		*reinterpret_cast<uint64*>(reinterpret_cast<uint8*>(e->pPointer) + (address - e->nStart)) = value.q;
+		NotifyWrite(context, address, 8);
 		break;
 	case CMemoryMap::MEMORYMAP_TYPE_FUNCTION:
 		for(unsigned int i = 0; i < 2; i++)
@@ -146,6 +159,7 @@ void MemoryUtils_SetQuadProxy(CMIPS* context, const uint128& value, uint32 vAddr
 	{
 	case CMemoryMap::MEMORYMAP_TYPE_MEMORY:
 		*reinterpret_cast<uint128*>(reinterpret_cast<uint8*>(e->pPointer) + (address - e->nStart)) = value;
+		NotifyWrite(context, address, 16);
 		break;
 	case CMemoryMap::MEMORYMAP_TYPE_FUNCTION:
 		for(unsigned int i = 0; i < 4; i++)

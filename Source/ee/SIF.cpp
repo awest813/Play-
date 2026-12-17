@@ -281,9 +281,15 @@ void CSIF::MarkPacketProcessed()
 	m_packetProcessed = true;
 }
 
+void CSIF::NotifyEeRamWrite(uint32 address, uint32 size)
+{
+	m_dmac.NotifyRamWrite(address, size);
+}
+
 void CSIF::SendDMA(const void* data, uint32 dstAddr, uint32 size)
 {
 	memcpy(m_eeRam + dstAddr, data, size);
+	NotifyEeRamWrite(dstAddr, size);
 
 	uint32 qwc = (size + 0x0F) / 0x10;
 	m_dmac.SetRegister(CDMAC::D5_MADR, dstAddr);
@@ -584,6 +590,7 @@ void CSIF::Cmd_Call(const SIFCMDHEADER* hdr)
 		                           reinterpret_cast<uint32*>(m_eeRam + m_nDataAddr), call->sendSize,
 		                           reinterpret_cast<uint32*>(m_eeRam + recvAddr), call->recvSize,
 		                           m_eeRam);
+		NotifyEeRamWrite(recvAddr, call->recvSize);
 	}
 	else
 	{
@@ -635,6 +642,7 @@ void CSIF::Cmd_GetOtherData(const SIFCMDHEADER* hdr)
 	uint32 srcPtr = otherData->srcPtr & (PS2::IOP_RAM_SIZE - 1);
 
 	memcpy(m_eeRam + dstPtr, m_iopRam + srcPtr, otherData->size);
+	NotifyEeRamWrite(dstPtr, otherData->size);
 
 	{
 		SIFRPCREQUESTEND rend;
@@ -670,6 +678,7 @@ void CSIF::SendCallReply(uint32 serverId, const void* returnData)
 		assert((requestInfo.call.recvSize & 0x03) == 0);
 		uint32 dstSize = (requestInfo.call.recvSize + 0x03) & ~0x03;
 		memcpy(m_eeRam + dstPtr, returnData, dstSize);
+		NotifyEeRamWrite(dstPtr, dstSize);
 	}
 	SendPacket(&requestInfo.reply, sizeof(SIFRPCREQUESTEND));
 	m_callReplies.erase(replyIterator);

@@ -1075,6 +1075,7 @@ void CMcServ::ProceedReadFast(CMIPS& context)
 	{
 		auto eeRam = sifManPs2->GetEeRam();
 		memcpy(eeRam + moduleData->readFastBufferAddress, cluster, readSize);
+		sifManPs2->NotifyEeRamWrite(moduleData->readFastBufferAddress, readSize);
 	}
 
 	reinterpret_cast<uint32*>(moduleData->rpcBuffer)[3] = readSize;

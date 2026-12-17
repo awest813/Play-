@@ -34,6 +34,7 @@ CMIPS::CMIPS(MEMORYMAP_ENDIANNESS endianness, bool usePageTable)
 		{
 			m_pageLookup[i] = nullptr;
 		}
+		m_pageWriteLookup = m_pageLookup;
 	}
 
 	m_pCOP[0] = nullptr;
@@ -48,6 +49,10 @@ CMIPS::~CMIPS()
 {
 	delete m_pMemoryMap;
 	delete m_analysis;
+	if(m_pageWriteLookup != m_pageLookup)
+	{
+		delete[] m_pageWriteLookup;
+	}
 	delete[] m_pageLookup;
 }
 
@@ -158,5 +163,15 @@ void CMIPS::MapPages(uint32 vAddress, uint32 size, uint8* memory)
 	for(uint32 pageIndex = 0; pageIndex < (size / MIPS_PAGE_SIZE); pageIndex++)
 	{
 		m_pageLookup[pageBase + pageIndex] = memory + (MIPS_PAGE_SIZE * pageIndex);
+		m_pageWriteLookup[pageBase + pageIndex] = memory + (MIPS_PAGE_SIZE * pageIndex);
 	}
+}
+
+void CMIPS::EnableSeparatePageWriteLookup()
+{
+	assert(m_pageLookup);
+	if(m_pageWriteLookup != m_pageLookup) return;
+	const uint32 pageCount = 0x100000000ULL / MIPS_PAGE_SIZE;
+	m_pageWriteLookup = new void*[pageCount];
+	memcpy(m_pageWriteLookup, m_pageLookup, pageCount * sizeof(void*));
 }

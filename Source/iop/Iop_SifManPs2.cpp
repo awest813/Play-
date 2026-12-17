@@ -86,8 +86,14 @@ void CSifManPs2::ExecuteSifDma(uint32 structAddr, uint32 count)
 		{
 			uint8* dst = m_eeRam + dstAddr;
 			memcpy(dst, src, dmaReg.size);
+			NotifyEeRamWrite(dstAddr, dmaReg.size);
 		}
 	}
+}
+
+void CSifManPs2::NotifyEeRamWrite(uint32 address, uint32 size)
+{
+	m_sif.NotifyEeRamWrite(address, size);
 }
 
 uint8* CSifManPs2::GetEeRam() const

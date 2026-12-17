@@ -165,6 +165,7 @@ public:
 	bool GenerateException(uint32);
 
 	void MapPages(uint32, uint32, uint8*);
+	void EnableSeparatePageWriteLookup();
 
 	MIPSSTATE m_State;
 
@@ -180,6 +181,12 @@ public:
 
 	void* m_vuMem = nullptr;
 	void** m_pageLookup = nullptr;
+	//Page table used by stores. The same table as m_pageLookup unless
+	//EnableSeparatePageWriteLookup was called: then pages can be left out of
+	//it alone, which sends stores to them through the memory map (slow path)
+	//while loads stay fast. CEeExecutor uses this to see writes to code where
+	//the host can't write-protect memory.
+	void** m_pageWriteLookup = nullptr;
 
 	std::function<void(CMIPS*)> m_emptyBlockHandler;
 

@@ -453,6 +453,7 @@ void CPS2OS::LoadExecutableInternal()
 				continue;
 			}
 			memcpy(m_ram + p->nVAddress, m_elf->GetContent() + p->nOffset, p->nFileSize);
+			m_sif.NotifyEeRamWrite(p->nVAddress, p->nFileSize);
 		}
 	}
 
@@ -549,6 +550,7 @@ uint32 CPS2OS::LoadExecutable(const char* path, const char* section)
 			if(p)
 			{
 				memcpy(m_ram + p->nVAddress, executable.GetContent() + p->nOffset, p->nFileSize);
+				m_sif.NotifyEeRamWrite(p->nVAddress, p->nFileSize);
 			}
 		}
 

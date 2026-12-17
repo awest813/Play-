@@ -37,6 +37,10 @@ namespace Iop
 		virtual void SetModuleResetHandler(const ModuleResetHandler&) = 0;
 		virtual void SetCustomCommandHandler(const CustomCommandHandler&) = 0;
 		virtual void ExecuteSifDma(uint32, uint32) = 0;
+		//Modules that write to EE RAM directly report it here
+		virtual void NotifyEeRamWrite(uint32, uint32)
+		{
+		}
 
 	private:
 		uint32 SifSetDma(uint32, uint32);

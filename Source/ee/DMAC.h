@@ -114,6 +114,12 @@ public:
 
 	void SetChannelTransferFunction(unsigned int, const Dmac::DmaReceiveHandler&);
 
+	//Told of every write to EE RAM made by DMA or by HLE code, so that the EE
+	//can drop compiled code there where the host can't trap the write itself
+	typedef std::function<void(uint32, uint32)> RamWriteHandler;
+	void SetRamWriteHandler(const RamWriteHandler&);
+	void NotifyRamWrite(uint32 address, uint32 size);
+
 	uint32 GetRegister(uint32);
 	void SetRegister(uint32, uint32);
 
@@ -136,6 +142,8 @@ public:
 	static bool IsEndDstTagId(uint32);
 
 private:
+	RamWriteHandler m_ramWriteHandler;
+
 	enum D_CTRL_STS
 	{
 		D_CTRL_STS_NONE = 0,

@@ -39,6 +39,7 @@ public:
 	void SendPacketToAddress(const void*, uint32, uint32);
 
 	void SendDMA(const void*, uint32, uint32);
+	void NotifyEeRamWrite(uint32, uint32);
 
 	uint32 GetRegister(uint32);
 	void SetRegister(uint32, uint32);

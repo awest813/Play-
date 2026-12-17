@@ -22,6 +22,7 @@ namespace Iop
 		void SetModuleResetHandler(const ModuleResetHandler&) override;
 		void SetCustomCommandHandler(const CustomCommandHandler&) override;
 		void ExecuteSifDma(uint32, uint32) override;
+		void NotifyEeRamWrite(uint32, uint32) override;
 
 		uint8* GetEeRam() const;
 

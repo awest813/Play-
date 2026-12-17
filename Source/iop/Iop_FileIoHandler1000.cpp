@@ -194,6 +194,7 @@ std::pair<bool, int32> CFileIoHandler1000::FinishReadRequest(MODULEDATA* moduleD
 	else
 	{
 		memcpy(eeRam + moduleData->eeBufferAddr, moduleData->buffer, result);
+		m_sifMan.NotifyEeRamWrite(moduleData->eeBufferAddr, result);
 		moduleData->bytesProcessed += result;
 		moduleData->eeBufferAddr += result;
 		moduleData->size -= result;
@@ -265,6 +266,7 @@ void CFileIoHandler1000::FinishRequest(CMIPS& context)
 	if(done)
 	{
 		*reinterpret_cast<uint32*>(eeRam + moduleData->resultAddr) = result;
+		m_sifMan.NotifyEeRamWrite(moduleData->resultAddr, 4);
 		m_sifMan.SendCallReply(CFileIo::SIF_MODULE_ID, nullptr);
 		context.m_State.nGPR[CMIPS::V0].nV0 = 0;
 	}

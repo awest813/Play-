@@ -104,6 +104,7 @@ void CCdvdfsv::FinishPendingCommand()
 			{
 				fileSystem->ReadBlock(m_pendingReadSector + i, eeRam + (m_pendingReadAddr + (i * sectorSize)));
 			}
+			m_sifMan.NotifyEeRamWrite(m_pendingReadAddr, m_pendingReadCount * sectorSize);
 		}
 	}
 	else if(m_pendingCommand == COMMAND_READIOP)
@@ -127,6 +128,7 @@ void CCdvdfsv::FinishPendingCommand()
 				fileSystem->ReadBlock(m_streamPos, eeRam + (m_pendingReadAddr + (i * sectorSize)));
 				m_streamPos++;
 			}
+			m_sifMan.NotifyEeRamWrite(m_pendingReadAddr, m_pendingReadCount * sectorSize);
 		}
 	}
 	else if(m_pendingCommand == COMMAND_NDISKREADY)

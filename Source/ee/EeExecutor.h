@@ -12,6 +12,7 @@
 #endif
 
 #include <optional>
+#include <vector>
 
 #include "../GenericMipsExecutor.h"
 
@@ -40,6 +41,17 @@ public:
 
 	void Reset() override;
 	void ClearActiveBlocksInRange(uint32, uint32, bool) override;
+	void NotifyMemoryWrite(uint32, uint32) override;
+
+	//Where the host can't write-protect memory (WebAssembly, some Apple
+	//targets), pages that hold compiled code are left out of the EE's store
+	//page table instead, and writes to EE RAM made outside the EE's own stores
+	//(DMA, HLE IOP modules, the HLE kernel loading programs) must be reported
+	//through NotifyRamWrite. Either way, a write to such a page drops its
+	//blocks, as a protection fault does elsewhere. Physical RAM offsets.
+	void NotifyRamWrite(uint32 address, uint32 size);
+	//Forces the software scheme on hosts with protection (tests)
+	void UseSoftwareCodeProtection();
 
 	BasicBlockPtr BlockFactory(CMIPS&, uint32, uint32) override;
 
@@ -56,6 +68,14 @@ private:
 
 	uint8* m_ram = nullptr;
 	size_t m_pageSize = 0;
+
+	bool m_softwareCodeProtection = false;
+	std::vector<bool> m_codePages;
+	//Virtual pages of the EE's page table that map each physical RAM page
+	std::vector<std::vector<uint32>> m_ramPageAliases;
+
+	void MarkCodePages(uint32 start, uint32 end);
+	void ReleaseCodePages(uint32 start, uint32 end);
 
 	bool HandleAccessFault(intptr_t);
 	void SetMemoryProtected(void*, size_t, bool);

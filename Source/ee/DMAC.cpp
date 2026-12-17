@@ -137,6 +137,19 @@ void CDMAC::Reset()
 	m_D9_SADR = 0;
 }
 
+void CDMAC::SetRamWriteHandler(const RamWriteHandler& handler)
+{
+	m_ramWriteHandler = handler;
+}
+
+void CDMAC::NotifyRamWrite(uint32 address, uint32 size)
+{
+	if(m_ramWriteHandler)
+	{
+		m_ramWriteHandler(address & (PS2::EE_RAM_SIZE - 1), size);
+	}
+}
+
 void CDMAC::SetChannelTransferFunction(unsigned int channel, const DmaReceiveHandler& handler)
 {
 	switch(channel)
@@ -210,6 +223,10 @@ uint32 CDMAC::ResumeDMA3(const void* pBuffer, uint32 nSize)
 	}
 
 	memcpy(pDst, pBuffer, nSize * 0x10);
+	if(!(m_D3_MADR & 0x80000000))
+	{
+		NotifyRamWrite(m_D3_MADR, nSize * 0x10);
+	}
 
 	m_D3_MADR += (nSize * 0x10);
 	m_D3_QWC -= nSize;
@@ -297,6 +314,10 @@ uint32 CDMAC::ReceiveDMA8(uint32 nDstAddress, uint32 nCount, uint32 unused, bool
 		uint32 remainSpr = (PS2::EE_SPR_SIZE - m_D8_SADR) / 0x10;
 		uint32 copySize = std::min<uint32>(remainSpr, remainTransfer);
 		memcpy(dstPtr + nDstAddress, m_spr + m_D8_SADR, copySize * 0x10);
+		if(dstPtr == m_ram)
+		{
+			NotifyRamWrite(nDstAddress, copySize * 0x10);
+		}
 
 		remainTransfer -= copySize;
 		nDstAddress += (copySize * 0x10);

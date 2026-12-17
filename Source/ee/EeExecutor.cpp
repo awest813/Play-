@@ -44,6 +44,82 @@ CEeExecutor::CEeExecutor(CMIPS& context, uint8* ram)
 {
 	m_pageSize = framework_getpagesize();
 	m_delaySlotBranches = true;
+#if defined(DISABLE_PROTECTION) || defined(__EMSCRIPTEN__)
+	UseSoftwareCodeProtection();
+#endif
+}
+
+void CEeExecutor::UseSoftwareCodeProtection()
+{
+	m_softwareCodeProtection = true;
+	m_context.EnableSeparatePageWriteLookup();
+	m_codePages.assign(PS2::EE_RAM_SIZE / MIPS_PAGE_SIZE, false);
+	m_ramPageAliases.clear();
+}
+
+void CEeExecutor::MarkCodePages(uint32 start, uint32 end)
+{
+	if(m_ramPageAliases.empty())
+	{
+		//Built on first use: the page table is filled in after this is created
+		m_ramPageAliases.resize(PS2::EE_RAM_SIZE / MIPS_PAGE_SIZE);
+		const uint32 pageCount = 0x100000000ULL / MIPS_PAGE_SIZE;
+		for(uint32 virtualPage = 0; virtualPage < pageCount; virtualPage++)
+		{
+			auto pointer = reinterpret_cast<uint8*>(m_context.m_pageLookup[virtualPage]);
+			if((pointer >= m_ram) && (pointer < (m_ram + PS2::EE_RAM_SIZE)))
+			{
+				m_ramPageAliases[(pointer - m_ram) / MIPS_PAGE_SIZE].push_back(virtualPage);
+			}
+		}
+	}
+	for(uint32 page = start / MIPS_PAGE_SIZE; page <= (end / MIPS_PAGE_SIZE); page++)
+	{
+		if(m_codePages[page]) continue;
+		m_codePages[page] = true;
+		for(auto virtualPage : m_ramPageAliases[page])
+		{
+			m_context.m_pageWriteLookup[virtualPage] = nullptr;
+		}
+	}
+}
+
+void CEeExecutor::ReleaseCodePages(uint32 start, uint32 end)
+{
+	//[start, end)
+	if(start >= PS2::EE_RAM_SIZE) return;
+	end = std::min<uint32>(end, PS2::EE_RAM_SIZE);
+	for(uint32 page = start / MIPS_PAGE_SIZE; page < ((end + MIPS_PAGE_SIZE - 1) / MIPS_PAGE_SIZE); page++)
+	{
+		if(!m_codePages[page]) continue;
+		m_codePages[page] = false;
+		for(auto virtualPage : m_ramPageAliases[page])
+		{
+			m_context.m_pageWriteLookup[virtualPage] = m_context.m_pageLookup[virtualPage];
+		}
+	}
+}
+
+void CEeExecutor::NotifyMemoryWrite(uint32 address, uint32 size)
+{
+	NotifyRamWrite(address, size);
+}
+
+void CEeExecutor::NotifyRamWrite(uint32 address, uint32 size)
+{
+	if(!m_softwareCodeProtection) return;
+	if((address >= PS2::EE_RAM_SIZE) || (size == 0)) return;
+	uint32 end = std::min<uint32>(address + size, PS2::EE_RAM_SIZE);
+	for(uint32 page = address / MIPS_PAGE_SIZE; page < ((end + MIPS_PAGE_SIZE - 1) / MIPS_PAGE_SIZE); page++)
+	{
+		if(!m_codePages[page]) continue;
+		uint32 pageStart = page * MIPS_PAGE_SIZE;
+		//As for a protection fault: the block running now (the one at PC, if
+		//any) is kept until it ends
+		auto currentBlock = FindBlockStartingAt(m_context.m_State.nPC);
+		ClearActiveBlocksInRangeInternal(pageStart, pageStart + MIPS_PAGE_SIZE, currentBlock->IsEmpty() ? nullptr : currentBlock);
+		ReleaseCodePages(pageStart, pageStart + MIPS_PAGE_SIZE);
+	}
 }
 
 void CEeExecutor::SetBlockFpRoundingModes(BlockFpRoundingModeMap blockFpRoundingModes)
@@ -156,6 +232,10 @@ void CEeExecutor::AttachExceptionHandlerToThread()
 void CEeExecutor::Reset()
 {
 	SetMemoryProtected(m_ram, PS2::EE_RAM_SIZE, false);
+	if(m_softwareCodeProtection)
+	{
+		ReleaseCodePages(0, PS2::EE_RAM_SIZE);
+	}
 	m_cachedBlocks.clear();
 	m_blockFpRoundingModes.clear();
 	m_idleLoopBlocks.clear();
@@ -165,7 +245,14 @@ void CEeExecutor::Reset()
 void CEeExecutor::ClearActiveBlocksInRange(uint32 start, uint32 end, bool executing)
 {
 	uint32 rangeSize = end - start;
-	SetMemoryProtected(m_ram + start, rangeSize, false);
+	if(m_softwareCodeProtection)
+	{
+		ReleaseCodePages(start, end);
+	}
+	else
+	{
+		SetMemoryProtected(m_ram + start, rangeSize, false);
+	}
 	CGenericMipsExecutor::ClearActiveBlocksInRange(start, end, executing);
 }
 
@@ -178,7 +265,14 @@ BasicBlockPtr CEeExecutor::BlockFactory(CMIPS& context, uint32 start, uint32 end
 	//so it keeps generating exceptions, making the game slower)
 	if(start >= 0x100000 && start < PS2::EE_RAM_SIZE)
 	{
-		SetMemoryProtected(m_ram + start, blockSize, true);
+		if(m_softwareCodeProtection)
+		{
+			MarkCodePages(start, end);
+		}
+		else
+		{
+			SetMemoryProtected(m_ram + start, blockSize, true);
+		}
 	}
 
 	auto blockMemory = reinterpret_cast<uint32*>(alloca(blockSize));
