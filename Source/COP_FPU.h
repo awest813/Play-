@@ -3,6 +3,7 @@
 #include "MIPSCoprocessor.h"
 #include "MIPSReflection.h"
 #include <initializer_list>
+#include <vector>
 
 class CCOP_FPU : public CMIPSCoprocessor
 {
@@ -27,6 +28,15 @@ public:
 	void GetArguments(uint32, uint32, char*) override;
 	uint32 GetEffectiveAddress(uint32, uint32) override;
 	MIPS_BRANCH_TYPE IsBranch(uint32) override;
+
+	//Addresses, in [begin, end], of the add/subtract/multiply instructions whose
+	//results reach a compare (C.cond.S) or a conversion to integer
+	//(CVT.W.S, TRUNC.W.S) later in the same range, directly or through other
+	//FPU instructions. Sorted.
+	static std::vector<uint32> FindCompareInputs(CMIPS*, uint32 begin, uint32 end);
+	//Instructions to compile with exact (Ps2Float) arithmetic, whatever the
+	//compile hints say. Must be sorted.
+	void SetExactInstructions(std::vector<uint32>);
 
 protected:
 	void SetupReflectionTables();
@@ -61,6 +71,8 @@ private:
 	uint8 m_ft = 0;
 	uint8 m_fs = 0;
 	uint8 m_fd = 0;
+
+	std::vector<uint32> m_exactInstructions;
 
 	static const uint32 m_ccMask[8];
 

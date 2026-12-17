@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cassert>
 #include <string.h>
 #include <stdio.h>
 #include "COP_FPU.h"
@@ -59,6 +61,129 @@ CCOP_FPU::CCOP_FPU(MIPS_REGSIZE regSize)
     : CMIPSCoprocessor(regSize)
 {
 	SetupReflectionTables();
+}
+
+void CCOP_FPU::SetExactInstructions(std::vector<uint32> exactInstructions)
+{
+	assert(std::is_sorted(exactInstructions.begin(), exactInstructions.end()));
+	m_exactInstructions = std::move(exactInstructions);
+}
+
+std::vector<uint32> CCOP_FPU::FindCompareInputs(CMIPS* ctx, uint32 begin, uint32 end)
+{
+	//Walks the range backwards, keeping the set of registers whose current
+	//value is compared or converted later on. An instruction that writes one
+	//of them is marked if it is an add/subtract/multiply, and its operands
+	//join the set (their values decide the result).
+	static const unsigned int ACC = 32;
+	uint64 needed = 0;
+	auto isNeeded = [&](unsigned int reg) { return (needed & (1ULL << reg)) != 0; };
+	auto need = [&](unsigned int reg) { needed |= (1ULL << reg); };
+	auto drop = [&](unsigned int reg) { needed &= ~(1ULL << reg); };
+
+	std::vector<uint32> result;
+	for(uint32 address = end + 4; address > begin;)
+	{
+		address -= 4;
+		uint32 opcode = ctx->m_pMemoryMap->GetInstruction(address);
+		uint32 op = (opcode >> 26) & 0x3F;
+		unsigned int ft = (opcode >> 16) & 0x1F;
+		unsigned int fs = (opcode >> 11) & 0x1F;
+		unsigned int fd = (opcode >> 6) & 0x1F;
+		if(op == 0x31)
+		{
+			//LWC1: the value comes from memory
+			drop(ft);
+			continue;
+		}
+		if(op != 0x11) continue;
+		uint32 fmt = (opcode >> 21) & 0x1F;
+		if(fmt == 0x04)
+		{
+			//MTC1: the value comes from a GPR
+			drop(ft);
+			continue;
+		}
+		if(fmt == 0x14)
+		{
+			//CVT.S.W: from an integer
+			if((opcode & 0x3F) == 0x20) drop(fd);
+			continue;
+		}
+		if(fmt != 0x10) continue;
+		uint32 function = opcode & 0x3F;
+		bool marks = false;
+		switch(function)
+		{
+		case 0x00: //ADD.S
+		case 0x01: //SUB.S
+		case 0x02: //MUL.S
+			marks = true;
+			[[fallthrough]];
+		case 0x03: //DIV.S
+		case 0x16: //RSQRT.S
+		case 0x28: //MAX.S
+		case 0x29: //MIN.S
+			if(!isNeeded(fd)) break;
+			drop(fd);
+			need(fs);
+			need(ft);
+			if(marks) result.push_back(address);
+			break;
+		case 0x04: //SQRT.S
+			if(!isNeeded(fd)) break;
+			drop(fd);
+			need(ft);
+			break;
+		case 0x05: //ABS.S
+		case 0x06: //MOV.S
+		case 0x07: //NEG.S
+			if(!isNeeded(fd)) break;
+			drop(fd);
+			need(fs);
+			break;
+		case 0x18: //ADDA.S
+		case 0x19: //SUBA.S
+		case 0x1A: //MULA.S
+			if(!isNeeded(ACC)) break;
+			drop(ACC);
+			need(fs);
+			need(ft);
+			result.push_back(address);
+			break;
+		case 0x1C: //MADD.S
+		case 0x1D: //MSUB.S
+			if(!isNeeded(fd)) break;
+			drop(fd);
+			need(ACC);
+			need(fs);
+			need(ft);
+			result.push_back(address);
+			break;
+		case 0x1E: //MADDA.S
+		case 0x1F: //MSUBA.S
+			if(!isNeeded(ACC)) break;
+			need(fs);
+			need(ft);
+			result.push_back(address);
+			break;
+		case 0x0D: //TRUNC.W.S
+		case 0x24: //CVT.W.S
+			drop(fd);
+			need(fs);
+			break;
+		default:
+			if(function >= 0x30)
+			{
+				//C.cond.S
+				need(fs);
+				need(ft);
+			}
+			break;
+		}
+	}
+	std::reverse(result.begin(), result.end());
+	return result;
 }
 
 void CCOP_FPU::CompileInstruction(uint32 address, CMipsJitter* codeGen, CMIPS* ctx, uint32 instrPosition)
@@ -594,6 +719,7 @@ void CCOP_FPU::MIN_S()
 bool CCOP_FPU::UseAccurateArithmetic(bool isAddSub) const
 {
 	if(m_compileHints & CMA_EE::COMPILEHINT_FPU_ACCURATE) return true;
+	if(std::binary_search(m_exactInstructions.begin(), m_exactInstructions.end(), m_nAddress)) return true;
 	//Per-game hint (GameConfig) for games that need exact additions only
 	return isAddSub && (m_compileHints & CMA_EE::COMPILEHINT_FPU_USE_ACCURATE_ADD_SUB);
 }

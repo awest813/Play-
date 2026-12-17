@@ -26,6 +26,7 @@ add_executable(PlayUnitTests
 	CdvdDriveModelTests.cpp
 	CoreTests.cpp
 	EventSchedulerTests.cpp
+	FpuCompareInputsTests.cpp
 	GifTests.cpp
 	IpuTests.cpp
 	TimerDeadlineTests.cpp

@@ -217,6 +217,7 @@ void CPS2VM::ReloadFrameRateLimitImpl()
 	if(m_ee)
 	{
 		static_cast<CEeExecutor*>(m_ee->m_EE.m_executor.get())->SetFpuAccurate(Play::Settings::Get(Play::Settings::FPU_ACCURATE));
+		static_cast<CEeExecutor*>(m_ee->m_EE.m_executor.get())->SetFpuExactCompareInputs(Play::Settings::Get(Play::Settings::FPU_EXACT_COMPARES));
 		bool vuAccurateAdd = Play::Settings::Get(Play::Settings::VU_ACCURATE_ADD);
 		static_cast<CEeExecutor*>(m_ee->m_EE.m_executor.get())->SetVuAccurateAdd(vuAccurateAdd);
 		static_cast<CVuExecutor*>(m_ee->m_vpu0->GetContext().m_executor.get())->SetAccurateAdd(vuAccurateAdd);

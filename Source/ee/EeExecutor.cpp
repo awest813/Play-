@@ -73,6 +73,14 @@ void CEeExecutor::SetVuAccurateAdd(bool vuAccurateAdd)
 	m_cachedBlocks.clear();
 }
 
+void CEeExecutor::SetFpuExactCompareInputs(bool fpuExactCompareInputs)
+{
+	//Same as SetFpuAccurate
+	if(m_fpuExactCompareInputs == fpuExactCompareInputs) return;
+	m_fpuExactCompareInputs = fpuExactCompareInputs;
+	m_cachedBlocks.clear();
+}
+
 void CEeExecutor::SetIdleLoopBlocks(IdleLoopBlockMap idleLoopBlocks)
 {
 	m_idleLoopBlocks = std::move(idleLoopBlocks);
@@ -251,6 +259,10 @@ BasicBlockPtr CEeExecutor::BlockFactory(CMIPS& context, uint32 start, uint32 end
 	if(m_vuAccurateAdd)
 	{
 		result->AddBlockCompileHints(CMA_EE::COMPILEHINT_VU_ACCURATE_ADD);
+	}
+	if(m_fpuExactCompareInputs)
+	{
+		result->AddBlockCompileHints(CMA_EE::COMPILEHINT_FPU_EXACT_COMPARE_INPUTS);
 	}
 
 	result->Compile();

@@ -18,6 +18,7 @@ protected:
 private:
 	bool IsCodeIdleLoopBlock() const;
 	bool EndsWithDelaySlotBranch() const;
+	void CompileInstructions(CMipsJitter*);
 	void CompileDelaySlotBranchEpilog(CMipsJitter*);
 
 	static constexpr auto DEFAULT_FP_ROUNDING_MODE = Jitter::CJitter::ROUND_TRUNCATE;

@@ -1,4 +1,6 @@
 #include "EeBasicBlock.h"
+#include "COP_FPU.h"
+#include "MA_EE.h"
 #include "offsetof_def.h"
 
 void CEeBasicBlock::SetFpRoundingMode(Jitter::CJitter::ROUNDINGMODE fpRoundingMode)
@@ -26,6 +28,28 @@ bool CEeBasicBlock::EndsWithDelaySlotBranch() const
 }
 
 void CEeBasicBlock::CompileRange(CMipsJitter* jitter)
+{
+	//Values that a compare or a conversion to integer looks at come from exact
+	//arithmetic: rounding differences there change what the game decides.
+	//Blocks with a per-game FPU patch (GameConfig) keep the patch's behaviour.
+	auto fpu = dynamic_cast<CCOP_FPU*>(m_context.m_pCOP[1]);
+	bool hasFpuPatch = (m_fpRoundingMode != DEFAULT_FP_ROUNDING_MODE) ||
+	                   (m_blockCompileHints & CMA_EE::COMPILEHINT_FPU_USE_ACCURATE_ADD_SUB);
+	bool findCompareInputs = fpu && !hasFpuPatch &&
+	                         (m_blockCompileHints & CMA_EE::COMPILEHINT_FPU_EXACT_COMPARE_INPUTS) &&
+	                         !(m_blockCompileHints & CMA_EE::COMPILEHINT_FPU_ACCURATE);
+	if(findCompareInputs)
+	{
+		fpu->SetExactInstructions(CCOP_FPU::FindCompareInputs(&m_context, m_begin, m_end));
+	}
+	CompileInstructions(jitter);
+	if(findCompareInputs)
+	{
+		fpu->SetExactInstructions({});
+	}
+}
+
+void CEeBasicBlock::CompileInstructions(CMipsJitter* jitter)
 {
 	if(!EndsWithDelaySlotBranch())
 	{

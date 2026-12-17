@@ -31,6 +31,7 @@ public:
 	void SetIdleLoopBlocks(IdleLoopBlockMap);
 	void SetFpuAccurate(bool);
 	void SetVuAccurateAdd(bool);
+	void SetFpuExactCompareInputs(bool);
 
 	void AddExceptionHandler();
 	void RemoveExceptionHandler();
@@ -51,6 +52,7 @@ private:
 	BlockFpRoundingModeMap m_blockFpRoundingModes;
 	bool m_fpuAccurate = false;
 	bool m_vuAccurateAdd = false;
+	bool m_fpuExactCompareInputs = false;
 
 	uint8* m_ram = nullptr;
 	size_t m_pageSize = 0;
