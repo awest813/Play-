@@ -166,6 +166,7 @@ CSubSystem::CSubSystem(uint8* iopRam, CIopBios& iopBios)
 	m_ipu.SetDMA3ReceiveHandler(std::bind(&CDMAC::ResumeDMA3, &m_dmac, PLACEHOLDER_1, PLACEHOLDER_2));
 
 	m_os = new CPS2OS(m_EE, m_ram, m_bios, m_spr, m_gs, m_sif, iopBios);
+	m_kernel = m_os;
 	m_OnRequestInstructionCacheFlushConnection = m_os->OnRequestInstructionCacheFlush.Connect(std::bind(&CSubSystem::FlushInstructionCache, this));
 
 	SetupEePageTable();
@@ -197,7 +198,7 @@ void CSubSystem::SetVpu1(std::shared_ptr<CVpu> newVpu1)
 
 void CSubSystem::Reset(uint32 ramSize)
 {
-	m_os->Release();
+	m_kernel->Release();
 	m_EE.m_executor->Reset();
 
 	memset(m_ram, 0, PS2::EE_RAM_SIZE);
@@ -231,8 +232,7 @@ void CSubSystem::Reset(uint32 ramSize)
 	m_intc.Reset();
 	m_timer.Reset();
 
-	m_os->Initialize(ramSize);
-	m_os->GetLibMc2().Reset();
+	m_kernel->Initialize(ramSize);
 	FillFakeIopRam();
 	//LoadBIOS();
 
@@ -265,10 +265,10 @@ int CSubSystem::ExecuteCpu(int quota)
 		switch(m_EE.m_State.nHasException)
 		{
 		case MIPS_EXCEPTION_SYSCALL:
-			m_os->HandleSyscall();
+			m_kernel->HandleSyscall();
 			break;
 		case MIPS_EXCEPTION_TLB:
-			m_os->HandleTLBException();
+			m_kernel->HandleTLBException();
 			break;
 		case MIPS_EXCEPTION_VU_CALLMS:
 			assert(m_EE.m_State.callMsEnabled);
@@ -294,7 +294,7 @@ int CSubSystem::ExecuteCpu(int quota)
 		case MIPS_EXCEPTION_RETURNFROMEXCEPTION:
 		{
 			m_EE.m_State.nHasException = MIPS_EXCEPTION_NONE;
-			m_os->HandleReturnFromException();
+			m_kernel->HandleReturnFromException();
 			CheckPendingInterrupts();
 		}
 		break;
@@ -309,7 +309,7 @@ int CSubSystem::ExecuteCpu(int quota)
 
 bool CSubSystem::IsCpuIdle() const
 {
-	return m_os->IsIdle() || m_isIdle;
+	return m_kernel->IsIdle() || m_isIdle;
 }
 
 void CSubSystem::CountTicks(int ticks)
@@ -353,8 +353,7 @@ void CSubSystem::NotifyVBlankStart()
 {
 	m_timer.NotifyVBlankStart();
 	m_intc.AssertLine(CINTC::INTC_LINE_VBLANK_START);
-	m_os->GetLibMc2().NotifyVBlankStart();
-	if(m_os->CheckVBlankFlag())
+	if(m_kernel->NotifyVBlankStart())
 	{
 		//Make sure a vblank start interrupt is serviced now because
 		//if vsync flag was set, we want to make sure interrupt is caught
@@ -388,7 +387,7 @@ void CSubSystem::SaveState(Framework::CZipArchiveWriter& archive)
 	m_timer.SaveState(archive);
 	m_gif.SaveState(archive);
 	m_ipu.SaveState(archive);
-	m_os->GetLibMc2().SaveState(archive);
+	m_kernel->SaveState(archive);
 }
 
 void CSubSystem::LoadState(Framework::CZipArchiveReader& archive)
@@ -415,7 +414,7 @@ void CSubSystem::LoadState(Framework::CZipArchiveReader& archive)
 	m_timer.LoadState(archive);
 	m_gif.LoadState(archive);
 	m_ipu.LoadState(archive);
-	m_os->GetLibMc2().LoadState(archive);
+	m_kernel->LoadState(archive);
 }
 
 void CSubSystem::SetupEePageTable()
@@ -826,7 +825,7 @@ void CSubSystem::CheckPendingInterrupts()
 #endif
 		)
 		{
-			m_os->HandleInterrupt(cpuIntLine);
+			m_kernel->HandleInterrupt(cpuIntLine);
 		}
 	}
 }

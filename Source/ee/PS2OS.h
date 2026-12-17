@@ -6,7 +6,7 @@
 #include "signal/Signal.h"
 #include "../ELF.h"
 #include "../MIPS.h"
-#include "../BiosDebugInfoProvider.h"
+#include "Ee_BiosBase.h"
 #include "../OsStructManager.h"
 #include "../OsVariableWrapper.h"
 #include "../OsStructQueue.h"
@@ -20,7 +20,7 @@
 
 class CIopBios;
 
-class CPS2OS : public CBiosDebugInfoProvider
+class CPS2OS : public Ee::CBiosBase
 {
 public:
 	typedef std::vector<std::string> ArgumentList;
@@ -30,10 +30,17 @@ public:
 	CPS2OS(CMIPS&, uint8*, uint8*, uint8*, CGSHandler*&, CSIF&, CIopBios&);
 	virtual ~CPS2OS();
 
-	void Initialize(uint32);
-	void Release();
-
-	bool IsIdle() const;
+	//Ee::CBiosBase
+	void Initialize(uint32) override;
+	void Release() override;
+	bool IsIdle() const override;
+	void HandleInterrupt(int32) override;
+	void HandleSyscall() override;
+	void HandleReturnFromException() override;
+	void HandleTLBException() override;
+	bool NotifyVBlankStart() override;
+	void SaveState(Framework::CZipArchiveWriter&) override;
+	void LoadState(Framework::CZipArchiveReader&) override;
 
 	void BootFromFile(const fs::path&);
 	void BootFromVirtualPath(const char*, const ArgumentList&);
@@ -45,10 +52,6 @@ public:
 
 	Ee::CLibMc2& GetLibMc2();
 
-	void HandleInterrupt(int32);
-	void HandleSyscall();
-	void HandleReturnFromException();
-	void HandleTLBException();
 	bool CheckVBlankFlag();
 
 	uint32 SuspendCurrentThread();

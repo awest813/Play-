@@ -249,6 +249,7 @@ set(COMMON_SRC_FILES
 	ee/MA_VU_LowerReflection.cpp
 	ee/MA_VU_Upper.cpp
 	ee/MA_VU_UpperReflection.cpp
+	ee/Ee_BiosBase.h
 	ee/PS2OS.cpp
 	ee/PS2OS.h
 	ee/PS2OS_Assembler.cpp
@@ -295,8 +296,11 @@ set(COMMON_SRC_FILES
 	ScreenPositionListener.h
 	InputConfig.cpp
 	InputConfig.h
+	BiosProvider.h
 	GameConfig.cpp
 	GameConfig.h
+	HleBiosProvider.cpp
+	HleBiosProvider.h
 	GenericMipsExecutor.h
 	gs/GsCachedArea.cpp
 	gs/GsCachedArea.h

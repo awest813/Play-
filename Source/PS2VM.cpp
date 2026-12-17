@@ -34,6 +34,7 @@
 #include "Log.h"
 #include "DiskUtils.h"
 #include "GameConfig.h"
+#include "HleBiosProvider.h"
 #include "core/Settings.h"
 #ifdef __ANDROID__
 #include "android/JavaVM.h"
@@ -331,7 +332,7 @@ fs::path CPS2VM::GetStateDirectoryPath()
 
 fs::path CPS2VM::GenerateStatePath(unsigned int slot) const
 {
-	auto stateFileName = string_format("%s.st%d.zip", m_ee->m_os->GetExecutableName(), slot);
+	auto stateFileName = string_format("%s.st%d.zip", m_biosProvider->GetExecutableName(), slot);
 	return GetStateDirectoryPath() / fs::path(stateFileName);
 }
 
@@ -554,9 +555,10 @@ void CPS2VM::CreateVM()
 	auto iopOs = dynamic_cast<CIopBios*>(m_iop->m_bios.get());
 
 	m_ee = std::make_unique<Ee::CSubSystem>(m_iop->m_ram, *iopOs);
-	m_OnRequestLoadExecutableConnection = m_ee->m_os->OnRequestLoadExecutable.Connect(std::bind(&CPS2VM::ReloadExecutable, this, std::placeholders::_1, std::placeholders::_2));
-	m_OnExecutableChangeConnection = m_ee->m_os->OnExecutableChange.Connect(std::bind(&CPS2VM::OnExecutableChange, this));
-	m_OnCrtModeChangeConnection = m_ee->m_os->OnCrtModeChange.Connect(std::bind(&CPS2VM::OnCrtModeChange, this));
+	m_biosProvider = std::make_unique<Play::CHleBiosProvider>(*m_ee, *m_iop, m_cdrom0);
+	m_OnRequestLoadExecutableConnection = m_biosProvider->OnRequestLoadExecutable.Connect(std::bind(&CPS2VM::ReloadExecutable, this, std::placeholders::_1, std::placeholders::_2));
+	m_OnExecutableChangeConnection = m_biosProvider->OnExecutableChange.Connect(std::bind(&CPS2VM::OnExecutableChange, this));
+	m_OnCrtModeChangeConnection = m_biosProvider->OnCrtModeChange.Connect(std::bind(&CPS2VM::OnCrtModeChange, this));
 
 	ResetVM();
 }
@@ -577,24 +579,7 @@ void CPS2VM::ResetVM()
 		m_ee->m_gs->Reset();
 	}
 
-	{
-		auto iopOs = dynamic_cast<CIopBios*>(m_iop->m_bios.get());
-		assert(iopOs);
-
-		iopOs->Reset(m_iopRamSize, std::make_shared<Iop::CSifManPs2>(m_ee->m_sif, m_ee->m_ram, m_iop->m_ram));
-
-		iopOs->GetIoman()->RegisterDevice("rom0", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(Play::Settings::ROM0_DIRECTORY.key));
-		iopOs->GetIoman()->RegisterDevice("host", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(Play::Settings::HOST_DIRECTORY.key));
-		iopOs->GetIoman()->RegisterDevice("host0", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(Play::Settings::HOST_DIRECTORY.key));
-		iopOs->GetIoman()->RegisterDevice("mc0", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(Play::Settings::MC0_DIRECTORY.key));
-		iopOs->GetIoman()->RegisterDevice("mc1", std::make_shared<Iop::Ioman::CPreferenceDirectoryDevice>(Play::Settings::MC1_DIRECTORY.key));
-		iopOs->GetIoman()->RegisterDevice("cdrom", Iop::Ioman::DevicePtr(new Iop::Ioman::COpticalMediaDevice(m_cdrom0)));
-		iopOs->GetIoman()->RegisterDevice("cdrom0", Iop::Ioman::DevicePtr(new Iop::Ioman::COpticalMediaDevice(m_cdrom0)));
-		iopOs->GetIoman()->RegisterDevice("cdrom1", Iop::Ioman::DevicePtr(new Iop::Ioman::COpticalMediaDevice(m_cdrom0)));
-		iopOs->GetIoman()->RegisterDevice("hdd0", std::make_shared<Iop::Ioman::CHardDiskDevice>());
-
-		iopOs->GetLoadcore()->SetLoadExecutableHandler(std::bind(&CPS2OS::LoadExecutable, m_ee->m_os, std::placeholders::_1, std::placeholders::_2));
-	}
+	m_biosProvider->Reset(m_iopRamSize);
 
 	CDROM0_SyncPath();
 
@@ -725,7 +710,7 @@ void CPS2VM::SaveVMStateImpl(Framework::CStream& stream)
 	}
 
 	Framework::CZipArchiveWriter archive;
-	StateManifest::Write(archive, StateManifest::MakeCurrent(m_ee->m_os->GetExecutableName()));
+	StateManifest::Write(archive, StateManifest::MakeCurrent(m_biosProvider->GetExecutableName()));
 	m_ee->SaveState(archive);
 	m_iop->SaveState(archive);
 	m_ee->m_gs->SaveState(archive);
@@ -746,7 +731,7 @@ void CPS2VM::LoadVMStateImpl(Framework::CStream& stream)
 	//Check the whole state can be read before changing anything.
 	auto manifest = StateManifest::Read(archive);
 	StateManifest::CheckCompatibility(manifest);
-	const char* executableName = m_ee->m_os->GetExecutableName();
+	const char* executableName = m_biosProvider->GetExecutableName();
 	if(!manifest.gameId.empty() && manifest.gameId != executableName)
 	{
 		CLog::GetInstance().Warn(LOG_NAME, "Loading a state made with '%s' while '%s' is running.\n",
@@ -1000,31 +985,19 @@ void CPS2VM::CDROM0_Reset()
 
 void CPS2VM::SetIopOpticalMedia(COpticalMedia* opticalMedia)
 {
-	auto iopOs = dynamic_cast<CIopBios*>(m_iop->m_bios.get());
-	assert(iopOs);
-
-	iopOs->GetCdvdfsv()->SetOpticalMedia(opticalMedia);
-	iopOs->GetCdvdman()->SetOpticalMedia(opticalMedia);
+	m_biosProvider->SetOpticalMedia(opticalMedia);
 }
 
 void CPS2VM::RegisterModulesInPadHandler()
 {
 	if(m_pad == nullptr) return;
 
-	auto iopOs = dynamic_cast<CIopBios*>(m_iop->m_bios.get());
-	assert(iopOs);
-
 	m_pad->RemoveAllListeners();
-	m_pad->InsertListener(iopOs->GetPadman());
+	m_biosProvider->ConnectPad(m_pad);
 	m_pad->InsertListener(&m_iop->m_sio2);
-
-	{
-		auto device = iopOs->GetUsbd()->GetDevice<Iop::CBuzzerUsbDevice>();
-		device->SetPadHandler(m_pad);
-	}
 }
 
-void CPS2VM::ReloadExecutable(const char* executablePath, const CPS2OS::ArgumentList& arguments)
+void CPS2VM::ReloadExecutable(const char* executablePath, const Play::CBiosProvider::ArgumentList& arguments)
 {
 	{
 		//SPU RAM is not cleared by a LoadExecPS2 operation, we must keep its contents
@@ -1038,7 +1011,7 @@ void CPS2VM::ReloadExecutable(const char* executablePath, const CPS2OS::Argument
 	{
 		BeforeExecutableReloaded(this);
 	}
-	m_ee->m_os->BootFromVirtualPath(executablePath, arguments);
+	m_biosProvider->BootVirtualPath(executablePath, arguments);
 	if(AfterExecutableReloaded)
 	{
 		AfterExecutableReloaded(this);
@@ -1049,7 +1022,7 @@ void CPS2VM::OnExecutableChange()
 {
 	CGameConfig::ApplyGameConfig(*this);
 	//The game's own settings apply on top of the global ones (step 1.5).
-	Play::Settings::SetCurrentGame(m_ee->m_os->GetExecutableName());
+	Play::Settings::SetCurrentGame(m_biosProvider->GetExecutableName());
 	ReloadFrameRateLimitImpl();
 	ReloadSpuBlockCount();
 	if(m_ee->m_gs)

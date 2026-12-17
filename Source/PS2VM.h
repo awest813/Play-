@@ -12,6 +12,7 @@
 #include "VirtualMachine.h"
 #include "ee/Ee_SubSystem.h"
 #include "iop/Iop_SubSystem.h"
+#include "BiosProvider.h"
 #include "sound/SoundHandler.h"
 #include "EventScheduler.h"
 #include "FrameLimiter.h"
@@ -122,6 +123,8 @@ public:
 
 	EeSubSystemPtr m_ee;
 	IopSubSystemPtr m_iop;
+	//The BIOS the machine runs. Declared after the subsystems it refers to.
+	std::unique_ptr<Play::CBiosProvider> m_biosProvider;
 
 	NewFrameEvent OnNewFrame;
 
@@ -152,7 +155,7 @@ private:
 	void SaveVmTimingState(Framework::CZipArchiveWriter&);
 	void LoadVmTimingState(Framework::CZipArchiveReader&);
 
-	void ReloadExecutable(const char*, const CPS2OS::ArgumentList&);
+	void ReloadExecutable(const char*, const Play::CBiosProvider::ArgumentList&);
 	void OnExecutableChange();
 	void OnCrtModeChange();
 
@@ -254,7 +257,7 @@ private:
 	CProfiler::ZoneHandle m_gsSyncProfilerZone = 0;
 	CProfiler::ZoneHandle m_otherProfilerZone = 0;
 
-	CPS2OS::RequestLoadExecutableEvent::Connection m_OnRequestLoadExecutableConnection;
+	Framework::CSignal<void(const char*, const Play::CBiosProvider::ArgumentList&)>::Connection m_OnRequestLoadExecutableConnection;
 	Framework::CSignal<void()>::Connection m_OnExecutableChangeConnection;
 	Framework::CSignal<void()>::Connection m_OnCrtModeChangeConnection;
 };

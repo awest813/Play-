@@ -65,7 +65,12 @@ namespace Ee
 		CINTC m_intc;
 		CIPU m_ipu;
 		CTimer m_timer;
+		//The HLE kernel. Code that needs HLE-only features (booting, the
+		//debugger, arcade drivers) uses it; the rest of the subsystem goes
+		//through m_kernel.
 		CPS2OS* m_os = nullptr;
+		//The BIOS the EE runs: the HLE kernel for now.
+		Ee::CBiosBase* m_kernel = nullptr;
 		CIopBios& m_iopBios;
 
 		void* operator new(size_t allocSize)

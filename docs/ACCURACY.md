@@ -47,6 +47,7 @@ applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
 | IOP kernel message boxes: the `THPRI` and `MSPRI` attributes (highest-priority waiting thread first; messages in priority order); queued messages form a ring, as on the kernel; `ReferMbxStatus` reports the attributes and the number of waiting threads; `DeleteMbx` wakes waiting threads with `KE_WAIT_DELETE` | `kernel/iop/messagebox/receive`, `kernel/iop/messagebox/send` | 67 |
 | IOP kernel threads: `CreateThread` rejects unsupported attributes (`KE_ILLEGAL_ATTR`), stacks under 0x130 bytes (`KE_ILLEGAL_STACK_SIZE`) and stacks too large to allocate; `DelayThread` is a wait state (`ReferThreadStatus` reports it, `ReleaseWaitThread` ends it with `KE_RELEASE_WAIT`), and the thread goes to the end of its priority's queue when it wakes rather than when it starts waiting; modules start in a thread whose initial priority is 8 | `kernel/iop/thread/create`, `kernel/iop/thread/stat`, `kernel/iop/thread/releasewait` | 70 |
 | IOP kernel: `pAllocateVpl` returns `KE_ILLEGAL_MEMSIZE` for more than the pool can hold; IOP `printf`/`sprintf` honour widths, flags and precisions (and print `%p` without `0x`) | `kernel/iop/vpool/pallocate`, `kernel/iop/libc/sprintf` | 72 |
+| IOP `printf` returns the number of characters printed; it returned whatever was left in V0. Found with the syscall trace tool (`tools/SyscallTrace`) | no test checks the result | 72 |
 
 ## Known failures
 

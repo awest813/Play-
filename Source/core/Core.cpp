@@ -8,6 +8,7 @@
 #include "StdStreamUtils.h"
 #include "ee/PS2OS.h"
 #include "iop/IopBios.h"
+#include "HleBiosProvider.h"
 #include "arcade/ArcadeMachine.h"
 
 using namespace Play;
@@ -34,8 +35,8 @@ CCore::~CCore()
 
 void CCore::ConnectProgramEvents()
 {
-	m_connections.push_back(m_virtualMachine->m_ee->m_os->OnRequestExit.Connect([this]() { OnProgramExit(); }));
-	m_connections.push_back(m_virtualMachine->m_ee->m_os->OnExecutableChange.Connect([this]() { OnExecutableChange(); }));
+	m_connections.push_back(m_virtualMachine->m_biosProvider->OnRequestExit.Connect([this]() { OnProgramExit(); }));
+	m_connections.push_back(m_virtualMachine->m_biosProvider->OnExecutableChange.Connect([this]() { OnExecutableChange(); }));
 }
 
 void CCore::SetVideoHandler(const CGSHandler::FactoryFunction& factory)
@@ -111,7 +112,7 @@ static CCore::BOOT_RESULT Boot(CPS2VM& virtualMachine, Framework::CSignal<void(u
 CCore::BOOT_RESULT CCore::BootElf(const fs::path& path)
 {
 	return Boot(*m_virtualMachine, m_moduleStartedConnection,
-	            [&]() { m_virtualMachine->m_ee->m_os->BootFromFile(path); });
+	            [&]() { m_virtualMachine->m_biosProvider->BootElf(path); });
 }
 
 CCore::BOOT_RESULT CCore::BootDisc(const fs::path& path)
@@ -119,7 +120,7 @@ CCore::BOOT_RESULT CCore::BootDisc(const fs::path& path)
 	//The reset in Boot() mounts the disc set here.
 	Settings::Set(Settings::DISC_IMAGE_PATH, path);
 	return Boot(*m_virtualMachine, m_moduleStartedConnection,
-	            [&]() { m_virtualMachine->m_ee->m_os->BootFromCDROM(); });
+	            [&]() { m_virtualMachine->m_biosProvider->BootDisc(); });
 }
 
 CCore::BOOT_RESULT CCore::BootIopModule(const fs::path& path)
@@ -132,7 +133,13 @@ CCore::BOOT_RESULT CCore::BootIopModule(const fs::path& path)
 			            moduleData.resize(stream.GetLength());
 			            if(!moduleData.empty()) stream.Read(moduleData.data(), moduleData.size());
 		            }
-		            auto iopBios = dynamic_cast<CIopBios*>(m_virtualMachine->m_iop->m_bios.get());
+		            //Only the HLE BIOS can run a module on its own.
+		            auto hleBios = dynamic_cast<CHleBiosProvider*>(m_virtualMachine->m_biosProvider.get());
+		            if(!hleBios)
+		            {
+			            throw std::runtime_error("IOP modules can only run with the built-in BIOS.");
+		            }
+		            auto iopBios = &hleBios->GetIopBios();
 		            int32 rootModuleId = iopBios->LoadModuleFromHost(moduleData.data());
 		            if(rootModuleId < 0)
 		            {
@@ -203,14 +210,14 @@ void CCore::BootAsync(BootFunction bootFunction, BootCallback callback)
 
 void CCore::BootElfAsync(const fs::path& path, BootCallback callback)
 {
-	BootAsync([this, path]() { m_virtualMachine->m_ee->m_os->BootFromFile(path); }, std::move(callback));
+	BootAsync([this, path]() { m_virtualMachine->m_biosProvider->BootElf(path); }, std::move(callback));
 }
 
 void CCore::BootDiscAsync(const fs::path& path, BootCallback callback)
 {
 	//The reset in BootPaused() mounts the disc set here.
 	Settings::Set(Settings::DISC_IMAGE_PATH, path);
-	BootAsync([this]() { m_virtualMachine->m_ee->m_os->BootFromCDROM(); }, std::move(callback));
+	BootAsync([this]() { m_virtualMachine->m_biosProvider->BootDisc(); }, std::move(callback));
 }
 
 void CCore::SaveStateSlotAsync(unsigned int slot, StateCallback callback)
@@ -281,7 +288,7 @@ bool CCore::IsRunning() const
 
 bool CCore::IsExecutableLoaded() const
 {
-	return m_virtualMachine->m_ee->m_os->GetELF() != nullptr;
+	return m_virtualMachine->m_biosProvider->IsExecutableLoaded();
 }
 
 void CCore::ReloadSettings()
@@ -368,7 +375,7 @@ std::string CCore::GetLastStateError() const
 
 std::string CCore::GetExecutableName() const
 {
-	return m_virtualMachine->m_ee->m_os->GetExecutableName();
+	return m_virtualMachine->m_biosProvider->GetExecutableName();
 }
 
 CCore::CPU_UTILISATION CCore::GetCpuUtilisation() const
@@ -398,19 +405,12 @@ CCore::MEMORY_SPAN CCore::GetMemory(MEMORY_REGION region)
 
 void CCore::SetProgramOutput(std::unique_ptr<Framework::CStream> stream)
 {
-	auto iopBios = dynamic_cast<CIopBios*>(m_virtualMachine->m_iop->m_bios.get());
-	//The I/O manager takes ownership of the stream.
-	iopBios->GetIoman()->SetFileStream(Iop::CIoman::FID_STDOUT, stream.release());
+	m_virtualMachine->m_biosProvider->SetProgramOutput(std::move(stream));
 }
 
 void CCore::SetSyscallTraceListener(CSyscallTraceListener* listener)
 {
-	m_virtualMachine->m_ee->m_os->SetSyscallTraceListener(listener);
-	//The PS1 BIOS (arcade boards) has no HLE modules to trace.
-	if(auto iopBios = dynamic_cast<CIopBios*>(m_virtualMachine->m_iop->m_bios.get()))
-	{
-		iopBios->SetSyscallTraceListener(listener);
-	}
+	m_virtualMachine->m_biosProvider->SetSyscallTraceListener(listener);
 }
 
 #ifdef DEBUGGER_INCLUDED

@@ -67,6 +67,8 @@ void CPS2OS::Initialize(uint32 ramSize)
 	//The BIOS enables TIMER2 and TIMER3 for alarm purposes and others, some games (ex.: SoulCalibur 3, Ape Escape 2) assume timer is counting.
 	m_ee.m_pMemoryMap->SetWord(CTimer::T2_MODE, CTimer::MODE_COUNT_ENABLE | CTimer::MODE_EQUAL_FLAG | CTimer::MODE_OVERFLOW_FLAG);
 	m_ee.m_pMemoryMap->SetWord(CTimer::T3_MODE, CTimer::MODE_CLOCK_SELECT_EXTERNAL | CTimer::MODE_COUNT_ENABLE | CTimer::MODE_EQUAL_FLAG | CTimer::MODE_OVERFLOW_FLAG);
+
+	m_libMc2.Reset();
 }
 
 void CPS2OS::Release()
@@ -643,4 +645,20 @@ CPS2OS::SystemCallHandler CPS2OS::m_sysCall[0x80] =
 void CPS2OS::SetSyscallTraceListener(Play::CSyscallTraceListener* listener)
 {
 	m_syscallTraceListener = listener;
+}
+
+bool CPS2OS::NotifyVBlankStart()
+{
+	m_libMc2.NotifyVBlankStart();
+	return CheckVBlankFlag();
+}
+
+void CPS2OS::SaveState(Framework::CZipArchiveWriter& archive)
+{
+	m_libMc2.SaveState(archive);
+}
+
+void CPS2OS::LoadState(Framework::CZipArchiveReader& archive)
+{
+	m_libMc2.LoadState(archive);
 }

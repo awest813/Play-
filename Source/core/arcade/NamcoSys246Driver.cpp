@@ -156,7 +156,7 @@ void CNamcoSys246Driver::PrepareEnvironment(CPS2VM* virtualMachine, const ARCADE
 void CNamcoSys246Driver::Launch(CPS2VM* virtualMachine, const ARCADE_MACHINE_DEF& def)
 {
 	//Boot mc0:/BOOT (from def)
-	virtualMachine->m_ee->m_os->BootFromVirtualPath(def.boot.c_str(), {"DANGLE"});
+	virtualMachine->m_biosProvider->BootVirtualPath(def.boot.c_str(), {"DANGLE"});
 }
 
 std::vector<uint8> CNamcoSys246Driver::ReadDongleData(const ARCADE_MACHINE_DEF& def)

@@ -47,5 +47,5 @@ void CNamcoSys147Driver::PrepareEnvironment(CPS2VM* virtualMachine, const ARCADE
 
 void CNamcoSys147Driver::Launch(CPS2VM* virtualMachine, const ARCADE_MACHINE_DEF& def)
 {
-	virtualMachine->m_ee->m_os->BootFromVirtualPath(def.boot.c_str(), {});
+	virtualMachine->m_biosProvider->BootVirtualPath(def.boot.c_str(), {});
 }

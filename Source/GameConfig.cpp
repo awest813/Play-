@@ -65,7 +65,7 @@ void CGameConfig::ApplyGameConfig(CPS2VM& virtualMachine)
 	CEeExecutor::IdleLoopBlockMap idleLoopBlocks;
 	CVuExecutor::BlockNoClampingSet blockNoClamping;
 
-	const char* executableName = virtualMachine.m_ee->m_os->GetExecutableName();
+	const char* executableName = virtualMachine.m_biosProvider->GetExecutableName();
 	auto eeExecutor = static_cast<CEeExecutor*>(virtualMachine.m_ee->m_EE.m_executor.get());
 	auto vu1Executor = static_cast<CVuExecutor*>(virtualMachine.m_ee->m_vpu1->GetContext().m_executor.get());
 	auto eeRam = virtualMachine.m_ee->m_ram;
