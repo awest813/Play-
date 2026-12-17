@@ -384,12 +384,18 @@ void CVuBasicBlock::CompileRange(CMipsJitter* jitter)
 		jitter->PullRel(offsetof(CMIPS, m_State.pipeTime));
 	}
 
-	for(int32 i = extraPipeTimeIndex; i < 3; i++)
+	//Writes from earlier blocks that are still pending when this one ends move
+	//to the next block's slots. That only happens when this block lasts less
+	//than 3 cycles: then the slots it didn't check are still filled.
+	bool carryPendingWrites = (relativePipeTime < 3);
+	if(!carryPendingWrites)
 	{
-		//Clear unused writes
-		//TODO: Find a way to push that to the next block (would become index 0 of next block)
-		jitter->MD_PushCstExpandW(0U);
-		jitter->MD_PullRel(offsetof(CMIPS, m_State.pipeFmacWrite[i]));
+		for(int32 i = extraPipeTimeIndex; i < 3; i++)
+		{
+			//Clear unused writes
+			jitter->MD_PushCstExpandW(0U);
+			jitter->MD_PullRel(offsetof(CMIPS, m_State.pipeFmacWrite[i]));
+		}
 	}
 
 	//Dump out any register writes that will occur outside of this block
@@ -406,12 +412,30 @@ void CVuBasicBlock::CompileRange(CMipsJitter* jitter)
 				stall.nV[stallIdx / 32] |= (1 << (stallIdx & 0x1F));
 			}
 		}
-		for(int32 i = 0; i < 4; i++)
+		if(carryPendingWrites)
 		{
-			if(stall.nV[i] != 0)
+			//Slots are read before they are written (carriedSlot > extraPipeTime)
+			uint32 carriedSlot = extraPipeTime + relativePipeTime;
+			for(int32 i = 0; i < 4; i++)
 			{
 				jitter->PushCst(stall.nV[i]);
+				if(carriedSlot < 3)
+				{
+					jitter->PushRel(offsetof(CMIPS, m_State.pipeFmacWrite[carriedSlot].nV[i]));
+					jitter->Or();
+				}
 				jitter->PullRel(offsetof(CMIPS, m_State.pipeFmacWrite[extraPipeTime].nV[i]));
+			}
+		}
+		else
+		{
+			for(int32 i = 0; i < 4; i++)
+			{
+				if(stall.nV[i] != 0)
+				{
+					jitter->PushCst(stall.nV[i]);
+					jitter->PullRel(offsetof(CMIPS, m_State.pipeFmacWrite[extraPipeTime].nV[i]));
+				}
 			}
 		}
 	}

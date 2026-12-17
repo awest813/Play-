@@ -21,6 +21,7 @@ add_executable(VuTest
 	BranchTest.cpp
 	DynamicStallTest.cpp
 	DynamicStallTest2.cpp
+	CrossBlockStallTest.cpp
 	DivFlagsTest.cpp
 	EfuTest.cpp
 	FdivEfuMixTest.cpp
@@ -51,6 +52,7 @@ add_executable(VuTest
 	BranchTest.h
 	DynamicStallTest.h
 	DynamicStallTest2.h
+	CrossBlockStallTest.h
 	DivFlagsTest.h
 	EfuTest.h
 	FdivEfuMixTest.h

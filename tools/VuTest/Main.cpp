@@ -8,6 +8,7 @@
 #include "BranchTest.h"
 #include "DynamicStallTest.h"
 #include "DynamicStallTest2.h"
+#include "CrossBlockStallTest.h"
 #include "DivFlagsTest.h"
 #include "EfuTest.h"
 #include "FdivEfuMixTest.h"
@@ -60,6 +61,7 @@ static const TestFactoryFunction s_factories[] =
 	[]() { return new CStallTest6(); },
 	[]() { return new CStickyCarryTest(); },
 	[]() { return new CQpSyncTest(); },
+	[]() { return new CCrossBlockStallTest(); },
 	[]() { return new CTriAceTest(); },
 };
 // clang-format on
