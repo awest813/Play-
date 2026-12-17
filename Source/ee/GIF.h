@@ -19,9 +19,17 @@ public:
 
 	enum
 	{
+		GIF_STAT_M3R = 0x001,
 		GIF_STAT_M3P = 0x002,
+		GIF_STAT_IMT = 0x004,
 		GIF_STAT_OPH = 0x200,
 		GIF_STAT_APATH3 = 0xC00,
+	};
+
+	enum
+	{
+		GIF_MODE_M3R = 0x001,
+		GIF_MODE_IMT = 0x004,
 	};
 
 	enum
@@ -65,6 +73,8 @@ public:
 
 	uint32 GetActivePath() const;
 	void SetPath3Masked(bool);
+	bool IsPath3Masked() const;
+	void ResumePath3();
 
 	void LoadState(Framework::CZipArchiveReader&);
 	void SaveState(Framework::CZipArchiveWriter&);
@@ -100,6 +110,7 @@ private:
 	void DisassembleGet(uint32);
 	void DisassembleSet(uint32, uint32);
 
+	//PATH3 mask set by VIF1 MSKPATH3 (GIF_MODE.M3R is the other way to mask it)
 	bool m_path3Masked = false;
 	uint32 m_activePath = 0;
 	uint32 m_MODE = 0;

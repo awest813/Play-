@@ -441,7 +441,7 @@ uint32 CGIF::ProcessMultiplePackets(const uint8* memory, uint32 memorySize, uint
 	uint32 start = address;
 	while(address < end)
 	{
-		if((m_path3Masked || (m_maskedPath3XferState == MASKED_PATH3_XFER_DONE)) &&
+		if((IsPath3Masked() || (m_maskedPath3XferState == MASKED_PATH3_XFER_DONE)) &&
 		   (m_activePath == 0) && (packetMetadata.pathIndex == 3))
 		{
 			//Going to do a PATH3 transfer, but PATH3 is masked or already transfered a single masked packet
@@ -563,9 +563,20 @@ uint32 CGIF::GetRegister(uint32 address)
 	switch(address)
 	{
 	case GIF_STAT:
+		if(m_MODE & GIF_MODE_M3R)
+		{
+			result |= GIF_STAT_M3R;
+		}
+		if(m_MODE & GIF_MODE_IMT)
+		{
+			result |= GIF_STAT_IMT;
+		}
 		if(m_path3Masked)
 		{
 			result |= GIF_STAT_M3P;
+		}
+		if(IsPath3Masked())
+		{
 			//Indicate that FIFO is full (16 qwords) (needed for GTA: San Andreas)
 			result |= (FIFO_QWC << 24);
 		}
@@ -606,8 +617,16 @@ void CGIF::SetRegister(uint32 address, uint32 value)
 		switch(address)
 		{
 		case GIF_MODE:
-			m_MODE = value;
-			break;
+		{
+			//M3R masks PATH3 like VIF1's MSKPATH3; clearing it resumes PATH3
+			bool wasMasked = IsPath3Masked();
+			m_MODE = value & (GIF_MODE_M3R | GIF_MODE_IMT);
+			if(wasMasked && !IsPath3Masked())
+			{
+				ResumePath3();
+			}
+		}
+		break;
 		}
 	}
 #if LOGGING_ENABLED
@@ -625,19 +644,29 @@ uint32 CGIF::GetActivePath() const
 	return m_activePath;
 }
 
+bool CGIF::IsPath3Masked() const
+{
+	return m_path3Masked || ((m_MODE & GIF_MODE_M3R) != 0);
+}
+
 void CGIF::SetPath3Masked(bool masked)
 {
-	bool unmasking = m_path3Masked && !masked;
+	bool wasMasked = IsPath3Masked();
 	m_path3Masked = masked;
-	if(unmasking)
+	if(wasMasked && !IsPath3Masked())
 	{
-		assert(m_activePath == 0);
-		assert(m_maskedPath3XferState == MASKED_PATH3_XFER_NONE);
-		m_maskedPath3XferState = MASKED_PATH3_XFER_PROCESSING;
-		m_dmac.ResumeDMA2();
-		assert(m_activePath == 0);
-		m_maskedPath3XferState = MASKED_PATH3_XFER_NONE;
+		ResumePath3();
 	}
+}
+
+void CGIF::ResumePath3()
+{
+	if(m_activePath != 0) return;
+	assert(m_maskedPath3XferState == MASKED_PATH3_XFER_NONE);
+	m_maskedPath3XferState = MASKED_PATH3_XFER_PROCESSING;
+	m_dmac.ResumeDMA2();
+	assert(m_activePath == 0);
+	m_maskedPath3XferState = MASKED_PATH3_XFER_NONE;
 }
 
 void CGIF::DisassembleGet(uint32 address)

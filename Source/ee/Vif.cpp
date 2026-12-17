@@ -599,7 +599,11 @@ void CVif::ExecuteCommand(StreamType& stream, CODE nCommand)
 		StartDelayedMicroProgram(nCommand.nIMM * 8);
 		break;
 	case CODE_CMD_MSCALF:
-		//TODO: Wait for GIF PATH 1 and 2 transfers to be over
+		//MSCALF also waits for GIF PATH1 and PATH2 transfers to end. Nothing to do
+		//for that here: PATH1 (XGKICK) packets are sent whole when kicked, and the
+		//VU is idle once ResumeDelayedMicroProgram returns false; a PATH2 packet
+		//can only be left open by a DIRECT without EOP, whose rest would come
+		//through this same VIF after MSCALF, which deadlocks real hardware too.
 		if(ResumeDelayedMicroProgram())
 		{
 			m_STAT.nVEW = 1;
