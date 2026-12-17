@@ -65,6 +65,14 @@ void CEeExecutor::SetFpuAccurate(bool fpuAccurate)
 	m_cachedBlocks.clear();
 }
 
+void CEeExecutor::SetVuAccurateAdd(bool vuAccurateAdd)
+{
+	//Same as SetFpuAccurate, for COP2 macro-mode additions
+	if(m_vuAccurateAdd == vuAccurateAdd) return;
+	m_vuAccurateAdd = vuAccurateAdd;
+	m_cachedBlocks.clear();
+}
+
 void CEeExecutor::SetIdleLoopBlocks(IdleLoopBlockMap idleLoopBlocks)
 {
 	m_idleLoopBlocks = std::move(idleLoopBlocks);
@@ -239,6 +247,10 @@ BasicBlockPtr CEeExecutor::BlockFactory(CMIPS& context, uint32 start, uint32 end
 	if(m_fpuAccurate)
 	{
 		result->AddBlockCompileHints(CMA_EE::COMPILEHINT_FPU_ACCURATE);
+	}
+	if(m_vuAccurateAdd)
+	{
+		result->AddBlockCompileHints(CMA_EE::COMPILEHINT_VU_ACCURATE_ADD);
 	}
 
 	result->Compile();

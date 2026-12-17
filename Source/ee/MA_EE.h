@@ -9,6 +9,7 @@ public:
 	{
 		COMPILEHINT_FPU_USE_ACCURATE_ADD_SUB = (1 << 0),
 		COMPILEHINT_FPU_ACCURATE = (1 << 1),
+		COMPILEHINT_VU_ACCURATE_ADD = (1 << 2), //Exact VU addition in COP2 macro mode
 	};
 
 	CMA_EE();

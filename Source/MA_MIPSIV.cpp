@@ -522,6 +522,7 @@ void CMA_MIPSIV::COP2()
 	auto cop = m_pCtx->m_pCOP[2];
 	if(cop)
 	{
+		cop->SetCompileHints(m_compileHints);
 		cop->CompileInstruction(m_nAddress, m_codeGen, m_pCtx, m_instrPosition);
 	}
 	else

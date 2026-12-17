@@ -29,6 +29,7 @@ add_executable(PlayUnitTests
 	GifTests.cpp
 	IpuTests.cpp
 	TimerDeadlineTests.cpp
+	VuMacroTests.cpp
 	SettingsTests.cpp
 	Main.cpp
 	Ps2FloatTests.cpp

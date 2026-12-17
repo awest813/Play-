@@ -30,6 +30,7 @@ public:
 	void SetBlockFpUseAccurateAddSub(BlockFpUseAccurateAddSubSet);
 	void SetIdleLoopBlocks(IdleLoopBlockMap);
 	void SetFpuAccurate(bool);
+	void SetVuAccurateAdd(bool);
 
 	void AddExceptionHandler();
 	void RemoveExceptionHandler();
@@ -49,6 +50,7 @@ private:
 	BlockFpUseAccurateAddSubSet m_blockFpUseAccurateAddSub;
 	BlockFpRoundingModeMap m_blockFpRoundingModes;
 	bool m_fpuAccurate = false;
+	bool m_vuAccurateAdd = false;
 
 	uint8* m_ram = nullptr;
 	size_t m_pageSize = 0;
