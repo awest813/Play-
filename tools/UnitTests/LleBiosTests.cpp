@@ -9,6 +9,7 @@
 #include "BiosImage.h"
 #include "COP_SCU.h"
 #include "MIPSAssembler.h"
+#include "MemStream.h"
 #include "StdStream.h"
 #include "core/Settings.h"
 #include "gs/GSH_Null.h"
@@ -176,6 +177,29 @@ TEST_CASE("The console BIOS runs from the reset vector on both processors")
 	//IOP's interrupt-enable stack popped (still off, as at reset).
 	CHECK((fixture.m_vm.m_ee->m_EE.m_State.nCOP0[CCOP_SCU::STATUS] & (CMIPS::STATUS_EXL | CMIPS::STATUS_ERL)) == 0);
 	CHECK((fixture.m_vm.m_iop->m_cpu.m_State.nCOP0[CCOP_SCU::STATUS] & 0x3F) == 0);
+}
+
+TEST_CASE("A console BIOS state loads only under the same dump")
+{
+	CLleFixture fixture;
+	fixture.m_vm.SelectBios(true);
+	fixture.m_vm.Reset();
+	fixture.m_vm.m_biosProvider->BootDisc();
+	REQUIRE(fixture.RunUntilReturned());
+
+	Framework::CMemStream state;
+	REQUIRE(fixture.m_vm.SaveStateToStream(state));
+
+	//Same dump: loads.
+	state.Seek(0, Framework::STREAM_SEEK_SET);
+	CHECK(fixture.m_vm.LoadStateFromStream(state));
+
+	//The built-in BIOS: refused, and says why.
+	fixture.m_vm.SelectBios(false);
+	fixture.m_vm.Reset();
+	state.Seek(0, Framework::STREAM_SEEK_SET);
+	CHECK_FALSE(fixture.m_vm.LoadStateFromStream(state));
+	CHECK(fixture.m_vm.GetLastStateError().find("saved with a console BIOS") != std::string::npos);
 }
 
 TEST_CASE("Program files and the console BIOS setting")

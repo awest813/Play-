@@ -733,7 +733,7 @@ void CPS2VM::SaveVMStateImpl(Framework::CStream& stream)
 	}
 
 	Framework::CZipArchiveWriter archive;
-	StateManifest::Write(archive, StateManifest::MakeCurrent(m_biosProvider->GetExecutableName()));
+	StateManifest::Write(archive, StateManifest::MakeCurrent(m_biosProvider->GetExecutableName(), m_biosProvider->GetStateIdentity()));
 	m_ee->SaveState(archive);
 	m_iop->SaveState(archive);
 	m_ee->m_gs->SaveState(archive);
@@ -754,6 +754,7 @@ void CPS2VM::LoadVMStateImpl(Framework::CStream& stream)
 	//Check the whole state can be read before changing anything.
 	auto manifest = StateManifest::Read(archive);
 	StateManifest::CheckCompatibility(manifest);
+	StateManifest::CheckBios(manifest, m_biosProvider->GetStateIdentity());
 	const char* executableName = m_biosProvider->GetExecutableName();
 	if(!manifest.gameId.empty() && manifest.gameId != executableName)
 	{

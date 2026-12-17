@@ -77,6 +77,34 @@ TEST_CASE("states from newer builds are refused with a reason")
 	}
 }
 
+TEST_CASE("states are tied to the BIOS that saved them")
+{
+	auto bios = [](const MANIFEST& manifest, const std::string& running) {
+		try
+		{
+			CheckBios(manifest, running);
+		}
+		catch(const CIncompatibleStateException& exception)
+		{
+			return std::string(exception.what());
+		}
+		return std::string();
+	};
+
+	//States from before the console BIOS, v1 ones included, are the built-in BIOS's.
+	CHECK(Parse("format = 2").bios == BIOS_HLE);
+	CHECK(MakeV1().bios == BIOS_HLE);
+	CHECK(bios(MakeV1(), BIOS_HLE).empty());
+	CHECK_THROWS_AS(Parse("format = 2\nbios = ''"), CIncompatibleStateException);
+
+	auto console = Parse(Serialize(MakeCurrent("SLUS_123.45", "lle:0123456789abcdef")));
+	CHECK(console.bios == "lle:0123456789abcdef");
+	CHECK(bios(console, "lle:0123456789abcdef").empty());
+	CHECK(bios(console, BIOS_HLE).find("saved with a console BIOS, and the built-in BIOS is running") != std::string::npos);
+	CHECK(bios(MakeCurrent("SLUS_123.45"), "lle:0123456789abcdef").find("saved with the built-in BIOS") != std::string::npos);
+	CHECK(bios(console, "lle:fedcba9876543210").find("another console BIOS dump") != std::string::npos);
+}
+
 TEST_CASE("state manifest text is plain TOML")
 {
 	auto text = Serialize(MakeCurrent("SLUS_203.12;1"));

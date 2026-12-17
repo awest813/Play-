@@ -48,12 +48,13 @@ const SectionVersions& StateManifest::GetCurrentSectionVersions()
 	return versions;
 }
 
-MANIFEST StateManifest::MakeCurrent(std::string gameId)
+MANIFEST StateManifest::MakeCurrent(std::string gameId, std::string bios)
 {
 	MANIFEST manifest;
 	manifest.formatVersion = FORMAT_VERSION;
 	manifest.build = PLAY_VERSION;
 	manifest.gameId = std::move(gameId);
+	manifest.bios = std::move(bios);
 	manifest.sections = GetCurrentSectionVersions();
 	return manifest;
 }
@@ -80,6 +81,7 @@ std::string StateManifest::Serialize(const MANIFEST& manifest)
 	root.insert("format", static_cast<int64_t>(manifest.formatVersion));
 	root.insert("build", manifest.build);
 	root.insert("game", manifest.gameId);
+	root.insert("bios", manifest.bios);
 	root.insert("sections", std::move(sections));
 
 	std::ostringstream output;
@@ -108,6 +110,11 @@ MANIFEST StateManifest::Parse(const std::string& text)
 	manifest.formatVersion = static_cast<uint32>(*format);
 	manifest.build = root["build"].value_or(std::string());
 	manifest.gameId = root["game"].value_or(std::string());
+	manifest.bios = root["bios"].value_or(std::string(BIOS_HLE));
+	if(manifest.bios.empty())
+	{
+		throw CIncompatibleStateException("The state's manifest names no BIOS.");
+	}
 	if(auto sections = root["sections"].as_table())
 	{
 		for(const auto& [key, node] : *sections)
@@ -165,6 +172,22 @@ void StateManifest::CheckCompatibility(const MANIFEST& manifest)
 			    string_format("This state was saved by %s and has no '%s' data.", madeBy.c_str(), name.c_str()));
 		}
 	}
+}
+
+void StateManifest::CheckBios(const MANIFEST& manifest, const std::string& runningBios)
+{
+	if(manifest.bios == runningBios) return;
+	auto describe = [](const std::string& bios) {
+		return (bios == BIOS_HLE) ? std::string("the built-in BIOS") : std::string("a console BIOS");
+	};
+	if(describe(manifest.bios) != describe(runningBios))
+	{
+		throw CIncompatibleStateException(
+		    string_format("This state was saved with %s, and %s is running. Boot the game with %s to load it.",
+		                  describe(manifest.bios).c_str(), describe(runningBios).c_str(), describe(manifest.bios).c_str()));
+	}
+	throw CIncompatibleStateException(
+	    "This state was saved with another console BIOS dump than the one running. Boot the game with the dump that saved it to load it.");
 }
 
 void StateManifest::Write(Framework::CZipArchiveWriter& archive, const MANIFEST& manifest)
