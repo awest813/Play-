@@ -4,6 +4,7 @@
 #include "MA_VU.h"
 #include "Vpu.h"
 #include "VUShared.h"
+#include "VuEfu.h"
 #include "offsetof_def.h"
 
 #define LATENCY_EATAN 53
@@ -136,6 +137,19 @@ void CMA_VU::CLower::PullEfuResult(size_t offset)
 	m_codeGen->And();
 	m_codeGen->Or();
 	m_codeGen->PullRel(offset);
+}
+
+void CMA_VU::CLower::GenerateEfuCall(uint32 operation, uint32 latency)
+{
+	auto destination = VUShared::g_pipeInfoP.heldValue;
+	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, latency, m_relativePipeTime);
+
+	m_codeGen->PushCtx();
+	m_codeGen->PushCst(operation);
+	m_codeGen->PushCst(m_nIS);
+	m_codeGen->PushCst(m_nFSF);
+	m_codeGen->Call(reinterpret_cast<void*>(&VuEfu_ComputeProxy), 4, Jitter::CJitter::RETURN_VALUE_32);
+	m_codeGen->PullRel(destination);
 }
 
 void CMA_VU::CLower::GenerateEATAN()
@@ -678,31 +692,7 @@ void CMA_VU::CLower::XGKICK()
 //1C
 void CMA_VU::CLower::ESADD()
 {
-	auto destination = VUShared::g_pipeInfoP.heldValue;
-	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ESADD, m_relativePipeTime);
-
-	///////////////////////////////////////////////////
-	//Raise all components to the power of 2
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
-	m_codeGen->PushTop();
-	m_codeGen->FP_MulS();
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
-	m_codeGen->PushTop();
-	m_codeGen->FP_MulS();
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
-	m_codeGen->PushTop();
-	m_codeGen->FP_MulS();
-
-	///////////////////////////////////////////////////
-	//Sum all components
-
-	m_codeGen->FP_AddS();
-	m_codeGen->FP_AddS();
-
-	PullEfuResult(destination);
+	GenerateEfuCall(VuEfu::OP_ESADD, LATENCY_ESADD);
 }
 
 //1D
@@ -726,44 +716,13 @@ void CMA_VU::CLower::EATANxy()
 //1E
 void CMA_VU::CLower::ESQRT()
 {
-	auto destination = VUShared::g_pipeInfoP.heldValue;
-	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ESQRT, m_relativePipeTime);
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
-	//The square root is taken of the absolute value
-	m_codeGen->FP_AbsS();
-	m_codeGen->FP_SqrtS();
-	PullEfuResult(destination);
+	GenerateEfuCall(VuEfu::OP_ESQRT, LATENCY_ESQRT);
 }
 
 //1F
 void CMA_VU::CLower::ESIN()
 {
-	auto destination = VUShared::g_pipeInfoP.heldValue;
-	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ESIN, m_relativePipeTime);
-
-	static const unsigned int seriesLength = 5;
-	static const uint32 seriesConstants[seriesLength] =
-	    {
-	        0x3F800000,
-	        0xBE2AAAA4,
-	        0x3C08873E,
-	        0xB94FB21F,
-	        0x362E9C14};
-	static const unsigned int seriesExponents[seriesLength] =
-	    {
-	        1,
-	        3,
-	        5,
-	        7,
-	        9};
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
-	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP2T));
-	ApplySumSeries(offsetof(CMIPS, m_State.nCOP2T),
-	               seriesConstants, seriesExponents, seriesLength);
-
-	PullEfuResult(destination);
+	GenerateEfuCall(VuEfu::OP_ESIN, LATENCY_ESIN);
 }
 
 //////////////////////////////////////////////////
@@ -818,36 +777,7 @@ void CMA_VU::CLower::XITOP()
 //1C
 void CMA_VU::CLower::ERSADD()
 {
-	auto destination = VUShared::g_pipeInfoP.heldValue;
-	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ERSADD, m_relativePipeTime);
-
-	///////////////////////////////////////////////////
-	//Raise all components to the power of 2
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
-	m_codeGen->PushTop();
-	m_codeGen->FP_MulS();
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
-	m_codeGen->PushTop();
-	m_codeGen->FP_MulS();
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
-	m_codeGen->PushTop();
-	m_codeGen->FP_MulS();
-
-	///////////////////////////////////////////////////
-	//Sum all components
-
-	m_codeGen->FP_AddS();
-	m_codeGen->FP_AddS();
-
-	///////////////////////////////////////////////////
-	//Inverse
-
-	m_codeGen->FP_RcplS();
-
-	PullEfuResult(destination);
+	GenerateEfuCall(VuEfu::OP_ERSADD, LATENCY_ERSADD);
 }
 
 //1D
@@ -871,14 +801,7 @@ void CMA_VU::CLower::EATANxz()
 //1E
 void CMA_VU::CLower::ERSQRT()
 {
-	auto destination = VUShared::g_pipeInfoP.heldValue;
-	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ERSQRT, m_relativePipeTime);
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
-	//The square root is taken of the absolute value
-	m_codeGen->FP_AbsS();
-	m_codeGen->FP_RsqrtS();
-	PullEfuResult(destination);
+	GenerateEfuCall(VuEfu::OP_ERSQRT, LATENCY_ERSQRT);
 }
 
 //1F
@@ -930,65 +853,19 @@ void CMA_VU::CLower::RINIT()
 //1C
 void CMA_VU::CLower::ELENG()
 {
-	auto destination = VUShared::g_pipeInfoP.heldValue;
-	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ELENG, m_relativePipeTime);
-
-	///////////////////////////////////////////////////
-	//Raise all components to the power of 2
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
-	m_codeGen->PushTop();
-	m_codeGen->FP_MulS();
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
-	m_codeGen->PushTop();
-	m_codeGen->FP_MulS();
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
-	m_codeGen->PushTop();
-	m_codeGen->FP_MulS();
-
-	///////////////////////////////////////////////////
-	//Sum all components
-
-	m_codeGen->FP_AddS();
-	m_codeGen->FP_AddS();
-
-	///////////////////////////////////////////////////
-	//Extract root
-
-	m_codeGen->FP_SqrtS();
-
-	PullEfuResult(destination);
+	GenerateEfuCall(VuEfu::OP_ELENG, LATENCY_ELENG);
 }
 
 //1D
 void CMA_VU::CLower::ESUM()
 {
-	auto destination = VUShared::g_pipeInfoP.heldValue;
-	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ESUM, m_relativePipeTime);
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[3]));
-
-	m_codeGen->FP_AddS();
-	m_codeGen->FP_AddS();
-	m_codeGen->FP_AddS();
-
-	PullEfuResult(destination);
+	GenerateEfuCall(VuEfu::OP_ESUM, LATENCY_ESUM);
 }
 
 //1E
 void CMA_VU::CLower::ERCPR()
 {
-	auto destination = VUShared::g_pipeInfoP.heldValue;
-	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ERCPR, m_relativePipeTime);
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
-	m_codeGen->FP_RcplS();
-	PullEfuResult(destination);
+	GenerateEfuCall(VuEfu::OP_ERCPR, LATENCY_ERCPR);
 }
 
 //1F
@@ -1067,36 +944,7 @@ void CMA_VU::CLower::RXOR()
 //1C
 void CMA_VU::CLower::ERLENG()
 {
-	auto destination = VUShared::g_pipeInfoP.heldValue;
-	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_ERLENG, m_relativePipeTime);
-
-	///////////////////////////////////////////////////
-	//Raise all components to the power of 2
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
-	m_codeGen->PushTop();
-	m_codeGen->FP_MulS();
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
-	m_codeGen->PushTop();
-	m_codeGen->FP_MulS();
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
-	m_codeGen->PushTop();
-	m_codeGen->FP_MulS();
-
-	///////////////////////////////////////////////////
-	//Sum all components
-
-	m_codeGen->FP_AddS();
-	m_codeGen->FP_AddS();
-
-	///////////////////////////////////////////////////
-	//Extract root, inverse
-
-	m_codeGen->FP_RsqrtS();
-
-	PullEfuResult(destination);
+	GenerateEfuCall(VuEfu::OP_ERLENG, LATENCY_ERLENG);
 }
 
 //1E

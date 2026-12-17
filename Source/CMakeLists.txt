@@ -264,6 +264,8 @@ set(COMMON_SRC_FILES
 	ee/VuAnalysis.cpp
 	ee/VuAnalysis.h
 	ee/VuBasicBlock.cpp
+	ee/VuEfu.cpp
+	ee/VuEfu.h
 	ee/VuBasicBlock.h
 	ee/VuExecutor.cpp
 	ee/VuExecutor.h
