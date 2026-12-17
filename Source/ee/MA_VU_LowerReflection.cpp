@@ -359,9 +359,10 @@ void CMA_VU::CLower::ReflOpAffWrPRdFsf(VUINSTRUCTION*, CMIPS*, uint32, uint32 op
 	auto fsf = static_cast<uint8>((opcode >> 21) & 0x0003);
 	auto fs = static_cast<uint8>((opcode >> 11) & 0x001F);
 
-	//TODO: Write P
 	operandSet.readF0 = fs;
 	operandSet.readElemF0 = VUShared::MakeDestFromComponent(fsf);
+	//Waits for an earlier EFU instruction to put its result in P
+	operandSet.syncP = true;
 }
 
 void CMA_VU::CLower::ReflOpAffWrQRdFtf(VUINSTRUCTION*, CMIPS*, uint32, uint32 opcode, OPERANDSET& operandSet)
@@ -369,7 +370,7 @@ void CMA_VU::CLower::ReflOpAffWrQRdFtf(VUINSTRUCTION*, CMIPS*, uint32, uint32 op
 	auto ftf = static_cast<uint8>((opcode >> 23) & 0x0003);
 	auto ft = static_cast<uint8>((opcode >> 16) & 0x001F);
 
-	//Would probably be write Q
+	//Waits for an earlier FDIV instruction to put its result in Q
 	operandSet.readF0 = ft;
 	operandSet.readElemF0 = VUShared::MakeDestFromComponent(ftf);
 	operandSet.syncQ = true;
@@ -382,7 +383,7 @@ void CMA_VU::CLower::ReflOpAffWrQRdFsfFtf(VUINSTRUCTION*, CMIPS*, uint32, uint32
 	auto ft = static_cast<uint8>((opcode >> 16) & 0x001F);
 	auto fs = static_cast<uint8>((opcode >> 11) & 0x001F);
 
-	//Would probably be write Q
+	//Waits for an earlier FDIV instruction to put its result in Q
 	operandSet.readF0 = fs;
 	operandSet.readElemF0 = VUShared::MakeDestFromComponent(fsf);
 	operandSet.readF1 = ft;

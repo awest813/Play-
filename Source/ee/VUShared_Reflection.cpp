@@ -324,7 +324,8 @@ void VUShared::ReflOpAffWrAMfRdFsFt(VUINSTRUCTION*, CMIPS*, uint32, uint32 opcod
 	auto ft = static_cast<uint8>((opcode >> 16) & 0x001F);
 	auto fs = static_cast<uint8>((opcode >> 11) & 0x001F);
 
-	//TODO: Write A
+	//ACC is not a stall source: the accumulator is forwarded, so MULA/MADDA chains
+	//issue every cycle. Instructions write it straight away.
 	operandSet.readF0 = fs;
 	operandSet.readElemF0 = dest;
 	operandSet.readF1 = ft;
@@ -339,7 +340,8 @@ void VUShared::ReflOpAffWrAMfRdFsFtBc(VUINSTRUCTION*, CMIPS*, uint32, uint32 opc
 	auto fs = static_cast<uint8>((opcode >> 11) & 0x001F);
 	auto bc = static_cast<uint8>((opcode >> 0) & 0x0003);
 
-	//TODO: Write A
+	//ACC is not a stall source: the accumulator is forwarded, so MULA/MADDA chains
+	//issue every cycle. Instructions write it straight away.
 	operandSet.readF0 = fs;
 	operandSet.readElemF0 = dest;
 	operandSet.readF1 = ft;
@@ -352,7 +354,8 @@ void VUShared::ReflOpAffWrAMfRdFsI(VUINSTRUCTION*, CMIPS*, uint32, uint32 opcode
 	auto dest = static_cast<uint8>((opcode >> 21) & 0x000F);
 	auto fs = static_cast<uint8>((opcode >> 11) & 0x001F);
 
-	//TODO: Write A
+	//ACC is not a stall source: the accumulator is forwarded, so MULA/MADDA chains
+	//issue every cycle. Instructions write it straight away.
 	operandSet.readF0 = fs;
 	operandSet.readElemF0 = dest;
 	operandSet.writeMACflags = true;
@@ -363,7 +366,8 @@ void VUShared::ReflOpAffWrAMfRdFsQ(VUINSTRUCTION*, CMIPS*, uint32, uint32 opcode
 	auto dest = static_cast<uint8>((opcode >> 21) & 0x000F);
 	auto fs = static_cast<uint8>((opcode >> 11) & 0x001F);
 
-	//TODO: Write A
+	//ACC is not a stall source: the accumulator is forwarded, so MULA/MADDA chains
+	//issue every cycle. Instructions write it straight away.
 	operandSet.readF0 = fs;
 	operandSet.readElemF0 = dest;
 	operandSet.readQ = true;
@@ -376,7 +380,7 @@ void VUShared::ReflOpAffWrCfRdFsFt(VUINSTRUCTION*, CMIPS*, uint32, uint32 opcode
 	auto ft = static_cast<uint8>((opcode >> 16) & 0x001F);
 	auto fs = static_cast<uint8>((opcode >> 11) & 0x001F);
 
-	//TODO: Write CF
+	//The clip flag has its own pipeline (pipeClip), which its readers check.
 	operandSet.readF0 = fs;
 	operandSet.readElemF0 = dest;
 	operandSet.readF1 = ft;

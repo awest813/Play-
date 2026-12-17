@@ -26,6 +26,7 @@
 #include "StallTest4.h"
 #include "StallTest5.h"
 #include "StallTest6.h"
+#include "QpSyncTest.h"
 #include "StickyCarryTest.h"
 #include "TriAceTest.h"
 
@@ -58,6 +59,7 @@ static const TestFactoryFunction s_factories[] =
 	[]() { return new CStallTest5(); },
 	[]() { return new CStallTest6(); },
 	[]() { return new CStickyCarryTest(); },
+	[]() { return new CQpSyncTest(); },
 	[]() { return new CTriAceTest(); },
 };
 // clang-format on

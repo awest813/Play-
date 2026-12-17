@@ -123,7 +123,7 @@ void CVuBasicBlock::CompileRange(CMipsJitter* jitter)
 
 		if(loOps.syncQ)
 		{
-			VUShared::FlushPipeline(VUShared::g_pipeInfoQ, jitter);
+			VUShared::SyncPipeline(VUShared::g_pipeInfoQ, jitter, relativePipeTime);
 		}
 		if(loOps.syncP)
 		{
@@ -609,6 +609,20 @@ void CVuBasicBlock::ComputeSkipFlagsHints(const std::vector<uint32>& fmacStallDe
 
 		auto loOps = arch->GetAffectedOperands(&m_context, addressLo, opcodeLo);
 		auto hiOps = arch->GetAffectedOperands(&m_context, addressHi, opcodeHi);
+
+		if(loOps.syncQ || loOps.syncP)
+		{
+			//Waiting for Q or P stalls for a time only known at run time: any result
+			//still in the pipeline can be the one seen by the instructions after this
+			for(uint32 time = relativePipeTime; time < extendedMaxPipeTime; time++)
+			{
+				uint32 resultIndex = flagsResults[time];
+				if(resultIndex != g_undefinedMACflagsResult)
+				{
+					resultUsed[resultIndex] = true;
+				}
+			}
+		}
 
 		relativePipeTime += fmacStallDelays[instructionIndex];
 

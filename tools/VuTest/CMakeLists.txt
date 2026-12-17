@@ -40,6 +40,7 @@ add_executable(VuTest
 	StallTest4.cpp
 	StallTest5.cpp
 	StallTest6.cpp
+	QpSyncTest.cpp
 	StickyCarryTest.cpp
 	TestVm.cpp
 	TriAceTest.cpp
@@ -68,6 +69,7 @@ add_executable(VuTest
 	StallTest4.h
 	StallTest5.h
 	StallTest6.h
+	QpSyncTest.h
 	StickyCarryTest.h
 	Test.h
 	TestVm.h
