@@ -33,6 +33,14 @@
 class CIopBios : public Iop::CBiosBase
 {
 public:
+	//BIOS-internal syscalls that thunks of HLE modules use to finish a call
+	//to guest code (V0 holds the number, as for the others in IopBios.cpp)
+	enum MODULE_SYSCALL
+	{
+		SYSCALL_IOMAN_FINISHUSERDEVICEOPEN = 0x66D,
+		SYSCALL_IOMAN_FINISHUSERDEVICECLOSE = 0x66E,
+	};
+
 	enum KERNEL_RESULT_CODES
 	{
 		KERNEL_RESULT_OK = 0,
@@ -50,6 +58,7 @@ public:
 		KERNEL_RESULT_ERROR_ILLEGAL_ATTR = -401,
 		KERNEL_RESULT_ERROR_ILLEGAL_ENTRY = -402,
 		KERNEL_RESULT_ERROR_ILLEGAL_PRIORITY = -403,
+		KERNEL_RESULT_ERROR_ILLEGAL_STACK_SIZE = -404,
 		KERNEL_RESULT_ERROR_ILLEGAL_THID = -406,
 		KERNEL_RESULT_ERROR_UNKNOWN_THID = -407,
 		KERNEL_RESULT_ERROR_UNKNOWN_SEMAID = -408,
@@ -63,6 +72,7 @@ public:
 		KERNEL_RESULT_ERROR_SEMA_ZERO = -419,
 		KERNEL_RESULT_ERROR_SEMA_OVF = -420,
 		KERNEL_RESULT_ERROR_EVF_CONDITION = -421,
+		KERNEL_RESULT_ERROR_EVF_MULTI = -422,
 		KERNEL_RESULT_ERROR_EVF_ILLEGAL_PAT = -423,
 		KERNEL_RESULT_ERROR_MBX_NOMSG = -424,
 		KERNEL_RESULT_ERROR_WAIT_DELETE = -425,
@@ -258,6 +268,13 @@ public:
 	uint32 PollSemaphore(uint32);
 	uint32 ReferSemaphoreStatus(uint32, uint32);
 	bool SemaReleaseSingleThread(uint32, bool);
+	uint32 CountEventFlagWaiters(uint32);
+	void RelinkWokenThreads();
+	bool IsThreadDelayed(const THREAD* thread) const
+	{
+		return (thread->nextActivateTime != 0) && (GetCurrentTime() <= thread->nextActivateTime);
+	}
+	uint32 CountMessageBoxWaiters(uint32);
 
 	uint32 CreateEventFlag(uint32, uint32, uint32);
 	uint32 DeleteEventFlag(uint32);
@@ -268,7 +285,7 @@ public:
 	uint32 ReferEventFlagStatus(uint32, uint32);
 	bool ProcessEventFlag(uint32, uint32&, uint32, uint32*);
 
-	uint32 CreateMessageBox();
+	uint32 CreateMessageBox(uint32 = 0);
 	uint32 DeleteMessageBox(uint32);
 	uint32 SendMessageBox(uint32, uint32, bool);
 	uint32 ReceiveMessageBox(uint32, uint32);
@@ -363,6 +380,11 @@ private:
 		MAX_LOADEDMODULE = 48,
 	};
 
+	enum EVENTFLAG_ATTR
+	{
+		EVENTFLAG_ATTR_MULTI = 0x02,
+	};
+
 	enum WEF_FLAGS
 	{
 		WEF_AND = 0x00,
@@ -431,8 +453,14 @@ private:
 	{
 		uint32 isValid;
 		uint32 nextMsgPtr;
-		uint32 numMessage;
+		//Was a 32-bit count; the attributes use its upper half, which older
+		//save states left at 0 (no attributes, as they were handled then)
+		uint16 numMessage;
+		uint16 attributes;
 	};
+
+	uint32 GetMessageBoxTail(const MESSAGEBOX*);
+	void UnlinkMessageBoxHead(MESSAGEBOX*);
 
 	struct MESSAGEBOX_STATUS
 	{
@@ -442,6 +470,12 @@ private:
 		uint32 numMessage;
 		uint32 messagePtr;
 		uint32 unused[2];
+	};
+
+	enum MESSAGEBOX_ATTR
+	{
+		MESSAGEBOX_ATTR_THPRI = 0x01,
+		MESSAGEBOX_ATTR_MSPRI = 0x04,
 	};
 
 	struct MESSAGE_HEADER

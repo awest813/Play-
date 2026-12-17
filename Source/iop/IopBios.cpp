@@ -96,6 +96,9 @@
 //This is the space needed to preserve at most four arguments in the stack frame (as per MIPS calling convention)
 #define STACK_FRAME_RESERVE_SIZE 0x10
 
+//Handler, argument and delay of an alarm, at the top of its thread's stack
+#define ALARM_INFO_SIZE 0x20
+
 #define MODULE_ID_CDVD_EE_DRIVER 0x70000000
 
 constexpr uint32 g_invalidObjectId = ~0U;
@@ -503,6 +506,12 @@ void CIopBios::RequestModuleStart(MODULESTARTREQUEST_SOURCE requestSource, bool 
 	uint32 moduleStarterThreadId = TriggerCallback(m_moduleStarterProcAddress);
 	//Make sure thread runs at proper priority (Burnout 3 changes priority)
 	ChangeThreadPriority(moduleStarterThreadId, MODULE_INIT_PRIORITY);
+	//Modules start in a thread created at that priority (ReferThreadStatus
+	//reports it as the initial priority)
+	if(auto moduleStarterThread = GetThread(moduleStarterThreadId))
+	{
+		moduleStarterThread->initPriority = MODULE_INIT_PRIORITY;
+	}
 }
 
 void CIopBios::ProcessModuleStart()
@@ -804,14 +813,28 @@ int32 CIopBios::UnloadModule(uint32 loadedModuleId)
 		return -1;
 	}
 
-	//TODO: Remove module from IOP module list?
-	//TODO: Invalidate MIPS analysis range?
+	//The module's code is gone: drop its compiled blocks and, for the
+	//debugger, its subroutines and module entry. (Its library entries are
+	//the module's to release, with ReleaseLibraryEntries, before it stops.)
 	m_cpu.m_executor->ClearActiveBlocksInRange(loadedModule->start, loadedModule->end, false);
+	m_cpu.m_analysis->Clear(loadedModule->start, loadedModule->end);
+#ifdef DEBUGGER_INCLUDED
+	{
+		auto moduleIterator = FindModuleDebugInfo(loadedModule->start, loadedModule->end);
+		if(moduleIterator != std::end(m_moduleTags))
+		{
+			m_moduleTags.erase(moduleIterator);
+		}
+	}
+#endif
 
 	if(loadedModule->ownsMemory)
 	{
-		//TODO: Check return value here.
-		m_sysmem->FreeMemory(loadedModule->start);
+		if(m_sysmem->FreeMemory(loadedModule->start) != 0)
+		{
+			CLog::GetInstance().Warn(LOGNAME, "UnloadModule: module %d's memory (0x%08X) wasn't allocated.\r\n",
+			                         loadedModuleId, loadedModule->start);
+		}
 	}
 	m_loadedModules.Free(loadedModuleId);
 	return loadedModuleId;
@@ -1087,6 +1110,13 @@ uint32 CIopBios::CreateThread(uint32 threadProc, uint32 priority, uint32 stackSi
 	                          m_currentThreadId.Get(), threadProc, priority, stackSize, attributes);
 #endif
 
+	//Only TH_ASM, TH_C and TH_UMODE are accepted (ps2autotests kernel/iop/thread/create)
+	static const uint32 validAttributes = 0x03000008;
+	if((attributes & ~validAttributes) != 0)
+	{
+		return KERNEL_RESULT_ERROR_ILLEGAL_ATTR;
+	}
+
 	//Thread proc address needs to be 4-bytes aligned
 	if((threadProc & 0x3) != 0)
 	{
@@ -1099,12 +1129,19 @@ uint32 CIopBios::CreateThread(uint32 threadProc, uint32 priority, uint32 stackSi
 		return KERNEL_RESULT_ERROR_ILLEGAL_PRIORITY;
 	}
 
-	if(stackSize == 0)
+	//The kernel needs room for a saved context on the stack
+	static const uint32 minStackSize = 0x130;
+	if(stackSize < minStackSize)
 	{
-		stackSize = DEFAULT_STACKSIZE;
+		return KERNEL_RESULT_ERROR_ILLEGAL_STACK_SIZE;
 	}
 
-	//Make sure stack size is a multiple of 4
+	//Make sure stack size is a multiple of 4 (a size that can't be rounded
+	//can't be allocated either)
+	if(stackSize > (PS2::IOP_RAM_SIZE & ~0x03))
+	{
+		return KERNEL_RESULT_ERROR_NO_MEMORY;
+	}
 	stackSize = (stackSize + 0x03) & ~0x03;
 
 	uint32 stackBase = m_sysmem->AllocateMemory(stackSize, 0, 0);
@@ -1319,11 +1356,9 @@ int32 CIopBios::DelayThread(uint32 delay)
 #endif
 
 	THREAD* thread = GetThread(m_currentThreadId);
+	//The thread stays linked but isn't ready until then; it moves to the end
+	//of its priority's queue when it wakes (see RelinkWokenThreads)
 	thread->nextActivateTime = GetCurrentTime() + MicroSecToClock(delay);
-	//TODO: Add a proper wait state to allow thread to be relinked
-	//at the end of the queue at the right moment
-	UnlinkThread(thread->id);
-	LinkThread(thread->id);
 	m_rescheduleNeeded = true;
 
 	return KERNEL_RESULT_OK;
@@ -1333,10 +1368,6 @@ void CIopBios::DelayThreadTicks(uint32 delay)
 {
 	auto thread = GetThread(m_currentThreadId);
 	thread->nextActivateTime = GetCurrentTime() + delay;
-	//TODO: Add a proper wait state to allow thread to be relinked
-	//at the end of the queue at the right moment
-	UnlinkThread(thread->id);
-	LinkThread(thread->id);
 	m_rescheduleNeeded = true;
 }
 
@@ -1365,7 +1396,7 @@ uint32 CIopBios::SetAlarm(uint32 timePtr, uint32 alarmFunction, uint32 param)
 	StartThread(alarmThreadId, 0);
 
 	auto thread = GetThread(alarmThreadId);
-	thread->context.gpr[CMIPS::SP] -= 0x20;
+	thread->context.gpr[CMIPS::SP] -= ALARM_INFO_SIZE;
 
 	uint32* delay = reinterpret_cast<uint32*>(m_ram + timePtr);
 	assert(delay[1] == 0);
@@ -1383,20 +1414,28 @@ uint32 CIopBios::SetAlarm(uint32 timePtr, uint32 alarmFunction, uint32 param)
 
 uint32 CIopBios::CancelAlarm(uint32 alarmFunction, uint32 param, bool inInterrupt)
 {
-	//TODO: This needs to garantee that the alarm handler function won't be called after the cancel
-
+	//An alarm is a thread running the alarm proc (AssembleAlarmThreadProc),
+	//with the handler, its argument and the delay in a block at the top of its
+	//stack (see SetAlarm). The alarm matches on both handler and argument, as
+	//on the kernel. While its handler runs, an alarm isn't registered (the
+	//kernel takes it off the list before calling the handler, and puts it
+	//back if the handler returns a new delay), so a handler can't cancel its
+	//own alarm. Terminating the thread otherwise guarantees the handler won't
+	//run again: a terminated thread is dormant until SetAlarm reuses it.
 	uint32 alarmThreadId = -1;
 
 	for(auto thread : m_threads)
 	{
 		if(!thread) continue;
 		if(thread->status == THREAD_STATUS_DORMANT) continue;
+		if(thread->threadProc != m_alarmThreadProcAddress) continue;
 		if(thread->optionData != alarmFunction) continue;
-		if(thread->threadProc == m_alarmThreadProcAddress)
-		{
-			alarmThreadId = thread->id;
-			break;
-		}
+		uint32 infoPtr = thread->stackBase + thread->stackSize - STACK_FRAME_RESERVE_SIZE - ALARM_INFO_SIZE;
+		uint32 alarmParam = *reinterpret_cast<uint32*>(m_ram + infoPtr + 0x04);
+		if(alarmParam != param) continue;
+		if(thread->id == m_currentThreadId) continue;
+		alarmThreadId = thread->id;
+		break;
 	}
 
 	if(alarmThreadId == -1)
@@ -1478,10 +1517,15 @@ uint32 CIopBios::ReferThreadStatus(uint32 threadId, uint32 statusPtr, bool inInt
 	case THREAD_STATUS_WAITING_FPL:
 	case THREAD_STATUS_WAIT_VBLANK_START:
 	case THREAD_STATUS_WAIT_VBLANK_END:
+	case THREAD_STATUS_WAIT_CDSYNC:
 		threadStatus = 0x04;
 		break;
 	case THREAD_STATUS_RUNNING:
-		if(threadId == m_currentThreadId)
+		if(IsThreadDelayed(thread))
+		{
+			threadStatus = 0x04;
+		}
+		else if(threadId == m_currentThreadId)
 		{
 			threadStatus = 0x01;
 		}
@@ -1498,6 +1542,9 @@ uint32 CIopBios::ReferThreadStatus(uint32 threadId, uint32 statusPtr, bool inInt
 	uint32 waitType = 0;
 	switch(thread->status)
 	{
+	case THREAD_STATUS_RUNNING:
+		waitType = IsThreadDelayed(thread) ? 2 : 0;
+		break;
 	case THREAD_STATUS_SLEEPING:
 		waitType = 1;
 		break;
@@ -1663,6 +1710,20 @@ int32 CIopBios::ReleaseWaitThread(uint32 threadId, bool inInterrupt)
 		return KERNEL_RESULT_ERROR_UNKNOWN_THID;
 	}
 
+	//A delayed thread is waiting too (DelayThread returns KE_RELEASE_WAIT)
+	if((thread->status == THREAD_STATUS_RUNNING) && IsThreadDelayed(thread))
+	{
+		thread->nextActivateTime = 0;
+		thread->context.gpr[CMIPS::V0] = KERNEL_RESULT_ERROR_RELEASE_WAIT;
+		UnlinkThread(threadId);
+		LinkThread(threadId);
+		if(!inInterrupt)
+		{
+			m_rescheduleNeeded = true;
+		}
+		return KERNEL_RESULT_OK;
+	}
+
 	if(
 	    (thread->status == THREAD_STATUS_RUNNING) ||
 	    (thread->status == THREAD_STATUS_DORMANT))
@@ -1687,6 +1748,10 @@ int32 CIopBios::ReleaseWaitThread(uint32 threadId, bool inInterrupt)
 	case THREAD_STATUS_WAITING_EVENTFLAG:
 		thread->waitObjectId = g_invalidObjectId;
 		thread->waitEventFlagResultPtr = 0;
+		break;
+	case THREAD_STATUS_WAITING_MESSAGEBOX:
+		thread->waitObjectId = g_invalidObjectId;
+		thread->waitMessageBoxResultPtr = 0;
 		break;
 	default:
 		assert(false);
@@ -1914,8 +1979,36 @@ void CIopBios::Reschedule()
 	m_currentThreadId = nextThreadId;
 }
 
+void CIopBios::RelinkWokenThreads()
+{
+	//A delayed thread whose time has passed goes to the end of its priority's
+	//queue, as the kernel's timer handler puts it there when it wakes. Threads
+	//that woke since the last reschedule are moved in the order they woke.
+	uint64 currentTime = GetCurrentTime();
+	while(1)
+	{
+		THREAD* earliest = nullptr;
+		for(uint32 threadId = ThreadLinkHead(); threadId != 0;)
+		{
+			THREAD* thread = m_threads[threadId];
+			threadId = thread->nextThreadId;
+			if(thread->nextActivateTime == 0) continue;
+			if(currentTime <= thread->nextActivateTime) continue;
+			if((earliest == nullptr) || (thread->nextActivateTime < earliest->nextActivateTime))
+			{
+				earliest = thread;
+			}
+		}
+		if(earliest == nullptr) break;
+		earliest->nextActivateTime = 0;
+		UnlinkThread(earliest->id);
+		LinkThread(earliest->id);
+	}
+}
+
 uint32 CIopBios::GetNextReadyThread()
 {
+	RelinkWokenThreads();
 	uint32 nextThreadId = ThreadLinkHead();
 	while(nextThreadId != 0)
 	{
@@ -2246,9 +2339,35 @@ uint32 CIopBios::DeleteEventFlag(uint32 eventId)
 		return KERNEL_RESULT_ERROR_UNKNOWN_EVFID;
 	}
 
+	//Threads waiting on the flag return KE_WAIT_DELETE
+	for(auto thread : m_threads)
+	{
+		if(!thread) continue;
+		if(thread->status != THREAD_STATUS_WAITING_EVENTFLAG) continue;
+		if(thread->waitObjectId != eventId) continue;
+		thread->context.gpr[CMIPS::V0] = KERNEL_RESULT_ERROR_WAIT_DELETE;
+		thread->waitObjectId = g_invalidObjectId;
+		thread->waitEventFlagResultPtr = 0;
+		thread->status = THREAD_STATUS_RUNNING;
+		LinkThread(thread->id);
+		m_rescheduleNeeded = true;
+	}
+
 	m_eventFlags.Free(eventId);
 
 	return KERNEL_RESULT_OK;
+}
+
+uint32 CIopBios::CountEventFlagWaiters(uint32 eventId)
+{
+	uint32 count = 0;
+	for(auto thread : m_threads)
+	{
+		if(!thread) continue;
+		if(thread->status != THREAD_STATUS_WAITING_EVENTFLAG) continue;
+		if(thread->waitObjectId == eventId) count++;
+	}
+	return count;
 }
 
 uint32 CIopBios::SetEventFlag(uint32 eventId, uint32 value, bool inInterrupt)
@@ -2322,7 +2441,18 @@ uint32 CIopBios::WaitEventFlag(uint32 eventId, uint32 value, uint32 mode, uint32
 	auto eventFlag = m_eventFlags[eventId];
 	if(eventFlag == nullptr)
 	{
-		return -1;
+		return KERNEL_RESULT_ERROR_UNKNOWN_EVFID;
+	}
+
+	if(value == 0)
+	{
+		return KERNEL_RESULT_ERROR_EVF_ILLEGAL_PAT;
+	}
+
+	//Only one thread at a time can wait on a flag without the multi attribute
+	if(!(eventFlag->attributes & EVENTFLAG_ATTR_MULTI) && (CountEventFlagWaiters(eventId) != 0))
+	{
+		return KERNEL_RESULT_ERROR_EVF_MULTI;
 	}
 
 	bool success = ProcessEventFlag(mode, eventFlag->value, value,
@@ -2360,6 +2490,11 @@ uint32 CIopBios::PollEventFlag(uint32 eventId, uint32 value, uint32 mode, uint32
 		return KERNEL_RESULT_ERROR_EVF_ILLEGAL_PAT;
 	}
 
+	if(!(eventFlag->attributes & EVENTFLAG_ATTR_MULTI) && (CountEventFlagWaiters(eventId) != 0))
+	{
+		return KERNEL_RESULT_ERROR_EVF_MULTI;
+	}
+
 	bool success = ProcessEventFlag(mode, eventFlag->value, value,
 	                                (resultPtr != 0) ? reinterpret_cast<uint32*>(m_ram + resultPtr) : nullptr);
 	if(!success)
@@ -2393,7 +2528,7 @@ uint32 CIopBios::ReferEventFlagStatus(uint32 eventId, uint32 infoPtr)
 	eventFlagInfo->options = eventFlag->options;
 	eventFlagInfo->initBits = 0;
 	eventFlagInfo->currBits = eventFlag->value;
-	eventFlagInfo->numThreads = 0;
+	eventFlagInfo->numThreads = CountEventFlagWaiters(eventId);
 
 	return 0;
 }
@@ -2428,11 +2563,11 @@ bool CIopBios::ProcessEventFlag(uint32 mode, uint32& value, uint32 mask, uint32*
 	return success;
 }
 
-uint32 CIopBios::CreateMessageBox()
+uint32 CIopBios::CreateMessageBox(uint32 attributes)
 {
 #ifdef _DEBUG
-	CLog::GetInstance().Print(LOGNAME, "%d: CreateMessageBox();\r\n",
-	                          m_currentThreadId.Get());
+	CLog::GetInstance().Print(LOGNAME, "%d: CreateMessageBox(attr = 0x%08X);\r\n",
+	                          m_currentThreadId.Get(), attributes);
 #endif
 
 	uint32 boxId = m_messageBoxes.Allocate();
@@ -2445,6 +2580,7 @@ uint32 CIopBios::CreateMessageBox()
 	auto box = m_messageBoxes[boxId];
 	box->nextMsgPtr = 0;
 	box->numMessage = 0;
+	box->attributes = static_cast<uint16>(attributes & (MESSAGEBOX_ATTR_THPRI | MESSAGEBOX_ATTR_MSPRI));
 
 	return boxId;
 }
@@ -2462,9 +2598,66 @@ uint32 CIopBios::DeleteMessageBox(uint32 boxId)
 		return KERNEL_RESULT_ERROR_UNKNOWN_MBXID;
 	}
 
+	//Threads waiting on the box return KE_WAIT_DELETE
+	for(auto thread : m_threads)
+	{
+		if(!thread) continue;
+		if(thread->status != THREAD_STATUS_WAITING_MESSAGEBOX) continue;
+		if(thread->waitObjectId != boxId) continue;
+		thread->context.gpr[CMIPS::V0] = KERNEL_RESULT_ERROR_WAIT_DELETE;
+		thread->waitObjectId = g_invalidObjectId;
+		thread->waitMessageBoxResultPtr = 0;
+		thread->status = THREAD_STATUS_RUNNING;
+		LinkThread(thread->id);
+		m_rescheduleNeeded = true;
+	}
+
 	m_messageBoxes.Free(boxId);
 
 	return KERNEL_RESULT_OK;
+}
+
+uint32 CIopBios::CountMessageBoxWaiters(uint32 boxId)
+{
+	uint32 count = 0;
+	for(auto thread : m_threads)
+	{
+		if(!thread) continue;
+		if(thread->status != THREAD_STATUS_WAITING_MESSAGEBOX) continue;
+		if(thread->waitObjectId == boxId) count++;
+	}
+	return count;
+}
+
+//As on the IOP kernel, queued messages form a ring: the last one links back
+//to the first. The ring is walked by count, so a list saved by an older
+//version (which ended with a null link) still works.
+uint32 CIopBios::GetMessageBoxTail(const MESSAGEBOX* box)
+{
+	assert(box->numMessage != 0);
+	uint32 msgPtr = box->nextMsgPtr;
+	for(uint32 i = 1; i < box->numMessage; i++)
+	{
+		msgPtr = reinterpret_cast<MESSAGE_HEADER*>(m_ram + msgPtr)->nextMsgPtr;
+	}
+	return msgPtr;
+}
+
+void CIopBios::UnlinkMessageBoxHead(MESSAGEBOX* box)
+{
+	assert(box->numMessage != 0);
+	if(box->numMessage == 1)
+	{
+		box->nextMsgPtr = 0;
+	}
+	else
+	{
+		auto tail = reinterpret_cast<MESSAGE_HEADER*>(m_ram + GetMessageBoxTail(box));
+		auto head = reinterpret_cast<MESSAGE_HEADER*>(m_ram + box->nextMsgPtr);
+		box->nextMsgPtr = head->nextMsgPtr;
+		tail->nextMsgPtr = box->nextMsgPtr;
+	}
+	box->numMessage--;
 }
 
 uint32 CIopBios::SendMessageBox(uint32 boxId, uint32 messagePtr, bool inInterrupt)
@@ -2480,45 +2673,51 @@ uint32 CIopBios::SendMessageBox(uint32 boxId, uint32 messagePtr, bool inInterrup
 		return KERNEL_RESULT_ERROR_UNKNOWN_MBXID;
 	}
 
-	//Check if there's a thread waiting for a message first
+	//A waiting thread takes the message directly: the one with the highest
+	//priority if the box has THPRI, else the first one
+	THREAD* receiver = nullptr;
 	for(auto thread : m_threads)
 	{
 		if(!thread) continue;
 		if(thread->status != THREAD_STATUS_WAITING_MESSAGEBOX) continue;
-		if(thread->waitObjectId == boxId)
+		if(thread->waitObjectId != boxId) continue;
+		if(receiver == nullptr)
 		{
-			if(thread->waitMessageBoxResultPtr != 0)
-			{
-				uint32* result = reinterpret_cast<uint32*>(m_ram + thread->waitMessageBoxResultPtr);
-				*result = messagePtr;
-			}
-
-			thread->waitObjectId = g_invalidObjectId;
-			thread->waitMessageBoxResultPtr = 0;
-
-			thread->status = THREAD_STATUS_RUNNING;
-			LinkThread(thread->id);
-			if(!inInterrupt)
-			{
-				m_rescheduleNeeded = true;
-			}
-
-			return KERNEL_RESULT_OK;
+			receiver = thread;
+			if(!(box->attributes & MESSAGEBOX_ATTR_THPRI)) break;
+		}
+		else if(thread->priority < receiver->priority)
+		{
+			receiver = thread;
 		}
 	}
-
-	//Check if message already exists in the linked list
-	if(box->numMessage != 0)
+	if(receiver != nullptr)
 	{
-		auto msgPtr = &box->nextMsgPtr;
-		while(1)
+		if(receiver->waitMessageBoxResultPtr != 0)
 		{
-			if((*msgPtr) == 0)
-			{
-				break;
-			}
-			msgPtr = reinterpret_cast<uint32*>(m_ram + *msgPtr);
-			if((*msgPtr) == messagePtr)
+			uint32* result = reinterpret_cast<uint32*>(m_ram + receiver->waitMessageBoxResultPtr);
+			*result = messagePtr;
+		}
+
+		receiver->waitObjectId = g_invalidObjectId;
+		receiver->waitMessageBoxResultPtr = 0;
+
+		receiver->status = THREAD_STATUS_RUNNING;
+		LinkThread(receiver->id);
+		if(!inInterrupt)
+		{
+			m_rescheduleNeeded = true;
+		}
+
+		return KERNEL_RESULT_OK;
+	}
+
+	//Check if message already exists in the queue
+	{
+		uint32 msgPtr = box->nextMsgPtr;
+		for(uint32 i = 0; i < box->numMessage; i++)
+		{
+			if(msgPtr == messagePtr)
 			{
 				//Message already queued in the message box.
 				//Space Invaders: Invasion Day will trigger this and will end up corrupting the linked list.
@@ -2527,21 +2726,51 @@ uint32 CIopBios::SendMessageBox(uint32 boxId, uint32 messagePtr, bool inInterrup
 				                         boxId, messagePtr);
 				return -1;
 			}
+			msgPtr = reinterpret_cast<MESSAGE_HEADER*>(m_ram + msgPtr)->nextMsgPtr;
 		}
 	}
 
 	auto header = reinterpret_cast<MESSAGE_HEADER*>(m_ram + messagePtr);
-	header->nextMsgPtr = 0;
-
-	auto msgPtr = &box->nextMsgPtr;
-	while(1)
+	if(box->numMessage == 0)
 	{
-		if((*msgPtr) == 0)
+		header->nextMsgPtr = messagePtr;
+		box->nextMsgPtr = messagePtr;
+	}
+	else
+	{
+		//With MSPRI, the message goes after those of the same or a higher
+		//priority (a lower number); else, at the end
+		uint32 prevPtr = 0;
+		uint32 position = box->numMessage;
+		if(box->attributes & MESSAGEBOX_ATTR_MSPRI)
 		{
-			(*msgPtr) = messagePtr;
-			break;
+			uint32 msgPtr = box->nextMsgPtr;
+			for(position = 0; position < box->numMessage; position++)
+			{
+				auto current = reinterpret_cast<MESSAGE_HEADER*>(m_ram + msgPtr);
+				if(current->priority > header->priority) break;
+				prevPtr = msgPtr;
+				msgPtr = current->nextMsgPtr;
+			}
 		}
-		msgPtr = reinterpret_cast<uint32*>(m_ram + *msgPtr);
+		if(position == box->numMessage)
+		{
+			prevPtr = GetMessageBoxTail(box);
+		}
+		if(prevPtr == 0)
+		{
+			//New head
+			auto tail = reinterpret_cast<MESSAGE_HEADER*>(m_ram + GetMessageBoxTail(box));
+			header->nextMsgPtr = box->nextMsgPtr;
+			tail->nextMsgPtr = messagePtr;
+			box->nextMsgPtr = messagePtr;
+		}
+		else
+		{
+			auto prev = reinterpret_cast<MESSAGE_HEADER*>(m_ram + prevPtr);
+			header->nextMsgPtr = (position == box->numMessage) ? box->nextMsgPtr : prev->nextMsgPtr;
+			prev->nextMsgPtr = messagePtr;
+		}
 	}
 
 	box->numMessage++;
@@ -2566,11 +2795,7 @@ uint32 CIopBios::ReceiveMessageBox(uint32 messagePtr, uint32 boxId)
 	{
 		uint32* message = reinterpret_cast<uint32*>(m_ram + messagePtr);
 		(*message) = box->nextMsgPtr;
-
-		//Unlink message
-		auto header = reinterpret_cast<MESSAGE_HEADER*>(m_ram + box->nextMsgPtr);
-		box->nextMsgPtr = header->nextMsgPtr;
-		box->numMessage--;
+		UnlinkMessageBoxHead(box);
 	}
 	else
 	{
@@ -2606,11 +2831,7 @@ uint32 CIopBios::PollMessageBox(uint32 messagePtr, uint32 boxId)
 
 	auto message = reinterpret_cast<uint32*>(m_ram + messagePtr);
 	(*message) = box->nextMsgPtr;
-
-	//Unlink message
-	auto header = reinterpret_cast<MESSAGE_HEADER*>(m_ram + box->nextMsgPtr);
-	box->nextMsgPtr = header->nextMsgPtr;
-	box->numMessage--;
+	UnlinkMessageBoxHead(box);
 
 	return KERNEL_RESULT_OK;
 }
@@ -2629,10 +2850,10 @@ uint32 CIopBios::ReferMessageBoxStatus(uint32 boxId, uint32 statusPtr)
 	}
 
 	auto status = reinterpret_cast<MESSAGEBOX_STATUS*>(m_ram + statusPtr);
-	status->attr = 0;
+	status->attr = box->attributes;
 	status->option = 0;
 	status->numMessage = box->numMessage;
-	status->numWaitThread = 0;
+	status->numWaitThread = CountMessageBoxWaiters(boxId);
 	status->messagePtr = box->nextMsgPtr;
 
 	return KERNEL_RESULT_OK;
@@ -2883,6 +3104,13 @@ uint32 CIopBios::pAllocateVpl(uint32 vplId, uint32 size)
 	if(allocSize < 0)
 	{
 		return KERNEL_RESULT_ERROR_NO_MEMORY;
+	}
+
+	//More than the pool could ever hold (its size less the 40 bytes
+	//ReferVplStatus leaves out) is a bad size; more than is free now, no memory
+	if(static_cast<uint32>(allocSize) > (vpl->size - 40))
+	{
+		return KERNEL_RESULT_ERROR_ILLEGAL_MEMSIZE;
 	}
 
 	uint32 freeSize = GetVplFreeSize(vplId);
@@ -3330,6 +3558,14 @@ void CIopBios::HandleException()
 			break;
 		case SYSCALL_DELAYTHREADTICKS:
 			DelayThreadTicks(m_cpu.m_State.nGPR[CMIPS::A0].nV0);
+			break;
+		case SYSCALL_IOMAN_FINISHUSERDEVICEOPEN:
+			m_cpu.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->FinishUserDeviceOpen(
+			    m_cpu.m_State.nGPR[CMIPS::A0].nV0, m_cpu.m_State.nGPR[CMIPS::A1].nV0));
+			break;
+		case SYSCALL_IOMAN_FINISHUSERDEVICECLOSE:
+			m_cpu.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->FinishUserDeviceClose(
+			    m_cpu.m_State.nGPR[CMIPS::A0].nV0, m_cpu.m_State.nGPR[CMIPS::A1].nV0));
 			break;
 		}
 	}

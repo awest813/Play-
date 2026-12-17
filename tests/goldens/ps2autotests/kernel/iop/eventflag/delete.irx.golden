@@ -1,10 +1,10 @@
 # Play! AutoTest golden record. Regenerate with 'autotest --goldens <dir> --update-goldens <testdir>'.
 version 1
 outcome exited
-expected mismatch
-output d0b64543b7c4b5b6
+expected match
+output 484072555e214789
 eeram e72a96af7690479e
-iopram 1a5590d72a1fbdc1
+iopram 72d4e2a032006452
 spuram 94e26d8e04364852
 frames 1
 # frame gs spu

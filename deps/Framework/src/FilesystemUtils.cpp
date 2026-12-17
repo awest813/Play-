@@ -1,4 +1,7 @@
 #include "FilesystemUtils.h"
+#include <chrono>
+#include <cstring>
+#include <ctime>
 #ifdef _MSC_VER
 #include <Windows.h>
 #endif
@@ -12,6 +15,14 @@ namespace
 		using namespace std::chrono;
 		auto sctp = time_point_cast<system_clock::duration>(tp - TP::clock::now() + system_clock::now());
 		return system_clock::to_time_t(sctp);
+	}
+
+	template <typename TP>
+	TP from_time_t(std::time_t time)
+	{
+		using namespace std::chrono;
+		auto offset = system_clock::from_time_t(time) - system_clock::now();
+		return TP::clock::now() + duration_cast<typename TP::duration>(offset);
 	}
 }
 
@@ -41,6 +52,31 @@ time_t Framework::ConvertFsTimeToSystemTime(const fs::file_time_type& fileTime)
 	}
 #else
 	return to_time_t(fileTime);
+#endif
+}
+
+fs::file_time_type Framework::ConvertSystemTimeToFsTime(time_t time)
+{
+#ifdef _MSC_VER
+	//Mirrors the conversion above: the local time's fields, as a FILETIME
+	fs::file_time_type result = {};
+	std::tm localTime = {};
+	if(localtime_s(&localTime, &time) != 0) return result;
+	SYSTEMTIME st = {};
+	st.wSecond = static_cast<WORD>(localTime.tm_sec);
+	st.wMinute = static_cast<WORD>(localTime.tm_min);
+	st.wHour = static_cast<WORD>(localTime.tm_hour);
+	st.wDay = static_cast<WORD>(localTime.tm_mday);
+	st.wMonth = static_cast<WORD>(localTime.tm_mon + 1);
+	st.wYear = static_cast<WORD>(localTime.tm_year + 1900);
+	FILETIME ft;
+	if(SystemTimeToFileTime(&st, &ft))
+	{
+		memcpy(&result, &ft, sizeof(FILETIME));
+	}
+	return result;
+#else
+	return from_time_t<fs::file_time_type>(time);
 #endif
 }
 

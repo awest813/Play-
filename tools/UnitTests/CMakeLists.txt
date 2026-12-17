@@ -28,9 +28,11 @@ add_executable(PlayUnitTests
 	EventSchedulerTests.cpp
 	FpuCompareInputsTests.cpp
 	GifTests.cpp
+	IopKernelTests.cpp
 	IpuTests.cpp
 	TimerDeadlineTests.cpp
 	VuMacroTests.cpp
+	McServTests.cpp
 	SettingsTests.cpp
 	SmcTests.cpp
 	Main.cpp

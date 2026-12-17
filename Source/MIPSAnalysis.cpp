@@ -12,6 +12,22 @@ void CMIPSAnalysis::Clear()
 	m_subroutines.clear();
 }
 
+void CMIPSAnalysis::Clear(uint32 start, uint32 end)
+{
+	for(auto subroutineIterator = m_subroutines.begin(); subroutineIterator != m_subroutines.end();)
+	{
+		uint32 subroutineStart = subroutineIterator->first;
+		if((subroutineStart >= start) && (subroutineStart < end))
+		{
+			subroutineIterator = m_subroutines.erase(subroutineIterator);
+		}
+		else
+		{
+			++subroutineIterator;
+		}
+	}
+}
+
 void CMIPSAnalysis::Analyse(uint32 start, uint32 end, uint32 entryPoint)
 {
 	AnalyseSubroutines(start, end, entryPoint);

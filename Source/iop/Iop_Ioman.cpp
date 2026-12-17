@@ -131,40 +131,74 @@ CIoman::~CIoman()
 	m_devices.clear();
 }
 
-void CIoman::PrepareOpenThunk()
+void CIoman::PrepareThunks()
 {
 	if(m_openThunkPtr != 0) return;
 
-	static const uint32 thunkSize = 0x30;
+	//Each thunk calls a user device function (in A3) and passes the file
+	//handle (in T0) and the function's result to a BIOS syscall, which
+	//releases the handle if the open failed or the file was closed, and
+	//gives the value to return
+	static const uint32 thunkSize = 0x40;
 	auto sysmem = m_bios.GetSysmem();
-	m_openThunkPtr = sysmem->AllocateMemory(thunkSize, 0, 0);
+	m_openThunkPtr = sysmem->AllocateMemory(thunkSize * 2, 0, 0);
+	m_closeThunkPtr = m_openThunkPtr + thunkSize;
 
 	static const int16 stackAlloc = 0x10;
 
-	CMIPSAssembler assembler(reinterpret_cast<uint32*>(m_ram + m_openThunkPtr));
+	auto assembleThunk =
+	    [&](uint32 thunkPtr, uint32 finishSyscall) {
+		    CMIPSAssembler assembler(reinterpret_cast<uint32*>(m_ram + thunkPtr));
 
-	auto finishLabel = assembler.CreateLabel();
+		    assembler.ADDIU(CMIPS::SP, CMIPS::SP, -stackAlloc);
+		    assembler.SW(CMIPS::RA, 0x00, CMIPS::SP);
+		    assembler.SW(CMIPS::T0, 0x04, CMIPS::SP);
 
-	//Save return value (stored in T0)
-	assembler.ADDIU(CMIPS::SP, CMIPS::SP, -stackAlloc);
-	assembler.SW(CMIPS::RA, 0x00, CMIPS::SP);
+		    assembler.JALR(CMIPS::A3);
+		    assembler.NOP();
 
-	//Call open handler
-	assembler.JALR(CMIPS::A3);
-	assembler.SW(CMIPS::T0, 0x04, CMIPS::SP);
+		    assembler.LW(CMIPS::A0, 0x04, CMIPS::SP);
+		    assembler.ADDU(CMIPS::A1, CMIPS::V0, CMIPS::R0);
+		    assembler.ADDIU(CMIPS::V0, CMIPS::R0, finishSyscall);
+		    assembler.SYSCALL();
 
-	//Check if open handler reported error, if so, leave return value untouched
-	//TODO: Release handle if we failed to open properly
-	assembler.BLTZ(CMIPS::V0, finishLabel);
-	assembler.LW(CMIPS::RA, 0x00, CMIPS::SP);
+		    assembler.LW(CMIPS::RA, 0x00, CMIPS::SP);
+		    assembler.JR(CMIPS::RA);
+		    assembler.ADDIU(CMIPS::SP, CMIPS::SP, stackAlloc);
 
-	assembler.LW(CMIPS::V0, 0x04, CMIPS::SP);
+		    assert((assembler.GetProgramSize() * 4) <= thunkSize);
+	    };
 
-	assembler.MarkLabel(finishLabel);
-	assembler.JR(CMIPS::RA);
-	assembler.ADDIU(CMIPS::SP, CMIPS::SP, stackAlloc);
+	assembleThunk(m_openThunkPtr, CIopBios::SYSCALL_IOMAN_FINISHUSERDEVICEOPEN);
+	assembleThunk(m_closeThunkPtr, CIopBios::SYSCALL_IOMAN_FINISHUSERDEVICECLOSE);
+}
 
-	assert((assembler.GetProgramSize() * 4) <= thunkSize);
+void CIoman::ReleaseUserDeviceFile(int32 handle)
+{
+	if(m_files.find(handle) == std::end(m_files)) return;
+	uint32 descPtr = GetUserDeviceFileDescPtr(handle);
+	if(descPtr != 0)
+	{
+		m_bios.GetSysmem()->FreeMemory(descPtr);
+	}
+	FreeFileHandle(handle);
+}
+
+int32 CIoman::FinishUserDeviceOpen(int32 handle, int32 result)
+{
+	//The device's open failed: the handle and its descriptor go
+	if(result < 0)
+	{
+		ReleaseUserDeviceFile(handle);
+		return result;
+	}
+	return handle;
+}
+
+int32 CIoman::FinishUserDeviceClose(int32 handle, int32 result)
+{
+	ReleaseUserDeviceFile(handle);
+	return result;
 }
 
 std::string CIoman::GetId() const
@@ -841,7 +875,7 @@ int32 CIoman::OpenVirtual(CMIPS& context)
 
 	if(IsUserDeviceFileHandle(handle))
 	{
-		PrepareOpenThunk();
+		PrepareThunks();
 
 		auto devicePath = strchr(path, ':');
 		assert(devicePath);
@@ -879,12 +913,18 @@ int32 CIoman::CloseVirtual(CMIPS& context)
 
 	if(IsUserDeviceFileHandle(handle))
 	{
-		//TODO: Free file handle
+		//The close thunk frees the handle once the device's close returns
+		PrepareThunks();
+
 		uint32 descPtr = GetUserDeviceFileDescPtr(handle);
 		auto desc = reinterpret_cast<Ioman::DEVICEFILE*>(m_ram + descPtr);
-		InvokeUserDeviceMethod(context, desc->devicePtr,
-		                       offsetof(Ioman::DEVICEOPS, closePtr),
-		                       descPtr);
+		auto device = reinterpret_cast<Ioman::DEVICE*>(m_ram + desc->devicePtr);
+		auto ops = reinterpret_cast<Ioman::DEVICEOPS*>(m_ram + device->opsPtr);
+
+		context.m_State.nPC = m_closeThunkPtr;
+		context.m_State.nGPR[CMIPS::A0].nV0 = descPtr;
+		context.m_State.nGPR[CMIPS::A3].nV0 = ops->closePtr;
+		context.m_State.nGPR[CMIPS::T0].nV0 = handle;
 		return 0;
 	}
 	else
@@ -1118,6 +1158,10 @@ void CIoman::LoadState(Framework::CZipArchiveReader& archive)
 	LoadMountedDevicesState(archive);
 	LoadFilesState(archive);
 	LoadUserDevicesState(archive);
+	//The thunks belong to the memory that was just replaced: make new ones
+	//when needed
+	m_openThunkPtr = 0;
+	m_closeThunkPtr = 0;
 }
 
 void CIoman::SaveFilesState(Framework::CZipArchiveWriter& archive) const

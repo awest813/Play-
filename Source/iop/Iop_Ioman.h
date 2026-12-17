@@ -73,6 +73,11 @@ namespace Iop
 		int32 AddDrv(CMIPS&);
 		int32 DevCtlVirtual(CMIPS&);
 
+		//Called through BIOS syscalls by the thunks that run a user device's
+		//open and close functions: they release what the call left behind
+		int32 FinishUserDeviceOpen(int32 handle, int32 result);
+		int32 FinishUserDeviceClose(int32 handle, int32 result);
+
 		uint32 GetFileMode(uint32) const;
 
 		Framework::CStream* GetFileStream(uint32);
@@ -137,7 +142,8 @@ namespace Iop
 		typedef std::map<std::string, uint32> UserDeviceMapType;
 		typedef std::map<std::string, std::string> MountedDeviceMapType;
 
-		void PrepareOpenThunk();
+		void PrepareThunks();
+		void ReleaseUserDeviceFile(int32);
 		Framework::CStream* OpenInternal(uint32, const char*);
 		int32 AllocateFileHandle();
 		void FreeFileHandle(uint32);
@@ -167,6 +173,7 @@ namespace Iop
 		uint8* m_ram;
 		uint32 m_nextFileHandle;
 		uint32 m_openThunkPtr = 0;
+		uint32 m_closeThunkPtr = 0;
 	};
 
 	typedef std::shared_ptr<CIoman> IomanPtr;

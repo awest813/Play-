@@ -27,6 +27,8 @@ public:
 	void Analyse(uint32, uint32, uint32 = -1);
 	const SUBROUTINE* FindSubroutine(uint32) const;
 	void Clear();
+	//Forgets the subroutines that start in [start, end)
+	void Clear(uint32 start, uint32 end);
 
 	void InsertSubroutine(uint32, uint32, uint32, uint32, uint32, uint32);
 	void ChangeSubroutineStart(uint32, uint32);

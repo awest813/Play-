@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <algorithm>
 #include <cstring>
+#include <ctime>
 #include <states/XmlStateFile.h>
 #include <xml/Utils.h>
 #include "string_format.h"
@@ -855,9 +856,42 @@ void CMcServ::SetFileInfo(uint32* args, uint32 argsSize, uint32* ret, uint32 ret
 
 	flags &= ~MC_FILE_ATTR_FILE;
 
+	//Bit 1 sets the modification time, which the host file keeps (GetDir
+	//reads it back). Bit 0 (creation time) and bit 2 (attributes) are
+	//accepted, but host files have nowhere to keep them: GetDir reports the
+	//creation time as the modification time, and fixed attributes.
+	static const uint32 setModificationTime = 0x02;
+	static const uint32 setIgnored = 0x01 | 0x04;
+	if(flags & setModificationTime)
+	{
+		auto filePath = GetHostFilePath(cmd->port, cmd->slot, cmd->name);
+		if(cmd->flags & MC_FILE_ATTR_FILE)
+		{
+			filePath.replace_filename(reinterpret_cast<const char*>(entry->name));
+		}
+		std::tm localTime = {};
+		localTime.tm_sec = entry->modificationTime.second;
+		localTime.tm_min = entry->modificationTime.minute;
+		localTime.tm_hour = entry->modificationTime.hour;
+		localTime.tm_mday = entry->modificationTime.day;
+		localTime.tm_mon = entry->modificationTime.month;
+		localTime.tm_year = entry->modificationTime.year - 1900;
+		localTime.tm_isdst = -1;
+		std::time_t time = std::mktime(&localTime);
+		std::error_code errorCode;
+		if((time != static_cast<std::time_t>(-1)) && fs::exists(filePath, errorCode))
+		{
+			fs::last_write_time(filePath, Framework::ConvertSystemTimeToFsTime(time), errorCode);
+		}
+		if(errorCode)
+		{
+			CLog::GetInstance().Warn(LOG_NAME, "SetFileInfo: couldn't set the modification time of '%s'.\r\n", cmd->name);
+		}
+	}
+	flags &= ~(setModificationTime | setIgnored);
+
 	if(flags != 0)
 	{
-		// TODO: We only support file renaming for the moment
 		CLog::GetInstance().Warn(LOG_NAME, "Setting unknown file attribute flag %i\r\n", cmd->flags);
 	}
 

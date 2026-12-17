@@ -1,5 +1,8 @@
 #include <cstring>
 #include "Iop_Stdio.h"
+#include <cctype>
+#include <cstdio>
+#include "../Ps2Const.h"
 #include "Iop_Ioman.h"
 #include "lexical_cast_ex.h"
 #include "string_format.h"
@@ -59,102 +62,84 @@ void CStdio::Invoke(CMIPS& context, unsigned int functionId)
 
 std::string CStdio::PrintFormatted(const char* format, CArgumentIterator& args)
 {
+	//Parses each conversion (flags, width, precision, length) and formats it
+	//with the host's printf, which follows the same rules for these
+	//(ps2autotests kernel/iop/libc/sprintf). The IOP prints %p as %x.
 	std::string output;
 	while(*format != 0)
 	{
 		char character = *(format++);
-		if(character == '%')
-		{
-			bool paramDone = false;
-			bool inPrecision = false;
-			bool showSign = false;
-			char fillChar = ' ';
-			std::string precision;
-			while(!paramDone && *format != 0)
-			{
-				char type = *(format++);
-				if(type == '%')
-				{
-					output += type;
-					paramDone = true;
-				}
-				else if(type == '+')
-				{
-					showSign = true;
-				}
-				else if(type == 's')
-				{
-					const char* text = reinterpret_cast<const char*>(&m_ram[args.GetNext()]);
-					output += text;
-					paramDone = true;
-				}
-				else if(type == 'c')
-				{
-					char character = static_cast<char>(args.GetNext());
-					output += character;
-					paramDone = true;
-				}
-				else if(type == 'd' || type == 'i')
-				{
-					int number = args.GetNext();
-					unsigned int precisionValue = precision.length() ? std::stoul(precision) : 1;
-					if(showSign && (number >= 0))
-					{
-						output += "+";
-					}
-					output += lexical_cast_int<std::string>(number, precisionValue, fillChar);
-					paramDone = true;
-				}
-				else if(type == 'u')
-				{
-					unsigned int number = args.GetNext();
-					unsigned int precisionValue = precision.length() ? std::stoul(precision) : 1;
-					output += lexical_cast_uint<std::string>(number, precisionValue);
-					paramDone = true;
-				}
-				else if(type == 'x' || type == 'X' || type == 'p')
-				{
-					uint32 number = args.GetNext();
-					std::string format;
-					if(precision.empty())
-					{
-						format = string_format("%%%c", type);
-					}
-					else
-					{
-						unsigned int precisionValue = atoi(precision.c_str());
-						format = string_format("%%0%d%c", precisionValue, type);
-					}
-					output += string_format(format.c_str(), number);
-					paramDone = true;
-				}
-				else if(type == 'l')
-				{
-					//Length specifier, don't bother about it.
-				}
-				else if(type == '.')
-				{
-					inPrecision = true;
-				}
-				else
-				{
-					assert(isdigit(type));
-					if(inPrecision)
-					{
-						precision += type;
-					}
-					else
-					{
-						fillChar = '0';
-						inPrecision = true;
-					}
-				}
-			}
-		}
-		else
+		if(character != '%')
 		{
 			output += character;
+			continue;
 		}
+		if(*format == '%')
+		{
+			output += '%';
+			format++;
+			continue;
+		}
+		std::string spec = "%";
+		while((*format != 0) && strchr("-+ #0", *format))
+		{
+			spec += *(format++);
+		}
+		while(isdigit(static_cast<unsigned char>(*format)))
+		{
+			spec += *(format++);
+		}
+		if(*format == '.')
+		{
+			spec += *(format++);
+			while(isdigit(static_cast<unsigned char>(*format)))
+			{
+				spec += *(format++);
+			}
+		}
+		//Arguments are 32 bits wide: length modifiers change nothing
+		while((*format != 0) && strchr("hlLqjzt", *format))
+		{
+			format++;
+		}
+		char type = *format;
+		if(type == 0)
+		{
+			break;
+		}
+		format++;
+		char buffer[1024];
+		switch(type)
+		{
+		case 'd':
+		case 'i':
+			snprintf(buffer, sizeof(buffer), (spec + 'd').c_str(), static_cast<int32>(args.GetNext()));
+			break;
+		case 'u':
+		case 'o':
+		case 'x':
+		case 'X':
+			snprintf(buffer, sizeof(buffer), (spec + type).c_str(), static_cast<uint32>(args.GetNext()));
+			break;
+		case 'p':
+			snprintf(buffer, sizeof(buffer), (spec + 'x').c_str(), static_cast<uint32>(args.GetNext()));
+			break;
+		case 'c':
+			snprintf(buffer, sizeof(buffer), (spec + 'c').c_str(), static_cast<char>(args.GetNext()));
+			break;
+		case 's':
+		{
+			uint32 stringPtr = args.GetNext();
+			const char* text = reinterpret_cast<const char*>(&m_ram[stringPtr & (PS2::IOP_RAM_SIZE - 1)]);
+			snprintf(buffer, sizeof(buffer), (spec + 's').c_str(), text);
+		}
+		break;
+		default:
+			//Unknown conversion: print it as is
+			snprintf(buffer, sizeof(buffer), "%s%c", spec.c_str(), type);
+			break;
+		}
+		output += buffer;
 	}
 	return output;
 }

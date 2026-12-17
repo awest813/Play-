@@ -105,7 +105,7 @@ void CThmsgbx::Invoke(CMIPS& context, unsigned int functionId)
 
 uint32 CThmsgbx::CreateMbx(const MSGBX* msgBx)
 {
-	return m_bios.CreateMessageBox();
+	return m_bios.CreateMessageBox(msgBx->attr);
 }
 
 uint32 CThmsgbx::DeleteMbx(uint32 boxId)
