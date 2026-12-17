@@ -14,24 +14,6 @@ if (NOT TARGET PlayCore)
 	)
 endif()
 
-if(TARGET_PLATFORM_WIN32)
-	if(NOT TARGET gsh_opengl_win32)
-		add_subdirectory(
-			${CMAKE_CURRENT_SOURCE_DIR}/../../Source/gs/GSH_OpenGLWin32
-			${CMAKE_CURRENT_BINARY_DIR}/gs/GSH_OpenGLWin32
-		)
-	endif()
-	list(APPEND AUTOTEST_PROJECT_LIBS gsh_opengl_win32)
-
-	if(NOT TARGET gsh_d3d9)
-		add_subdirectory(
-			${CMAKE_CURRENT_SOURCE_DIR}/../../Source/gs/GSH_Direct3D9
-			${CMAKE_CURRENT_BINARY_DIR}/gs/GSH_Direct3D9
-		)
-	endif()
-	list(APPEND AUTOTEST_PROJECT_LIBS gsh_d3d9)
-endif()
-
 add_executable(autotest
 	GoldenRecord.cpp
 	GoldenRecord.h
@@ -40,7 +22,7 @@ add_executable(autotest
 	TraceRecorder.cpp
 	TraceRecorder.h
 )
-target_link_libraries(autotest PlayCore ${AUTOTEST_PROJECT_LIBS})
+target_link_libraries(autotest PlayCore)
 
 # Runs the ps2autotests corpus and compares every test with its golden record.
 # To accept a change in behaviour, regenerate the records (see tests/README.md).

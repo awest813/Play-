@@ -189,7 +189,7 @@ The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in:
 
 | # | Work |
 |---|---|
-| 5.1 | **Settle the back-end strategy.** Make Vulkan the primary renderer on desktop and Android, with Metal through MoltenVK on Apple platforms. Keep OpenGL ES / WebGL only for the web build and legacy devices. **Drop D3D9 and GL-Win32** after one release cycle with deprecation warnings. |
+| 5.1 | 🔶 **D3D9 and GL-Win32 dropped; Vulkan default waits for 5.3.** **Settle the back-end strategy.** Make Vulkan the primary renderer on desktop and Android, with Metal through MoltenVK on Apple platforms. Keep OpenGL ES / WebGL only for the web build and legacy devices. **Drop D3D9 and GL-Win32** after one release cycle with deprecation warnings. Done: `GSH_Direct3D9` and `GSH_OpenGLWin32` are removed. Their only remaining user was AutoTest on Windows (`--gs-handler d3d9/ogl`); the Qt frontend had already stopped offering them. There was no deprecation cycle because this fork has no releases (decision 1). The Qt frontend now falls back to OpenGL when Vulkan is selected but no Vulkan device is present, rather than failing. Still to do: make Vulkan the default in Qt and Android once it supports upscaling (5.3). Until then, switching the default would take a feature away from current OpenGL users. |
 | 5.2 | Merge `GSH_VulkanDrawDesktop` and `GSH_VulkanDrawMobile` into one path with capability flags |
 | 5.3 | Add upscaling to Vulkan (internal resolution multiplier with correct handling of upscaled readback), so it matches the OpenGL feature set |
 | 5.4 | Reduce EE stalls on GS readback: track transfers asynchronously and only sync when the EE actually reads GS memory |

@@ -210,12 +210,20 @@ void MainWindow::SetOutputWindowSize()
 void MainWindow::SetupGsHandler()
 {
 	assert(m_core);
-	switch(CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER))
+	auto gsHandlerId = CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER);
+#ifdef HAS_GSH_VULKAN
+	//A machine with no Vulkan device (or no driver) falls back to OpenGL
+	//rather than failing to start.
+	if((gsHandlerId == SettingsDialog::GS_HANDLERS::VULKAN) && !GSH_Vulkan::CDeviceInfo::GetInstance().HasAvailableDevices())
+	{
+		gsHandlerId = SettingsDialog::GS_HANDLERS::OPENGL;
+	}
+#endif
+	switch(gsHandlerId)
 	{
 #ifdef HAS_GSH_VULKAN
 	case SettingsDialog::GS_HANDLERS::VULKAN:
 	{
-		assert(GSH_Vulkan::CDeviceInfo::GetInstance().HasAvailableDevices());
 		m_outputwindow = new VulkanWindow;
 		QWidget* container = QWidget::createWindowContainer(m_outputwindow);
 		m_outputwindow->create();

@@ -14,14 +14,8 @@
 #include "GoldenRecord.h"
 #include "TraceRecorder.h"
 #include "gs/GSH_Null.h"
-#ifdef _WIN32
-#include "gs/GSH_OpenGLWin32/GSH_OpenGLWin32.h"
-#include "gs/GSH_Direct3D9/GSH_Direct3D9.h"
-#endif
 
 #define GS_HANDLER_NAME_NULL "null"
-#define GS_HANDLER_NAME_OGL "ogl"
-#define GS_HANDLER_NAME_D3D9 "d3d9"
 
 #define DEFAULT_GS_HANDLER_NAME GS_HANDLER_NAME_NULL
 
@@ -31,10 +25,6 @@ static constexpr uint32 DEFAULT_MAX_FRAMES = 3600;
 static std::set<std::string> g_validGsHandlersNames =
     {
         GS_HANDLER_NAME_NULL,
-#ifdef _WIN32
-        GS_HANDLER_NAME_OGL,
-        GS_HANDLER_NAME_D3D9,
-#endif
 };
 
 //AutoTest never touches the user's own settings: it uses a fresh settings directory
@@ -67,36 +57,12 @@ struct RUN_SUMMARY
 	unsigned int determinismFailureCount = 0;
 };
 
-#ifdef _WIN32
-
-class CTestWindow : public Framework::Win32::CWindow, public CSingleton<CTestWindow>
-{
-public:
-	CTestWindow()
-	{
-		Create(0, Framework::Win32::CDefaultWndClass::GetName(), _T(""), WS_OVERLAPPED, Framework::Win32::CRect(0, 0, 100, 100), NULL, NULL);
-		SetClassPtr();
-	}
-};
-
-#endif
-
 CGSHandler::FactoryFunction GetGsHandlerFactoryFunction(const std::string& gsHandlerName)
 {
 	if(gsHandlerName == GS_HANDLER_NAME_NULL)
 	{
 		return CGSH_Null::GetFactoryFunction();
 	}
-#ifdef _WIN32
-	else if(gsHandlerName == GS_HANDLER_NAME_OGL)
-	{
-		return CGSH_OpenGLWin32::GetFactoryFunction(&CTestWindow::GetInstance());
-	}
-	else if(gsHandlerName == GS_HANDLER_NAME_D3D9)
-	{
-		return CGSH_Direct3D9::GetFactoryFunction(&CTestWindow::GetInstance());
-	}
-#endif
 	else
 	{
 		throw std::runtime_error("Unknown GS handler name.");
