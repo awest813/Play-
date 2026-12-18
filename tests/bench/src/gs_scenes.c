@@ -1,7 +1,10 @@
 /* GS feature scenes: one frame that draws with the GS features renderers
    implement in different ways (shading, depth, blending, alpha and destination
    alpha tests, textures with and without CLUTs, filtering, wrapping, fog,
-   masks, scissoring, local copies, 16 bit frame buffers), then redraws it every
+   masks, scissoring, local copies, 16 bit frame buffers, mipmaps chosen per
+   primitive and per pixel, sprites textured from their own frame buffer, 24
+   bit and depth format frame buffers), then
+   redraws it every
    frame. Not a speed test: the GS memory it leaves is compared between
    renderers (playbench --gs-ram-hash). */
 #include "bench.h"
@@ -9,12 +12,14 @@
 /* GS registers, for A+D writes */
 #define GS_PRIM 0x00
 #define GS_RGBAQ 0x01
+#define GS_ST 0x02
 #define GS_UV 0x03
 #define GS_XYZF2 0x04
 #define GS_XYZ2 0x05
 #define GS_TEX0_1 0x06
 #define GS_CLAMP_1 0x08
 #define GS_TEX1_1 0x14
+#define GS_MIPTBP1_1 0x34
 #define GS_XYOFFSET_1 0x18
 #define GS_PRMODECONT 0x1A
 #define GS_TEXA 0x3B
@@ -49,9 +54,11 @@
 
 /* Pixel storage modes */
 #define PSMCT32 0x00
+#define PSMCT24 0x01
 #define PSMCT16 0x02
 #define PSMT8 0x13
 #define PSMZ32 0x30
+#define PSMZ24 0x31
 
 /* Memory layout, in 8 KiB pages (frame and depth buffers) and 256 byte
    blocks (textures) */
@@ -61,6 +68,10 @@
 #define TEX32_BLOCK (290 * 32)
 #define TEX8_BLOCK (294 * 32)
 #define CLUT_BLOCK (296 * 32)
+#define MIP0_BLOCK (320 * 32) /* 64x64, two pages */
+#define MIP1_BLOCK (322 * 32) /* 32x32 */
+#define MIP2_BLOCK (323 * 32) /* 16x16 */
+#define FB24_PAGE 324 /* 64x64 frame buffers, two pages each */
 
 #define TEX_SIZE 64
 
@@ -76,6 +87,8 @@ static u32 g_tagIndex;
 static u32 g_tex32[TEX_SIZE * TEX_SIZE] __attribute__((aligned(16)));
 static unsigned char g_tex8[TEX_SIZE * TEX_SIZE] __attribute__((aligned(16)));
 static u32 g_clut[256] __attribute__((aligned(16)));
+static u32 g_mip1[32 * 32] __attribute__((aligned(16)));
+static u32 g_mip2[16 * 16] __attribute__((aligned(16)));
 
 static u64 giftag_lo(u32 nloop, u32 eop, u32 flg, u32 nreg)
 {
@@ -120,6 +133,28 @@ static void image(const void* data, u32 bytes)
 static u64 rgbaq(u32 r, u32 g, u32 b, u32 a)
 {
 	return (u64)r | ((u64)g << 8) | ((u64)b << 16) | ((u64)a << 24) | (0x3F800000ULL << 32);
+}
+
+static u32 float_bits(float value)
+{
+	union
+	{
+		float f;
+		u32 u;
+	} bits;
+	bits.f = value;
+	return bits.u;
+}
+
+static u64 rgbaq_q(u32 r, u32 g, u32 b, u32 a, float q)
+{
+	return (u64)r | ((u64)g << 8) | ((u64)b << 16) | ((u64)a << 24) | ((u64)float_bits(q) << 32);
+}
+
+/* S and T are premultiplied by Q, as a perspective projection leaves them */
+static u64 st(float s, float t, float q)
+{
+	return (u64)float_bits(s * q) | ((u64)float_bits(t * q) << 32);
 }
 
 static u64 xyz(u32 x, u32 y, u32 z)
@@ -217,6 +252,23 @@ static void build_textures(void)
 	for(u32 i = 0; i < 256; i++)
 	{
 		g_clut[i] = (i) | ((255 - i) << 8) | (((i * 7) & 0xFF) << 16) | (0x80U << 24);
+	}
+	/* Each mip level has its own tint, so the level a pixel used shows */
+	for(u32 y = 0; y < 32; y++)
+	{
+		for(u32 x = 0; x < 32; x++)
+		{
+			u32 checker = ((x / 4) ^ (y / 4)) & 1;
+			g_mip1[y * 32 + x] = (checker ? 0xF0 : 0x60) | (0x20 << 8) | ((x * 8) << 16) | (0x80U << 24);
+		}
+	}
+	for(u32 y = 0; y < 16; y++)
+	{
+		for(u32 x = 0; x < 16; x++)
+		{
+			u32 checker = ((x / 2) ^ (y / 2)) & 1;
+			g_mip2[y * 16 + x] = (y * 16) | ((checker ? 0xF0 : 0x60) << 8) | (0x30 << 16) | (0x80U << 24);
+		}
 	}
 }
 
@@ -380,6 +432,74 @@ static void build_scenes(void)
 	ad(GS_TRXREG, (u64)150 | ((u64)100 << 32));
 	ad(GS_TRXDIR, 2);
 
+	/* Mipmaps: a 64x64 texture with two smaller levels. The level comes from
+	   Q: per primitive for the squares (Q of 0.7, 0.35 and 0.18 pick levels 0,
+	   1 and 2), per pixel for the triangle, whose Q changes across it. Then a
+	   level fixed by TEX1's K. Squares are drawn as triangle strips: the
+	   renderer draws sprites with a Q of one. */
+	upload(MIP0_BLOCK, 64, PSMCT32, 64, 64, g_tex32, sizeof(g_tex32));
+	upload(MIP1_BLOCK, 64, PSMCT32, 32, 32, g_mip1, sizeof(g_mip1));
+	upload(MIP2_BLOCK, 64, PSMCT32, 16, 16, g_mip2, sizeof(g_mip2));
+	ad(GS_TEX0_1, tex0(MIP0_BLOCK, 64, PSMCT32, 6, 1, 0));
+	ad(GS_CLAMP_1, 1 | (1 << 2));
+	ad(GS_MIPTBP1_1, (u64)MIP1_BLOCK | (1ULL << 14) | ((u64)MIP2_BLOCK << 20) | (1ULL << 34));
+	/* Dynamic LOD, two levels above the base, nearest within and between levels */
+	ad(GS_TEX1_1, (2 << 2) | (2 << 6));
+	{
+		static const float q[3] = {0.7f, 0.35f, 0.18f};
+		for(u32 i = 0; i < 3; i++)
+		{
+			u32 x = 270 + i * 45;
+			ad(GS_PRIM, PRIM_TRIANGLE_STRIP | PRIM_TME);
+			ad(GS_RGBAQ, rgbaq_q(0x80, 0x80, 0x80, 0x80, q[i]));
+			ad(GS_ST, st(0.004f, 0.004f, q[i]));
+			ad(GS_XYZ2, xyz(x, 345, 0));
+			ad(GS_ST, st(1.004f, 0.004f, q[i]));
+			ad(GS_XYZ2, xyz(x + 40, 345, 0));
+			ad(GS_ST, st(0.004f, 1.004f, q[i]));
+			ad(GS_XYZ2, xyz(x, 385, 0));
+			ad(GS_ST, st(1.004f, 1.004f, q[i]));
+			ad(GS_XYZ2, xyz(x + 40, 385, 0));
+		}
+	}
+	/* Bilinear within the level */
+	ad(GS_TEX1_1, (2 << 2) | (1 << 5) | (4 << 6));
+	ad(GS_PRIM, PRIM_TRIANGLE | PRIM_TME);
+	ad(GS_ST, st(0.004f, 0.004f, 1.0f));
+	ad(GS_RGBAQ, rgbaq_q(0x80, 0x80, 0x80, 0x80, 1.0f));
+	ad(GS_XYZ2, xyz(270, 390, 0));
+	ad(GS_ST, st(3.004f, 0.004f, 0.15f));
+	ad(GS_RGBAQ, rgbaq_q(0x80, 0x80, 0x80, 0x80, 0.15f));
+	ad(GS_XYZ2, xyz(470, 395, 0));
+	ad(GS_ST, st(0.004f, 2.004f, 0.45f));
+	ad(GS_RGBAQ, rgbaq_q(0x80, 0x80, 0x80, 0x80, 0.45f));
+	ad(GS_XYZ2, xyz(300, 445, 0));
+	/* Static LOD: K = 1 picks the first level above the base, whatever Q is */
+	ad(GS_TEX1_1, 1 | (2 << 2) | (2 << 6) | ((u64)(1 << 4) << 32));
+	ad(GS_PRIM, PRIM_SPRITE | PRIM_TME | PRIM_FST);
+	textured_sprite(405, 345, 445, 385, 64, 64, rgbaq(0x80, 0x80, 0x80, 0x80));
+	ad(GS_TEX1_1, 0);
+
+	/* Feedback: sprites textured from the frame buffer they draw to: a copy of
+	   the Gouraud triangles' corner, a sprite over the copy, then one
+	   overlapping its own source */
+	ad(GS_TEX0_1, tex0(FB_PAGE * 32, 640, PSMCT32, 10, 1, 0));
+	ad(GS_CLAMP_1, 0);
+	ad(GS_PRIM, PRIM_SPRITE | PRIM_TME | PRIM_FST);
+	ad(GS_RGBAQ, rgbaq(0x80, 0x80, 0x80, 0x80));
+	ad(GS_UV, uv(10, 10) + (4 | (4 << 16)));
+	ad(GS_XYZ2, xyz(560, 250, 0));
+	ad(GS_UV, uv(70, 70) + (4 | (4 << 16)));
+	ad(GS_XYZ2, xyz(620, 290, 0));
+	ad(GS_UV, uv(200, 20) + (4 | (4 << 16)));
+	ad(GS_XYZ2, xyz(580, 260, 0));
+	ad(GS_UV, uv(260, 80) + (4 | (4 << 16)));
+	ad(GS_XYZ2, xyz(630, 320, 0));
+	ad(GS_UV, uv(100, 60) + (4 | (4 << 16)));
+	ad(GS_XYZ2, xyz(110, 70, 0));
+	ad(GS_UV, uv(160, 100) + (4 | (4 << 16)));
+	ad(GS_XYZ2, xyz(170, 110, 0));
+
 	/* A 16 bit frame buffer, with blending and a texture */
 	ad(GS_FRAME_1, frame(FB16_PAGE, 256, PSMCT16, 0));
 	ad(GS_ZBUF_1, (u64)ZB_PAGE | ((u64)(PSMZ32 & 0xF) << 24) | (1ULL << 32));
@@ -396,6 +516,27 @@ static void build_scenes(void)
 	ad(GS_PRIM, PRIM_SPRITE | PRIM_TME | PRIM_FST | PRIM_ABE);
 	ad(GS_ALPHA_1, alpha(0, 1, 2, 1, 0x40));
 	textured_sprite(120, 120, 250, 250, TEX_SIZE, TEX_SIZE, rgbaq(0x80, 0x80, 0x80, 0x80));
+
+	/* 24 bit frame buffers, color and depth formats: blending reads them, and
+	   writes keep the upper byte */
+	{
+		static const u32 psm[3] = {PSMCT24, PSMZ24, PSMZ32};
+		for(u32 i = 0; i < 3; i++)
+		{
+			ad(GS_FRAME_1, frame(FB24_PAGE + i * 2, 64, psm[i], 0));
+			ad(GS_SCISSOR_1, scissor(0, 63, 0, 63));
+			ad(GS_PRIM, PRIM_SPRITE);
+			sprite(0, 0, 64, 64, 0, rgbaq(30, 40, 50, 0x55));
+			ad(GS_PRIM, PRIM_TRIANGLE | PRIM_IIP | PRIM_ABE);
+			ad(GS_ALPHA_1, alpha(0, 1, 0, 1, 0));
+			ad(GS_RGBAQ, rgbaq(255, 0, 0, 0x60));
+			ad(GS_XYZ2, xyz(2, 2, 0));
+			ad(GS_RGBAQ, rgbaq(0, 255, 0, 0x60));
+			ad(GS_XYZ2, xyz(62, 10, 0));
+			ad(GS_RGBAQ, rgbaq(0, 0, 255, 0x60));
+			ad(GS_XYZ2, xyz(20, 62, 0));
+		}
+	}
 
 	/* Back to the main buffers for the next frame */
 	ad(GS_FRAME_1, frame(FB_PAGE, 640, PSMCT32, 0));

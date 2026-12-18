@@ -7,6 +7,7 @@
 #include "vulkan/ShaderModule.h"
 #include "vulkan/Buffer.h"
 #include "vulkan/Image.h"
+#include "nuanceur/Builder.h"
 #include "Convertible.h"
 #include "../GsSpriteRegion.h"
 
@@ -194,6 +195,41 @@ namespace GSH_Vulkan
 			Framework::Vulkan::CBuffer mipParamsBuffer;
 			DRAW_PIPELINE_MIPPARAMS_UNIFORMS* mipParamsBufferPtr = nullptr;
 		};
+
+		//What the draw fragment shaders read to work out a pixel's color
+		//before the frame buffer is involved: the shader declares them, since
+		//their bindings differ between draw paths.
+		struct SOURCE_COLOR_INPUTS
+		{
+			Nuanceur::CFloat4Value inputColor;
+			Nuanceur::CFloat4Value inputTexCoord;
+			Nuanceur::CFloat4Value inputFog;
+			Nuanceur::CArrayUintValue textureMemory;
+			Nuanceur::CArrayUintValue clutBuffer;
+			Nuanceur::CImageUint2DValue texSwizzleTable;
+			Nuanceur::CInt4Value texParams0;
+			Nuanceur::CInt4Value texParams1;
+			Nuanceur::CInt4Value texParams2;
+			Nuanceur::CFloat4Value fogColor;
+			Nuanceur::CInt4Value mipParams0;
+			Nuanceur::CInt4Value mipParams1;
+			Nuanceur::CInt4Value mipParams2;
+			Nuanceur::CInt4Value mipParams3;
+			Nuanceur::CFloat4Value mipParams4;
+		};
+
+		//Texture sampling (mip level, filtering, clamping, CLUT), the texture
+		//function and fog: the same on every draw path.
+		static void ComputeSourceColor(Nuanceur::CShaderBuilder&, const PIPELINE_CAPS&, SOURCE_COLOR_INPUTS, Nuanceur::CFloat4Lvalue& textureColor);
+
+		//The depth test, given the depth buffer's value where the path needs it
+		static void DepthTest(Nuanceur::CShaderBuilder&, const PIPELINE_CAPS&, Nuanceur::CUintValue srcDepth, Nuanceur::CUintValue dstDepth,
+		                      Nuanceur::CBoolLvalue writeColor, Nuanceur::CBoolLvalue writeDepth);
+
+		//Alpha blending, color clamping, alpha correction (FBA) and keeping the
+		//frame buffer's alpha when the alpha test only lets RGB through
+		static void Blend(Nuanceur::CShaderBuilder&, const PIPELINE_CAPS&, Nuanceur::CInt4Value srcIColor, Nuanceur::CInt4Value dstIColor,
+		                  Nuanceur::CIntValue alphaFix, Nuanceur::CBoolValue writeAlpha, Nuanceur::CInt4Lvalue& finalIColor);
 
 		static std::vector<VkVertexInputAttributeDescription> GetVertexAttributes();
 		static VkPrimitiveTopology GetPrimitiveTopology(const PIPELINE_CAPS&);

@@ -25,6 +25,7 @@ using namespace GSH_Vulkan;
 #define DESCRIPTOR_LOCATION_IMAGE_SWIZZLETABLE_DEPTH 4
 #define DESCRIPTOR_LOCATION_IMAGE_INPUT_COLOR 5
 #define DESCRIPTOR_LOCATION_IMAGE_INPUT_DEPTH 6
+#define DESCRIPTOR_LOCATION_UNIFORM_MIPPARAMS 7
 
 #define DRAW_AREA_SIZE 2048
 #define MAX_VERTEX_COUNT 1024 * 512
@@ -211,14 +212,23 @@ void CDrawMobile::FlushVertices()
 	descriptorSetCaps.framebufferFormat = m_pipelineCaps.framebufferFormat;
 	descriptorSetCaps.depthbufferFormat = m_pipelineCaps.depthbufferFormat;
 	descriptorSetCaps.textureFormat = m_pipelineCaps.textureFormat;
+	descriptorSetCaps.textureUseDynamicMipLOD = m_pipelineCaps.textureUseDynamicMipLOD;
+	descriptorSetCaps.frameNumber = m_frameCommandBuffer->GetCurrentFrame();
 
 	auto descriptorSet = PrepareDescriptorSet(drawPipeline->descriptorSetLayout, descriptorSetCaps);
 
 	std::vector<uint32> descriptorDynamicOffsets;
 
+	//Ordering for dynamic offsets
+	static_assert(DESCRIPTOR_LOCATION_IMAGE_CLUT < DESCRIPTOR_LOCATION_UNIFORM_MIPPARAMS);
+
 	if(m_pipelineCaps.hasTexture && CGsPixelFormats::IsPsmIDTEX(m_pipelineCaps.textureFormat))
 	{
 		descriptorDynamicOffsets.push_back(m_clutBufferOffset);
+	}
+	if(m_pipelineCaps.hasTexture && m_pipelineCaps.textureUseDynamicMipLOD)
+	{
+		descriptorDynamicOffsets.push_back(m_mipParamsIndex * sizeof(DRAW_PIPELINE_MIPPARAMS_UNIFORMS));
 	}
 
 	m_context->device.vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, drawPipeline->pipelineLayout,
@@ -323,6 +333,10 @@ VkDescriptorSet CDrawMobile::PrepareDescriptorSet(VkDescriptorSetLayout descript
 		descriptorClutBufferInfo.buffer = m_context->clutBuffer;
 		descriptorClutBufferInfo.range = sizeof(uint32) * CGSHandler::CLUTENTRYCOUNT;
 
+		VkDescriptorBufferInfo descriptorMipParamsUniformInfo = {};
+		descriptorMipParamsUniformInfo.buffer = m_frames[caps.frameNumber].mipParamsBuffer;
+		descriptorMipParamsUniformInfo.range = sizeof(DRAW_PIPELINE_MIPPARAMS_UNIFORMS);
+
 		VkDescriptorImageInfo descriptorTexSwizzleTableImageInfo = {};
 		descriptorTexSwizzleTableImageInfo.imageView = m_context->GetSwizzleTable(caps.textureFormat);
 		descriptorTexSwizzleTableImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
@@ -395,6 +409,17 @@ VkDescriptorSet CDrawMobile::PrepareDescriptorSet(VkDescriptorSetLayout descript
 				writeSet.descriptorCount = 1;
 				writeSet.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
 				writeSet.pBufferInfo = &descriptorClutBufferInfo;
+				writes.push_back(writeSet);
+			}
+
+			if(caps.textureUseDynamicMipLOD)
+			{
+				auto writeSet = Framework::Vulkan::WriteDescriptorSet();
+				writeSet.dstSet = descriptorSet;
+				writeSet.dstBinding = DESCRIPTOR_LOCATION_UNIFORM_MIPPARAMS;
+				writeSet.descriptorCount = 1;
+				writeSet.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+				writeSet.pBufferInfo = &descriptorMipParamsUniformInfo;
 				writes.push_back(writeSet);
 			}
 		}
@@ -661,6 +686,16 @@ PIPELINE CDrawMobile::CreateDrawPipeline(const PIPELINE_CAPS& caps)
 				setLayoutBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 				setLayoutBindings.push_back(setLayoutBinding);
 			}
+
+			if(caps.textureUseDynamicMipLOD)
+			{
+				VkDescriptorSetLayoutBinding setLayoutBinding = {};
+				setLayoutBinding.binding = DESCRIPTOR_LOCATION_UNIFORM_MIPPARAMS;
+				setLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+				setLayoutBinding.descriptorCount = 1;
+				setLayoutBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+				setLayoutBindings.push_back(setLayoutBinding);
+			}
 		}
 
 		{
@@ -856,6 +891,13 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 		auto subpassColorInput = CSubpassInputUintValue(b.CreateSubpassInputUint(DESCRIPTOR_LOCATION_IMAGE_INPUT_COLOR, 0));
 		auto subpassDepthInput = CSubpassInputUintValue(b.CreateSubpassInputUint(DESCRIPTOR_LOCATION_IMAGE_INPUT_DEPTH, 1));
 
+		//Uniforms
+		auto mipParams0 = CInt4Lvalue(b.CreateUniformInt4("mipParams0", DESCRIPTOR_LOCATION_UNIFORM_MIPPARAMS));
+		auto mipParams1 = CInt4Lvalue(b.CreateUniformInt4("mipParams1", DESCRIPTOR_LOCATION_UNIFORM_MIPPARAMS));
+		auto mipParams2 = CInt4Lvalue(b.CreateUniformInt4("mipParams2", DESCRIPTOR_LOCATION_UNIFORM_MIPPARAMS));
+		auto mipParams3 = CInt4Lvalue(b.CreateUniformInt4("mipParams3", DESCRIPTOR_LOCATION_UNIFORM_MIPPARAMS));
+		auto mipParams4 = CFloat4Lvalue(b.CreateUniformFloat4("mipParams4", DESCRIPTOR_LOCATION_UNIFORM_MIPPARAMS));
+
 		//Push constants
 		auto fbDepthParams = CInt4Lvalue(b.CreateUniformInt4("fbDepthParams", Nuanceur::UNIFORM_UNIT_PUSHCONSTANT));
 		auto texParams0 = CInt4Lvalue(b.CreateUniformInt4("texParams0", Nuanceur::UNIFORM_UNIT_PUSHCONSTANT));
@@ -869,17 +911,6 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 		auto depthBufAddress = fbDepthParams->z();
 		auto depthBufWidth = fbDepthParams->w();
 
-		auto texBufAddress = texParams0->x();
-		auto texBufWidth = texParams0->y();
-		auto texSize = texParams0->zw();
-
-		auto texCsa = texParams1->y();
-		auto texA0 = ToFloat(texParams1->z()) / NewFloat(b, 255.f);
-		auto texA1 = ToFloat(texParams1->w()) / NewFloat(b, 255.f);
-
-		auto clampMin = texParams2->xy();
-		auto clampMax = texParams2->zw();
-
 		auto fbWriteMask = ToUint(alphaFbParams->x());
 		auto alphaFix = alphaFbParams->y();
 		auto alphaRef = alphaFbParams->z();
@@ -889,131 +920,16 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 		//TODO: Try vectorized shift
 		//auto imageColor = ToUint(inputColor * NewFloat4(b, 255.f, 255.f, 255.f, 255.f));
 
+		//While a render pass draws, GS memory holds what was there when it
+		//began: textures read from the frame buffer need no copy.
 		auto textureColor = CFloat4Lvalue(b.CreateVariableFloat("textureColor"));
-		textureColor = NewFloat4(b, 1, 1, 1, 1);
-
-		if(caps.hasTexture)
 		{
-			auto clampCoordinates =
-			    [&](CInt2Value textureIuv) {
-				    auto clampU = CDrawUtils::ClampTexCoord(b, caps.texClampU, textureIuv->x(), texSize->x(), clampMin->x(), clampMax->x());
-				    auto clampV = CDrawUtils::ClampTexCoord(b, caps.texClampV, textureIuv->y(), texSize->y(), clampMin->y(), clampMax->y());
-				    return NewInt2(clampU, clampV);
-			    };
-
-			auto getTextureColor =
-			    [&](CInt2Value textureIuv, CFloat4Lvalue& textureColor) {
-				    textureColor = CDrawUtils::GetTextureColor(b, caps.textureFormat, caps.clutFormat, textureIuv,
-				                                               memoryBuffer, clutBuffer, texSwizzleTable, texBufAddress, texBufWidth, texCsa);
-				    if(caps.textureHasAlpha)
-				    {
-					    CDrawUtils::ExpandAlpha(b, caps.textureFormat, caps.clutFormat, caps.textureBlackIsTransparent, textureColor, texA0, texA1);
-				    }
-			    };
-
-			auto textureSt = CFloat2Lvalue(b.CreateVariableFloat("textureSt"));
-			textureSt = inputTexCoord->xy() / inputTexCoord->zz();
-
-			if(caps.textureUseLinearFiltering)
-			{
-				//Linear Sampling
-				//-------------------------------------
-
-				auto textureLinearPos = CFloat2Lvalue(b.CreateVariableFloat("textureLinearPos"));
-				auto textureLinearAb = CFloat2Lvalue(b.CreateVariableFloat("textureLinearAb"));
-				auto textureIuv0 = CInt2Lvalue(b.CreateVariableInt("textureIuv0"));
-				auto textureIuv1 = CInt2Lvalue(b.CreateVariableInt("textureIuv1"));
-				auto textureColorA = CFloat4Lvalue(b.CreateVariableFloat("textureColorA"));
-				auto textureColorB = CFloat4Lvalue(b.CreateVariableFloat("textureColorB"));
-				auto textureColorC = CFloat4Lvalue(b.CreateVariableFloat("textureColorC"));
-				auto textureColorD = CFloat4Lvalue(b.CreateVariableFloat("textureColorD"));
-
-				textureLinearPos = (textureSt * ToFloat(texSize)) + NewFloat2(b, -0.5f, -0.5f);
-				textureLinearAb = Fract(textureLinearPos);
-
-				textureIuv0 = ToInt(textureLinearPos);
-				textureIuv1 = textureIuv0 + NewInt2(b, 1, 1);
-
-				auto textureClampIuv0 = clampCoordinates(textureIuv0);
-				auto textureClampIuv1 = clampCoordinates(textureIuv1);
-
-				getTextureColor(NewInt2(textureClampIuv0->x(), textureClampIuv0->y()), textureColorA);
-				getTextureColor(NewInt2(textureClampIuv1->x(), textureClampIuv0->y()), textureColorB);
-				getTextureColor(NewInt2(textureClampIuv0->x(), textureClampIuv1->y()), textureColorC);
-				getTextureColor(NewInt2(textureClampIuv1->x(), textureClampIuv1->y()), textureColorD);
-
-				auto factorA = (NewFloat(b, 1.0f) - textureLinearAb->x()) * (NewFloat(b, 1.0f) - textureLinearAb->y());
-				auto factorB = textureLinearAb->x() * (NewFloat(b, 1.0f) - textureLinearAb->y());
-				auto factorC = (NewFloat(b, 1.0f) - textureLinearAb->x()) * textureLinearAb->y();
-				auto factorD = textureLinearAb->x() * textureLinearAb->y();
-
-				textureColor =
-				    textureColorA * factorA->xxxx() +
-				    textureColorB * factorB->xxxx() +
-				    textureColorC * factorC->xxxx() +
-				    textureColorD * factorD->xxxx();
-			}
-			else
-			{
-				//Point Sampling
-				//------------------------------
-				auto texelPos = ToInt(textureSt * ToFloat(texSize));
-				auto clampTexPos = clampCoordinates(texelPos);
-				getTextureColor(clampTexPos, textureColor);
-			}
-
-			switch(caps.textureFunction)
-			{
-			case CGSHandler::TEX0_FUNCTION_MODULATE:
-				textureColor = textureColor * inputColor * NewFloat4(b, 2, 2, 2, 2);
-				textureColor = Clamp(textureColor, NewFloat4(b, 0, 0, 0, 0), NewFloat4(b, 1, 1, 1, 1));
-				if(!caps.textureHasAlpha)
-				{
-					textureColor = NewFloat4(textureColor->xyz(), inputColor->w());
-				}
-				break;
-			case CGSHandler::TEX0_FUNCTION_DECAL:
-				if(!caps.textureHasAlpha)
-				{
-					textureColor = NewFloat4(textureColor->xyz(), inputColor->w());
-				}
-				break;
-			case CGSHandler::TEX0_FUNCTION_HIGHLIGHT:
-			{
-				auto tempColor = (textureColor->xyz() * inputColor->xyz() * NewFloat3(b, 2, 2, 2)) + inputColor->www();
-				if(caps.textureHasAlpha)
-				{
-					textureColor = NewFloat4(tempColor, inputColor->w() + textureColor->w());
-				}
-				else
-				{
-					textureColor = NewFloat4(tempColor, inputColor->w());
-				}
-				textureColor = Clamp(textureColor, NewFloat4(b, 0, 0, 0, 0), NewFloat4(b, 1, 1, 1, 1));
-			}
-			break;
-			case CGSHandler::TEX0_FUNCTION_HIGHLIGHT2:
-			{
-				auto tempColor = (textureColor->xyz() * inputColor->xyz() * NewFloat3(b, 2, 2, 2)) + inputColor->www();
-				if(caps.textureHasAlpha)
-				{
-					textureColor = NewFloat4(tempColor, textureColor->w());
-				}
-				else
-				{
-					textureColor = NewFloat4(tempColor, inputColor->w());
-				}
-				textureColor = Clamp(textureColor, NewFloat4(b, 0, 0, 0, 0), NewFloat4(b, 1, 1, 1, 1));
-			}
-			break;
-			default:
-				assert(false);
-				break;
-			}
-		}
-		else
-		{
-			textureColor = inputColor->xyzw();
+			SOURCE_COLOR_INPUTS inputs = {
+			    inputColor, inputTexCoord, inputFog,
+			    memoryBuffer, clutBuffer, texSwizzleTable,
+			    texParams0, texParams1, texParams2, fogColor,
+			    mipParams0, mipParams1, mipParams2, mipParams3, mipParams4};
+			ComputeSourceColor(b, caps, inputs, textureColor);
 		}
 
 		auto writeColor = CBoolLvalue(b.CreateVariableBool("writeColor"));
@@ -1023,12 +939,6 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 		writeColor = NewBool(b, true);
 		writeDepth = NewBool(b, true);
 		writeAlpha = NewBool(b, true);
-
-		if(caps.hasFog)
-		{
-			auto fogMixColor = Mix(textureColor->xyz(), fogColor->xyz(), inputFog->xxx());
-			textureColor = NewFloat4(fogMixColor, textureColor->w());
-		}
 
 		auto screenPos = ToInt(inputPosition->xy());
 
@@ -1060,10 +970,6 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 
 		CDrawUtils::AlphaTest(b, caps.alphaTestFunction, caps.alphaTestFailAction, srcIColor, alphaRef,
 		                      writeColor, writeDepth, writeAlpha);
-
-		bool canDiscardAlpha =
-		    (caps.alphaTestFunction != CGSHandler::ALPHA_TEST_ALWAYS) &&
-		    (caps.alphaTestFailAction == CGSHandler::ALPHA_TEST_FAIL_RGBONLY);
 
 		//BeginInvocationInterlock(b);
 
@@ -1106,67 +1012,8 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 			CDrawUtils::DestinationAlphaTest(b, caps.framebufferFormat, caps.dstAlphaTestRef, dstPixel, writeColor, writeDepth);
 		}
 
-		auto depthTestResult = CBoolLvalue(b.CreateVariableBool("depthTestResult"));
-		switch(caps.depthTestFunction)
-		{
-		case CGSHandler::DEPTH_TEST_ALWAYS:
-			depthTestResult = NewBool(b, true);
-			break;
-		case CGSHandler::DEPTH_TEST_NEVER:
-			depthTestResult = NewBool(b, false);
-			break;
-		case CGSHandler::DEPTH_TEST_GEQUAL:
-			depthTestResult = srcDepth >= dstDepth;
-			break;
-		case CGSHandler::DEPTH_TEST_GREATER:
-			depthTestResult = srcDepth > dstDepth;
-			break;
-		}
-
-		BeginIf(b, !depthTestResult);
-		{
-			writeColor = NewBool(b, false);
-			writeDepth = NewBool(b, false);
-		}
-		EndIf(b);
-
-		if(caps.hasAlphaBlending)
-		{
-			//Blend
-			auto alphaA = CDrawUtils::GetAlphaABD(b, caps.alphaA, srcIColor, dstIColor);
-			auto alphaB = CDrawUtils::GetAlphaABD(b, caps.alphaB, srcIColor, dstIColor);
-			auto alphaC = CDrawUtils::GetAlphaC(b, caps.alphaC, srcIColor, dstIColor, alphaFix);
-			auto alphaD = CDrawUtils::GetAlphaABD(b, caps.alphaD, srcIColor, dstIColor);
-
-			auto blendedRGB = ShiftRightArithmetic((alphaA - alphaB) * alphaC, NewInt3(b, 7, 7, 7)) + alphaD;
-			auto blendedIColor = NewInt4(blendedRGB, srcIColor->w());
-			if(caps.colClamp)
-			{
-				finalIColor = Clamp(blendedIColor, NewInt4(b, 0, 0, 0, 0), NewInt4(b, 255, 255, 255, 255));
-			}
-			else
-			{
-				finalIColor = blendedIColor & NewInt4(b, 255, 255, 255, 255);
-			}
-		}
-		else
-		{
-			finalIColor = srcIColor->xyzw();
-		}
-
-		if(caps.fba)
-		{
-			finalIColor = NewInt4(finalIColor->xyz(), finalIColor->w() | NewInt(b, 0x80));
-		}
-
-		if(canDiscardAlpha)
-		{
-			BeginIf(b, !writeAlpha);
-			{
-				finalIColor = NewInt4(finalIColor->xyz(), dstIColor->w());
-			}
-			EndIf(b);
-		}
+		DepthTest(b, caps, srcDepth, dstDepth, writeColor, writeDepth);
+		Blend(b, caps, srcIColor, dstIColor, alphaFix, writeAlpha, finalIColor);
 
 		switch(caps.framebufferFormat)
 		{

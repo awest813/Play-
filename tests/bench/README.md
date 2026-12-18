@@ -12,7 +12,7 @@ running the benchmarks needs no MIPS toolchain.
 | `vu0_macro.elf` | VU0 macro mode (COP2): vertex transform with `vmula`/`vmadd` | runs flat out |
 | `gif_path3.elf` | DMA channel 2 and the GIF (path 3): 64 packets of 2000 sprites per frame | paced to vsync |
 | `vu1_xform.elf` | VIF1 DMA, UNPACK, a VU1 microprogram, XGKICK (path 1): 512 batches of 120 vertices per frame | paced to vsync |
-| `gs_scenes.elf` | GS features renderers implement differently: shading, depth, blending, alpha and destination alpha tests, 32 and 8 bit (CLUT) textures, filtering, wrapping, fog, masks, scissoring, local copies, a 16 bit frame buffer | paced to vsync |
+| `gs_scenes.elf` | GS features renderers implement differently: shading, depth, blending, alpha and destination alpha tests, 32 and 8 bit (CLUT) textures, filtering, wrapping, fog, masks, scissoring, local copies, mipmaps (per primitive, per pixel, fixed LOD), sprites textured from their own frame buffer, 16 bit, 24 bit and depth-format frame buffers | paced to vsync |
 
 `gs_scenes` is not a speed test. It draws the same frame every frame, so the
 GS memory it leaves can be compared between renderers: `playbench --gs vulkan
