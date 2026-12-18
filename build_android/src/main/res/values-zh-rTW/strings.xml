@@ -117,7 +117,7 @@
 
 	<string-array name="pref_emu_video_gs_handler_entries">
 		<item>OpenGL</item>
-		<item>Vulkan（實驗性）</item>
+		<item>Vulkan</item>
 	</string-array>
 
 	<string-array name="pref_emu_video_presentation_mode_entries">

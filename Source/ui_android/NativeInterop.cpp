@@ -22,6 +22,7 @@
 #include "NativeShared.h"
 #include "GSH_OpenGLAndroid.h"
 #include "GSH_VulkanAndroid.h"
+#include "../gs/GSH_Vulkan/GSH_VulkanDeviceInfo.h"
 #include "SH_OpenSL.h"
 #include "ui_shared/StatsManager.h"
 #include "com_virtualapplications_play_Bootable.h"
@@ -126,7 +127,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeIntero
 		CStatsManager::GetInstance().OnNewFrame(g_core->GetCpuUtilisation());
 	});
 #endif
-	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_VIDEO_GS_HANDLER, PREFERENCE_VALUE_VIDEO_GS_HANDLER_OPENGL);
+	//Vulkan by default: setupGsHandler falls back to OpenGL without a Vulkan device
+	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_VIDEO_GS_HANDLER, PREFERENCE_VALUE_VIDEO_GS_HANDLER_VULKAN);
 	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREF_AUDIO_ENABLEOUTPUT, true);
 	CGSH_OpenGL::RegisterPreferences();
 	g_currentGsHandlerId = -1;
@@ -208,6 +210,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_NativeIntero
 	}
 	auto gsHandler = g_core->GetVideoHandler();
 	int gsHandlerId = CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER);
+	if((gsHandlerId == PREFERENCE_VALUE_VIDEO_GS_HANDLER_VULKAN) && !GSH_Vulkan::CDeviceInfo::GetInstance().HasAvailableDevices())
+	{
+		//No Vulkan driver, or no device it can use
+		gsHandlerId = PREFERENCE_VALUE_VIDEO_GS_HANDLER_OPENGL;
+	}
 	bool recreateNeeded = (gsHandler == nullptr) || (g_currentGsHandlerId != gsHandlerId);
 	if(recreateNeeded)
 	{
