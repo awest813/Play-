@@ -13,6 +13,7 @@
 #include "GSH_VulkanTransferLocal.h"
 #include <vector>
 #include <map>
+#include <optional>
 #include <cstring>
 #include "../GSHandler.h"
 #include "../GsDebuggerInterface.h"
@@ -39,6 +40,7 @@ public:
 
 	void ProcessHostToLocalTransfer() override;
 	void ProcessLocalToHostTransfer() override;
+	void CompleteLocalToHostTransfer() override;
 	void ProcessLocalToLocalTransfer() override;
 	void ProcessClutTransfer(uint32, uint32) override;
 
@@ -108,43 +110,12 @@ private:
 		uint64 miptbp2 = 0;
 	};
 
-	struct LOCAL_TO_HOST_XFER_HISTORY
+	//A local to host transfer copied out of GS memory by a submission that may still be running
+	struct PENDING_READBACK
 	{
-		static constexpr int MAX_FRAME_COUNT = 16;
-		static constexpr int RECURRING_THRESHOLD = 4;
-
-		std::array<bool, MAX_FRAME_COUNT> used = {};
-		int frameCount = 0;
-
-		void Advance()
-		{
-			frameCount++;
-			if(frameCount == MAX_FRAME_COUNT)
-			{
-				memmove(used.data(), used.data() + 1, sizeof(bool) * MAX_FRAME_COUNT - 1);
-				frameCount--;
-				used[frameCount] = false;
-			}
-		}
-
-		void MarkUsed()
-		{
-			used[frameCount] = true;
-		}
-
-		bool IsRecurring() const
-		{
-			if(frameCount != (MAX_FRAME_COUNT - 1)) return false;
-			auto result = std::count_if(std::begin(used), std::end(used), [](bool used) { return used; });
-			return result >= RECURRING_THRESHOLD;
-		}
-
-		bool IsEmpty() const
-		{
-			if(frameCount != (MAX_FRAME_COUNT - 1)) return false;
-			auto result = std::count_if(std::begin(used), std::end(used), [](bool used) { return used; });
-			return result == 0;
-		}
+		uint64 submission = 0;
+		uint32 base = 0;
+		uint32 size = 0;
 	};
 
 	virtual void PresentBackbuffer() = 0;
@@ -283,7 +254,7 @@ private:
 	uint32 m_lastClutFillCacheIndex = -1;
 	uint32 m_lastClutFillPointer = 0;
 	std::vector<uint8> m_xferBuffer;
-	std::map<uint64, LOCAL_TO_HOST_XFER_HISTORY> m_xferHistory;
+	std::optional<PENDING_READBACK> m_pendingReadback;
 
 	//Optimization for Virtua Fighter 2, Sega Rally 95
 	float m_lastLineU = 0;

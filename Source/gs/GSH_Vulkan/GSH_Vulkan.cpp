@@ -1,7 +1,6 @@
 #include "GSH_Vulkan.h"
 #include <algorithm>
 #include <cstring>
-#include "std_experimental_map.h"
 #include "../GsPixelFormats.h"
 #include "../GsTransferRange.h"
 #include "Log.h"
@@ -326,6 +325,7 @@ void CGSH_Vulkan::ReleaseImpl()
 
 	delete[] m_memoryCache;
 	m_memoryCache = nullptr;
+	m_pendingReadback.reset();
 }
 
 void CGSH_Vulkan::ResetImpl()
@@ -388,12 +388,6 @@ void CGSH_Vulkan::FlipImpl(const DISPLAY_INFO& dispInfo)
 	}
 
 	PresentBackbuffer();
-	for(auto& xferHistoryPair : m_xferHistory)
-	{
-		xferHistoryPair.second.Advance();
-	}
-	std::experimental::erase_if(m_xferHistory,
-	                            [](const auto& xferTrackerPair) { return xferTrackerPair.second.IsEmpty(); });
 	CGSHandler::FlipImpl(dispInfo);
 }
 
@@ -716,7 +710,7 @@ void CGSH_Vulkan::CreateMemoryBuffer()
 	m_context->memoryBufferTransfer = Framework::Vulkan::CBuffer(m_context->device,
 	                                                             m_context->physicalDeviceMemoryProperties,
 	                                                             VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-	                                                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+	                                                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
 	                                                             RAMSIZE);
 	m_context->annotations.SetBufferName(m_context->memoryBufferTransfer, "GS Memory Transfer");
 }
@@ -1602,68 +1596,89 @@ void CGSH_Vulkan::ProcessHostToLocalTransfer()
 void CGSH_Vulkan::ProcessLocalToHostTransfer()
 {
 	bool readsEnabled = Play::Settings::Get(Play::Settings::GS_RAM_READS_ENABLED);
-	if(readsEnabled)
+	if(!readsEnabled) return;
+
+	//The EE reads a transfer before it starts another one
+	CompleteLocalToHostTransfer();
+
+	m_draw->FlushRenderPass();
+
+	auto bltBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
+	auto trxReg = make_convertible<TRXREG>(m_nReg[GS_REG_TRXREG]);
+	auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
+
+	auto [copyBase, copySize] = GsTransfer::GetSrcRange(bltBuf, trxReg, trxPos);
+
+	//Some games do that, example: Star Ocean 3
+	assert((copyBase + copySize) <= RAMSIZE);
+	if(copyBase >= RAMSIZE)
 	{
-		m_draw->FlushRenderPass();
-
-		auto bltBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
-		auto trxReg = make_convertible<TRXREG>(m_nReg[GS_REG_TRXREG]);
-		auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
-
-		m_xferHistory.insert(std::make_pair(bltBuf, LOCAL_TO_HOST_XFER_HISTORY{}));
-		auto transfer = m_xferHistory.find(bltBuf);
-		transfer->second.MarkUsed();
-
-		auto [copyBase, copySize] = GsTransfer::GetSrcRange(bltBuf, trxReg, trxPos);
-
-		//Some games do that, example: Star Ocean 3
-		assert((copyBase + copySize) <= RAMSIZE);
-		if(copyBase >= RAMSIZE)
-		{
-			//Huh, something really wierd happened
-			return;
-		}
-		if((copyBase + copySize) > RAMSIZE)
-		{
-			copySize = RAMSIZE - copyBase;
-		}
-
-		auto& srcBuffer = m_context->memoryBuffer;
-		auto& dstBuffer = m_context->memoryBufferTransfer;
-
-		auto commandBuffer = m_frameCommandBuffer->GetCommandBuffer();
-
-		{
-			auto memoryBarrier = Framework::Vulkan::MemoryBarrier();
-			memoryBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-			memoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-
-			m_context->device.vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,
-			                                       0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
-		}
-
-		{
-			VkBufferCopy bufferCopy = {};
-			bufferCopy.size = copySize;
-			bufferCopy.dstOffset = copyBase;
-			bufferCopy.srcOffset = copyBase;
-			m_context->device.vkCmdCopyBuffer(commandBuffer, srcBuffer, dstBuffer, 1, &bufferCopy);
-		}
-
-		if(!transfer->second.IsRecurring())
-		{
-			m_frameCommandBuffer->Flush();
-			m_context->device.vkQueueWaitIdle(m_context->queue);
-		}
-
-		void* bufferPtr = nullptr;
-		auto result = m_context->device.vkMapMemory(m_context->device, dstBuffer.GetMemory(), copyBase, copySize, 0, &bufferPtr);
-		CHECKVULKANERROR(result);
-
-		memcpy(m_memoryCache + copyBase, bufferPtr, copySize);
-
-		m_context->device.vkUnmapMemory(m_context->device, dstBuffer.GetMemory());
+		//Huh, something really wierd happened
+		return;
 	}
+	if((copyBase + copySize) > RAMSIZE)
+	{
+		copySize = RAMSIZE - copyBase;
+	}
+
+	auto& srcBuffer = m_context->memoryBuffer;
+	auto& dstBuffer = m_context->memoryBufferTransfer;
+
+	auto commandBuffer = m_frameCommandBuffer->GetCommandBuffer();
+
+	{
+		auto memoryBarrier = Framework::Vulkan::MemoryBarrier();
+		memoryBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+		memoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+
+		m_context->device.vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+		                                       0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
+	}
+
+	{
+		VkBufferCopy bufferCopy = {};
+		bufferCopy.size = copySize;
+		bufferCopy.dstOffset = copyBase;
+		bufferCopy.srcOffset = copyBase;
+		m_context->device.vkCmdCopyBuffer(commandBuffer, srcBuffer, dstBuffer, 1, &bufferCopy);
+	}
+
+	{
+		auto memoryBarrier = Framework::Vulkan::MemoryBarrier();
+		memoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		memoryBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+
+		m_context->device.vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+		                                       0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
+	}
+
+	//Submit now so that the GPU works while the EE runs up to its read of the
+	//data, but only wait for the copy when the EE reads (CompleteLocalToHostTransfer)
+	PENDING_READBACK readback;
+	readback.submission = m_frameCommandBuffer->GetNextSubmission();
+	readback.base = copyBase;
+	readback.size = copySize;
+	m_pendingReadback = readback;
+	m_frameCommandBuffer->Flush();
+}
+
+void CGSH_Vulkan::CompleteLocalToHostTransfer()
+{
+	if(!m_pendingReadback) return;
+	auto readback = *m_pendingReadback;
+	m_pendingReadback.reset();
+
+	m_frameCommandBuffer->WaitForSubmission(readback.submission);
+
+	auto& dstBuffer = m_context->memoryBufferTransfer;
+
+	void* bufferPtr = nullptr;
+	auto result = m_context->device.vkMapMemory(m_context->device, dstBuffer.GetMemory(), readback.base, readback.size, 0, &bufferPtr);
+	CHECKVULKANERROR(result);
+
+	memcpy(m_memoryCache + readback.base, bufferPtr, readback.size);
+
+	m_context->device.vkUnmapMemory(m_context->device, dstBuffer.GetMemory());
 }
 
 void CGSH_Vulkan::ProcessLocalToLocalTransfer()
@@ -1747,6 +1762,9 @@ void CGSH_Vulkan::TransferWrite(const uint8* imageData, uint32 length)
 
 void CGSH_Vulkan::WriteBackMemoryCache()
 {
+	//The cache being written back is the whole of GS memory: a readback still
+	//under way would land on top of it
+	m_pendingReadback.reset();
 	m_frameCommandBuffer->Flush();
 	m_context->device.vkQueueWaitIdle(m_context->queue);
 
@@ -1761,6 +1779,8 @@ void CGSH_Vulkan::WriteBackMemoryCache()
 
 void CGSH_Vulkan::SyncMemoryCache()
 {
+	//Reading the whole of GS memory below supersedes a readback under way
+	m_pendingReadback.reset();
 	m_frameCommandBuffer->Flush();
 	m_context->device.vkQueueWaitIdle(m_context->queue);
 

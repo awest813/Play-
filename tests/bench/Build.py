@@ -13,7 +13,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "src")
-PROGRAMS = ["ee_int", "ee_fpu", "vu0_macro", "gif_path3", "vu1_xform", "gs_scenes"]
+PROGRAMS = ["ee_int", "ee_fpu", "vu0_macro", "gif_path3", "vu1_xform", "gs_scenes", "gs_readback"]
 CFLAGS = [
 	"-march=r5900", "-mabi=32", "-mhard-float", "-msingle-float",
 	"-O2", "-ffreestanding", "-fno-pic", "-mno-abicalls", "-G0",

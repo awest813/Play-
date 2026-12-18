@@ -923,6 +923,7 @@ void CGSHandler::FeedImageDataImpl(const uint8* imageData, uint32 length)
 
 void CGSHandler::ReadImageDataImpl(void* ptr, uint32 size)
 {
+	CompleteLocalToHostTransfer();
 	assert(m_trxCtx.nSize != 0);
 	assert(m_trxCtx.nSize == size);
 	auto bltBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);

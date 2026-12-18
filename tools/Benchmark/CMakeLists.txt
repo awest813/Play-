@@ -47,6 +47,19 @@ if(Vulkan_FOUND AND NOT EMSCRIPTEN)
 		)
 		set_tests_properties(VulkanUpscaling PROPERTIES SKIP_RETURN_CODE 77)
 	endif()
+
+	# GS readback returns this frame's data on both draw paths: the program
+	# exits early on stale data. Run past the 16 frames that the renderer once
+	# needed to see before it stopped waiting for transfers.
+	add_test(NAME VulkanReadback
+		COMMAND playbench --gs vulkan --warmup 0 --frames 40 --timeout 120
+			${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_readback.elf
+	)
+	add_test(NAME VulkanReadbackBasic
+		COMMAND playbench --gs vulkan --setting renderer.vulkan.basicfeatures=true --warmup 0 --frames 40 --timeout 120
+			${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_readback.elf
+	)
+	set_tests_properties(VulkanReadback VulkanReadbackBasic PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # Smoke test: every benchmark program boots and runs for a few frames.

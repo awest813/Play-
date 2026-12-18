@@ -927,6 +927,9 @@ public:
 	void Release();
 	virtual void ProcessHostToLocalTransfer() = 0;
 	virtual void ProcessLocalToHostTransfer() = 0;
+	//A renderer that copies GS memory out asynchronously finishes the copy here,
+	//before the EE reads the transfer's data from the memory cache
+	virtual void CompleteLocalToHostTransfer(){};
 	virtual void ProcessLocalToLocalTransfer() = 0;
 	virtual void ProcessClutTransfer(uint32, uint32) = 0;
 	void Flip(uint32 = 0);

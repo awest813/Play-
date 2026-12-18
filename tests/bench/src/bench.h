@@ -38,6 +38,9 @@ static inline void dma_wait(u32 chcr)
    normal mode, and waits until the transfer has finished. */
 static inline void dma_send(u32 chcr, u32 madr, u32 qwc_reg, const void* data, u32 qwc)
 {
+	/* The channel reads memory behind the compiler's back: the packet's
+	   stores must not be dropped or moved past the start */
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	REG32(madr) = (u32)data;
 	REG32(qwc_reg) = qwc;
 	REG32(chcr) = CHCR_START | CHCR_FROM_MEMORY;

@@ -1,5 +1,6 @@
 #include "GSH_VulkanFrameCommandBuffer.h"
 #include "vulkan/StructDefs.h"
+#include <cassert>
 
 using namespace GSH_Vulkan;
 
@@ -41,12 +42,13 @@ void CFrameCommandBuffer::UnregisterWriter(IFrameCommandBufferWriter* writer)
 
 void CFrameCommandBuffer::BeginFrame()
 {
-	const auto& frame = m_frames[m_currentFrame];
+	auto& frame = m_frames[m_currentFrame];
 
 	auto result = VK_SUCCESS;
 
 	result = m_context->device.vkWaitForFences(m_context->device, 1, &frame.execCompleteFence, VK_TRUE, UINT64_MAX);
 	CHECKVULKANERROR(result);
+	frame.submission = 0;
 
 	result = m_context->device.vkResetFences(m_context->device, 1, &frame.execCompleteFence);
 	CHECKVULKANERROR(result);
@@ -68,7 +70,8 @@ void CFrameCommandBuffer::EndFrame()
 	}
 
 	auto result = VK_SUCCESS;
-	const auto& frame = m_frames[m_currentFrame];
+	auto& frame = m_frames[m_currentFrame];
+	frame.submission = ++m_submissionCount;
 
 	result = m_context->device.vkEndCommandBuffer(frame.commandBuffer);
 	CHECKVULKANERROR(result);
@@ -96,6 +99,30 @@ void CFrameCommandBuffer::Flush()
 	EndFrame();
 	BeginFrame();
 	m_flushCount++;
+}
+
+uint64 CFrameCommandBuffer::GetNextSubmission() const
+{
+	return m_submissionCount + 1;
+}
+
+void CFrameCommandBuffer::WaitForSubmission(uint64 submission)
+{
+	assert(submission != 0);
+	if(submission > m_submissionCount)
+	{
+		Flush();
+	}
+	for(const auto& frame : m_frames)
+	{
+		//A slot that moved on to a later submission waited for this one before
+		if(frame.submission == submission)
+		{
+			auto result = m_context->device.vkWaitForFences(m_context->device, 1, &frame.execCompleteFence, VK_TRUE, UINT64_MAX);
+			CHECKVULKANERROR(result);
+			break;
+		}
+	}
 }
 
 uint32 CFrameCommandBuffer::GetFlushCount() const

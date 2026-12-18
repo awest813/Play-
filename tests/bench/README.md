@@ -13,12 +13,15 @@ running the benchmarks needs no MIPS toolchain.
 | `gif_path3.elf` | DMA channel 2 and the GIF (path 3): 64 packets of 2000 sprites per frame | paced to vsync |
 | `vu1_xform.elf` | VIF1 DMA, UNPACK, a VU1 microprogram, XGKICK (path 1): 512 batches of 120 vertices per frame | paced to vsync |
 | `gs_scenes.elf` | GS features renderers implement differently: shading, depth, blending, alpha and destination alpha tests, 32 and 8 bit (CLUT) textures, filtering, wrapping, fog, masks, scissoring, local copies, mipmaps (per primitive, per pixel, fixed LOD), sprites textured from their own frame buffer, 16 bit, 24 bit and depth-format frame buffers | paced to vsync |
+| `gs_readback.elf` | GS readback: draws 48 large sprites and a small one whose colour encodes the frame number, then reads the small one back through VIF1 (local to host transfer) and exits if the colour is not this frame's | paced to vsync |
 
 `gs_scenes` is not a speed test. It draws the same frame every frame, so the
 GS memory it leaves can be compared between renderers: `playbench --gs vulkan
 --gs-ram-hash 4` prints a hash of GS memory at frame 4, and
 `tools/Benchmark/CompareVulkanPaths.py` (the `VulkanDrawPaths` test) checks that
-the Vulkan renderer's two draw paths agree on it.
+the Vulkan renderer's two draw paths agree on it. `gs_readback` is a test as
+well: the `VulkanReadback` tests run it on both draw paths and fail if it exits
+early on stale data.
 
 "Flat out" programs never wait, so the EE is always busy and frames per second
 measure how fast the recompiler runs EE code. "Paced" programs do a fixed amount

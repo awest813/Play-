@@ -30,6 +30,13 @@ namespace GSH_Vulkan
 		void EndFrame();
 		void Flush();
 
+		//Submissions are numbered from 1, in order. The commands being recorded
+		//will be part of the next one.
+		uint64 GetNextSubmission() const;
+		//Waits until a submission has executed, submitting the commands being
+		//recorded first if they are part of it.
+		void WaitForSubmission(uint64);
+
 		uint32 GetFlushCount() const;
 		void ResetFlushCount();
 
@@ -41,6 +48,8 @@ namespace GSH_Vulkan
 		{
 			VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
 			VkFence execCompleteFence = VK_NULL_HANDLE;
+			//Submission that execCompleteFence signals, 0 if it has been waited for
+			uint64 submission = 0;
 		};
 
 		ContextPtr m_context;
@@ -49,6 +58,7 @@ namespace GSH_Vulkan
 
 		FRAMECONTEXT m_frames[MAX_FRAMES];
 		uint32 m_currentFrame = 0;
+		uint64 m_submissionCount = 0;
 
 		uint32 m_flushCount = 0;
 	};
