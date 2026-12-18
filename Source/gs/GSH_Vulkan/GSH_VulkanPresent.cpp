@@ -9,6 +9,7 @@ using namespace GSH_Vulkan;
 
 #define DESCRIPTOR_LOCATION_BUFFER_MEMORY 0
 #define DESCRIPTOR_LOCATION_IMAGE_SWIZZLETABLE 2
+#define DESCRIPTOR_LOCATION_IMAGE_SCALED 3
 
 //Module responsible for presenting frame buffer to surface
 
@@ -55,7 +56,7 @@ void CPresent::SetPresentationViewport(const CGSHandler::PRESENTATION_VIEWPORT& 
 	m_presentationViewport = presentationViewport;
 }
 
-void CPresent::DoPresent(const CGSHandler::DISPLAY_INFO& dispInfo)
+void CPresent::DoPresent(const CGSHandler::DISPLAY_INFO& dispInfo, const LAYER_SOURCE* layerSources)
 {
 	auto result = VK_SUCCESS;
 
@@ -87,7 +88,7 @@ void CPresent::DoPresent(const CGSHandler::DISPLAY_INFO& dispInfo)
 	}
 	if(result != VK_SUBOPTIMAL_KHR) CHECKVULKANERROR(result);
 
-	UpdateBackbuffer(imageIndex, swapChainSemaphores, dispInfo);
+	UpdateBackbuffer(imageIndex, swapChainSemaphores, dispInfo, layerSources);
 
 	//Queue present
 	{
@@ -108,7 +109,8 @@ void CPresent::DoPresent(const CGSHandler::DISPLAY_INFO& dispInfo)
 	}
 }
 
-void CPresent::UpdateBackbuffer(uint32 imageIndex, const SWAPCHAIN_SEMAPHORES& swapChainSemaphores, const CGSHandler::DISPLAY_INFO& dispInfo)
+void CPresent::UpdateBackbuffer(uint32 imageIndex, const SWAPCHAIN_SEMAPHORES& swapChainSemaphores, const CGSHandler::DISPLAY_INFO& dispInfo,
+                                const LAYER_SOURCE* layerSources)
 {
 	auto result = VK_SUCCESS;
 
@@ -168,14 +170,23 @@ void CPresent::UpdateBackbuffer(uint32 imageIndex, const SWAPCHAIN_SEMAPHORES& s
 		m_context->device.vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 	}
 
-	for(const auto& dispLayer : dispInfo.layers)
+	for(uint32 layerIndex = 0; layerIndex < CGSHandler::DISPLAY_INFO::MAX_LAYERS; layerIndex++)
 	{
+		const auto& dispLayer = dispInfo.layers[layerIndex];
 		if(!dispLayer.enabled) continue;
+
+		LAYER_SOURCE layerSource;
+		if(layerSources)
+		{
+			layerSource = layerSources[layerIndex];
+		}
+		bool fromImage = (layerSource.imageView != VK_NULL_HANDLE);
 
 		float blendAlpha = std::min(static_cast<float>(dispLayer.constantAlpha) * 2.f / 255.f, 1.f);
 
 		auto caps = make_convertible<PIPELINE_CAPS>(0);
 		caps.bufPsm = dispLayer.psm;
+		caps.fromImage = fromImage;
 		if(dispLayer.useConstantAlpha)
 		{
 			caps.blendMode = (blendAlpha != 1.0f) ? BLEND_MODE_CST_ALPHA : BLEND_MODE_NONE;
@@ -193,7 +204,8 @@ void CPresent::UpdateBackbuffer(uint32 imageIndex, const SWAPCHAIN_SEMAPHORES& s
 		}
 
 		PRESENT_PARAMS presentParams = {};
-		presentParams.bufAddress = dispLayer.bufPtr;
+		//The image variant has no use for the address: it takes the scale
+		presentParams.bufAddress = fromImage ? layerSource.scale : dispLayer.bufPtr;
 		presentParams.bufWidth = dispLayer.bufWidth;
 		presentParams.dispWidth = dispInfo.width;
 		presentParams.dispHeight = dispInfo.height;
@@ -202,7 +214,8 @@ void CPresent::UpdateBackbuffer(uint32 imageIndex, const SWAPCHAIN_SEMAPHORES& s
 		presentParams.layerWidth = dispLayer.width;
 		presentParams.layerHeight = dispLayer.height;
 
-		auto descriptorSet = PrepareDescriptorSet(drawPipeline->descriptorSetLayout, dispLayer.psm);
+		auto descriptorSet = fromImage ? PrepareImageDescriptorSet(drawPipeline->descriptorSetLayout, layerSource.imageView)
+		                               : PrepareDescriptorSet(drawPipeline->descriptorSetLayout, dispLayer.psm);
 
 		m_context->device.vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, drawPipeline->pipelineLayout,
 		                                          0, 1, &descriptorSet, 0, nullptr);
@@ -335,6 +348,52 @@ VkDescriptorSet CPresent::PrepareDescriptorSet(VkDescriptorSetLayout descriptorS
 	m_descriptorSetCache.insert(std::make_pair(bufPsm, descriptorSet));
 
 	return descriptorSet;
+}
+
+VkDescriptorSet CPresent::PrepareImageDescriptorSet(VkDescriptorSetLayout descriptorSetLayout, VkImageView imageView)
+{
+	auto key = std::make_pair(descriptorSetLayout, imageView);
+	auto descriptorSetIterator = m_imageDescriptorSetCache.find(key);
+	if(descriptorSetIterator != std::end(m_imageDescriptorSetCache))
+	{
+		return descriptorSetIterator->second;
+	}
+
+	VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+
+	{
+		auto setAllocateInfo = Framework::Vulkan::DescriptorSetAllocateInfo();
+		setAllocateInfo.descriptorPool = m_context->descriptorPool;
+		setAllocateInfo.descriptorSetCount = 1;
+		setAllocateInfo.pSetLayouts = &descriptorSetLayout;
+
+		auto result = m_context->device.vkAllocateDescriptorSets(m_context->device, &setAllocateInfo, &descriptorSet);
+		CHECKVULKANERROR(result);
+	}
+
+	{
+		VkDescriptorImageInfo imageInfo = {};
+		imageInfo.imageView = imageView;
+		imageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+		auto writeSet = Framework::Vulkan::WriteDescriptorSet();
+		writeSet.dstSet = descriptorSet;
+		writeSet.dstBinding = DESCRIPTOR_LOCATION_IMAGE_SCALED;
+		writeSet.descriptorCount = 1;
+		writeSet.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+		writeSet.pImageInfo = &imageInfo;
+
+		m_context->device.vkUpdateDescriptorSets(m_context->device, 1, &writeSet, 0, nullptr);
+	}
+
+	m_imageDescriptorSetCache.emplace(key, descriptorSet);
+	return descriptorSet;
+}
+
+void CPresent::ForgetImageView(VkImageView imageView)
+{
+	std::erase_if(m_imageDescriptorSetCache,
+	              [imageView](const auto& entry) { return entry.first.second == imageView; });
 }
 
 void CPresent::CreateSwapChain()
@@ -527,6 +586,16 @@ PIPELINE CPresent::CreateDrawPipeline(const PIPELINE_CAPS& caps)
 	{
 		std::vector<VkDescriptorSetLayoutBinding> setLayoutBindings;
 
+		if(caps.fromImage)
+		{
+			VkDescriptorSetLayoutBinding setLayoutBinding = {};
+			setLayoutBinding.binding = DESCRIPTOR_LOCATION_IMAGE_SCALED;
+			setLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+			setLayoutBinding.descriptorCount = 1;
+			setLayoutBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+			setLayoutBindings.push_back(setLayoutBinding);
+		}
+		else
 		{
 			VkDescriptorSetLayoutBinding setLayoutBinding = {};
 			setLayoutBinding.binding = DESCRIPTOR_LOCATION_BUFFER_MEMORY;
@@ -536,6 +605,7 @@ PIPELINE CPresent::CreateDrawPipeline(const PIPELINE_CAPS& caps)
 			setLayoutBindings.push_back(setLayoutBinding);
 		}
 
+		if(!caps.fromImage)
 		{
 			VkDescriptorSetLayoutBinding setLayoutBinding = {};
 			setLayoutBinding.binding = DESCRIPTOR_LOCATION_IMAGE_SWIZZLETABLE;
@@ -724,40 +794,67 @@ Framework::Vulkan::CShaderModule CPresent::CreateFragmentShader(const PIPELINE_C
 		auto inputTexCoord = CFloat4Lvalue(b.CreateInput(Nuanceur::SEMANTIC_TEXCOORD));
 
 		auto outputColor = CFloat4Lvalue(b.CreateOutput(Nuanceur::SEMANTIC_SYSTEM_COLOR));
-		auto memoryBuffer = CArrayUintValue(b.CreateUniformArrayUint("memoryBuffer", DESCRIPTOR_LOCATION_BUFFER_MEMORY));
-		auto swizzleTable = CImageUint2DValue(b.CreateImage2DUint(DESCRIPTOR_LOCATION_IMAGE_SWIZZLETABLE));
 
 		auto presentBufParams = CInt4Lvalue(b.CreateUniformInt4("presentBufParams", Nuanceur::UNIFORM_UNIT_PUSHCONSTANT));
 		auto presentRectParams = CInt4Lvalue(b.CreateUniformInt4("presentRectParams", Nuanceur::UNIFORM_UNIT_PUSHCONSTANT));
-		auto bufAddress = presentBufParams->x();
-		auto bufWidth = presentBufParams->y();
 		auto layerSize = presentRectParams->zw();
 
-		auto screenPos = ToInt(inputTexCoord->xy() * ToFloat(layerSize));
+		if(caps.fromImage)
+		{
+			//An upscaled image of the buffer, holding its pixels as memory would
+			auto scaledImage = CImageUint2DValue(b.CreateImage2DUint(DESCRIPTOR_LOCATION_IMAGE_SCALED));
+			auto scale = presentBufParams->x();
+			auto imageSize = layerSize * NewInt2(scale, scale);
+			auto imagePos = ToInt(inputTexCoord->xy() * ToFloat(imageSize));
+			auto imageColor = Load(scaledImage, imagePos)->x();
+			switch(caps.bufPsm)
+			{
+			default:
+				assert(false);
+				[[fallthrough]];
+			case CGSHandler::PSMCT32:
+			case CGSHandler::PSMCT24:
+				outputColor = CMemoryUtils::PSM32ToVec4(b, imageColor);
+				break;
+			case CGSHandler::PSMCT16:
+			case CGSHandler::PSMCT16S:
+				outputColor = CMemoryUtils::PSM16ToVec4(b, imageColor);
+				break;
+			}
+		}
+		else
+		{
+			auto memoryBuffer = CArrayUintValue(b.CreateUniformArrayUint("memoryBuffer", DESCRIPTOR_LOCATION_BUFFER_MEMORY));
+			auto swizzleTable = CImageUint2DValue(b.CreateImage2DUint(DESCRIPTOR_LOCATION_IMAGE_SWIZZLETABLE));
+			auto bufAddress = presentBufParams->x();
+			auto bufWidth = presentBufParams->y();
 
-		switch(caps.bufPsm)
-		{
-		default:
-			assert(false);
-			[[fallthrough]];
-		case CGSHandler::PSMCT32:
-		case CGSHandler::PSMCT24:
-		{
-			auto address = CMemoryUtils::GetPixelAddress<CGsPixelFormats::STORAGEPSMCT32>(
-			    b, swizzleTable, bufAddress, bufWidth, screenPos);
-			auto imageColor = CMemoryUtils::Memory_Read32(b, memoryBuffer, address);
-			outputColor = CMemoryUtils::PSM32ToVec4(b, imageColor);
-		}
-		break;
-		case CGSHandler::PSMCT16:
-		case CGSHandler::PSMCT16S:
-		{
-			auto address = CMemoryUtils::GetPixelAddress<CGsPixelFormats::STORAGEPSMCT16>(
-			    b, swizzleTable, bufAddress, bufWidth, screenPos);
-			auto imageColor = CMemoryUtils::Memory_Read16(b, memoryBuffer, address);
-			outputColor = CMemoryUtils::PSM16ToVec4(b, imageColor);
-		}
-		break;
+			auto screenPos = ToInt(inputTexCoord->xy() * ToFloat(layerSize));
+
+			switch(caps.bufPsm)
+			{
+			default:
+				assert(false);
+				[[fallthrough]];
+			case CGSHandler::PSMCT32:
+			case CGSHandler::PSMCT24:
+			{
+				auto address = CMemoryUtils::GetPixelAddress<CGsPixelFormats::STORAGEPSMCT32>(
+				    b, swizzleTable, bufAddress, bufWidth, screenPos);
+				auto imageColor = CMemoryUtils::Memory_Read32(b, memoryBuffer, address);
+				outputColor = CMemoryUtils::PSM32ToVec4(b, imageColor);
+			}
+			break;
+			case CGSHandler::PSMCT16:
+			case CGSHandler::PSMCT16S:
+			{
+				auto address = CMemoryUtils::GetPixelAddress<CGsPixelFormats::STORAGEPSMCT16>(
+				    b, swizzleTable, bufAddress, bufWidth, screenPos);
+				auto imageColor = CMemoryUtils::Memory_Read16(b, memoryBuffer, address);
+				outputColor = CMemoryUtils::PSM16ToVec4(b, imageColor);
+			}
+			break;
+			}
 		}
 	}
 

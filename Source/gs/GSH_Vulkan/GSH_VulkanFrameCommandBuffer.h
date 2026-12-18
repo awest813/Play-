@@ -24,6 +24,7 @@ namespace GSH_Vulkan
 		~CFrameCommandBuffer();
 
 		void RegisterWriter(IFrameCommandBufferWriter*);
+		void UnregisterWriter(IFrameCommandBufferWriter*);
 
 		void BeginFrame();
 		void EndFrame();

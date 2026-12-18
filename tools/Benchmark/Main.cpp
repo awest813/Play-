@@ -1,6 +1,7 @@
 //playbench: runs a PS2 program headless with the frame limiter off and reports
 //how fast the emulator runs it. See tests/bench/README.md.
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -22,6 +23,7 @@
 #include "gs/GSH_Vulkan/GSH_VulkanDeviceInfo.h"
 #endif
 #include "StdStream.h"
+#include "bitmap/BMP.h"
 #include "xxhash.h"
 #include "sound/SoundHandler.h"
 
@@ -55,6 +57,7 @@ namespace
 		std::string gsHandler = "null";
 		uint32 gsRamHashFrame = 0; //0: no hash
 		fs::path gsRamDumpPath;
+		fs::path screenshotPath;
 	};
 
 	//Exit code when the renderer asked for can't run here (no Vulkan device).
@@ -289,6 +292,8 @@ namespace
 		printf("\t--gs-ram-hash <frame>\tPrints a hash of GS memory as drawn at the start of that frame,\n");
 		printf("\t\t\t\tto compare renderers (frame 1 is the first).\n");
 		printf("\t--gs-ram-dump <path>\tAlso writes GS memory at that frame to <path>.\n");
+		printf("\t--screenshot <path>\tAlso writes the image shown by that flip, as the renderer\n");
+		printf("\t\t\t\tdraws it (upscaled, if it upscales), to <path> as a BMP.\n");
 	}
 
 	bool ParseUint(const char* text, uint32& value)
@@ -342,6 +347,10 @@ namespace
 			{
 				if(!ParseUint(argv[++i], options.gsRamHashFrame) || options.gsRamHashFrame == 0) return false;
 			}
+			else if(arg == "--screenshot" && hasValue)
+			{
+				options.screenshotPath = argv[++i];
+			}
 			else if(arg == "--gs-ram-dump" && hasValue)
 			{
 				options.gsRamDumpPath = argv[++i];
@@ -361,6 +370,7 @@ namespace
 		}
 		if(options.programPath.empty()) return false;
 		if(!options.gsRamDumpPath.empty() && (options.gsRamHashFrame == 0)) return false;
+		if(!options.screenshotPath.empty() && (options.gsRamHashFrame == 0)) return false;
 		auto extension = options.programPath.extension().string();
 		for(auto& c : extension)
 			c = static_cast<char>(tolower(c));
@@ -443,6 +453,32 @@ namespace
 			}
 			counter.OnNewFrame();
 		});
+		//Flips are counted on the GS thread: which flip is taken doesn't depend
+		//on how far behind the emulation thread the GS thread runs.
+		uint32 flipNumber = 0;
+		std::atomic<bool> screenshotTaken = false;
+		std::string screenshotError;
+		CGSHandler::FlipCompleteEvent::Connection flipConnection;
+		if(!options.screenshotPath.empty())
+		{
+			auto gsHandler = core.GetVideoHandler();
+			flipConnection = gsHandler->OnFlipComplete.Connect([&, gsHandler]() {
+				flipNumber++;
+				if(flipNumber != options.gsRamHashFrame) return;
+				try
+				{
+					auto bitmap = gsHandler->GetScreenshot();
+					if(bitmap.IsEmpty()) throw std::runtime_error("nothing was displayed");
+					Framework::CStdStream output(options.screenshotPath.string().c_str(), "wb");
+					Framework::CBMP::WriteBitmap(bitmap, output);
+				}
+				catch(const std::exception& exception)
+				{
+					screenshotError = exception.what();
+				}
+				screenshotTaken = true;
+			});
+		}
 		auto exitConnection = core.OnProgramExit.Connect(
 		    [&]() { counter.Finish("the program exited before the measurement was over"); });
 
@@ -484,6 +520,19 @@ namespace
 				return 1;
 			}
 			printf("gs_ram_hash frame %u: %016llx\n", options.gsRamHashFrame, static_cast<unsigned long long>(*gsRamHash));
+		}
+		if(!options.screenshotPath.empty())
+		{
+			if(!screenshotTaken)
+			{
+				printf("Error: the run ended before flip %u.\n", options.gsRamHashFrame);
+				return 1;
+			}
+			if(!screenshotError.empty())
+			{
+				printf("Error: failed to take a screenshot: %s\n", screenshotError.c_str());
+				return 1;
+			}
 		}
 		if(!options.jsonPath.empty())
 		{

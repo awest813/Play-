@@ -40,6 +40,8 @@ add_library(gsh_vulkan STATIC
 	GSH_VulkanDrawDesktop.h
 	GSH_VulkanDrawMobile.cpp
 	GSH_VulkanDrawMobile.h
+	GSH_VulkanDrawScaled.cpp
+	GSH_VulkanDrawScaled.h
 	GSH_VulkanDrawUtils.cpp
 	GSH_VulkanDrawUtils.h
 	GSH_VulkanFrameCommandBuffer.cpp

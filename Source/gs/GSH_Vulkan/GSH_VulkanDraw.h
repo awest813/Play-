@@ -101,9 +101,34 @@ namespace GSH_Vulkan
 		virtual void SetScissor(uint32, uint32, uint32, uint32);
 		void SetMemoryCopyParams(uint32, uint32);
 
-		void AddVertices(const PRIM_VERTEX*, const PRIM_VERTEX*);
+		virtual void AddVertices(const PRIM_VERTEX*, const PRIM_VERTEX*);
 		virtual void FlushVertices() = 0;
 		virtual void FlushRenderPass() = 0;
+
+		//What a batch of draws wrote to GS memory: its frame buffer, its
+		//depth buffer if it wrote depth, and the pixels it can have touched.
+		struct BATCH_WRITE
+		{
+			uint32 fbAddress = 0;
+			uint32 fbWidth = 0;
+			uint32 fbFormat = 0;
+			uint32 depthAddress = 0;
+			uint32 depthFormat = 0;
+			bool writeDepth = false;
+			int32 x0 = 0;
+			int32 y0 = 0;
+			int32 x1 = 0;
+			int32 y1 = 0;
+		};
+
+		//A follower replays some draws elsewhere (upscaled images). It records
+		//what it has pending just before this draw records a batch, while GS
+		//memory still holds what the batch's draws read, then learns what the
+		//batch wrote.
+		void SetFollower(CDraw*);
+		virtual bool HasPendingWork() const;
+		virtual void RecordPendingWork();
+		virtual void NoteBatchWrite(const BATCH_WRITE&);
 
 		void PreFlushFrameCommandBuffer() override;
 		void PostFlushFrameCommandBuffer() override;
@@ -236,6 +261,19 @@ namespace GSH_Vulkan
 		Framework::Vulkan::CShaderModule CreateVertexShader(const PIPELINE_CAPS&);
 
 		static constexpr float DEPTH_MAX = 4294967296.0f;
+
+		//Ends this path's render pass, if one is open, storing what it drew.
+		virtual void EndRenderPass() = 0;
+		//Called by FlushVertices before it records a batch.
+		void SyncFollower();
+		//Whether a render pass can end between two batches without changing
+		//what's drawn: not where draws read memory as it was when it began.
+		virtual bool CanEndRenderPassEarly() const;
+
+		//Pixels per GS pixel in each direction: above one, draws go to
+		//upscaled images.
+		uint32 m_scale = 1;
+		CDraw* m_follower = nullptr;
 
 		ContextPtr m_context;
 		FrameCommandBufferPtr m_frameCommandBuffer;

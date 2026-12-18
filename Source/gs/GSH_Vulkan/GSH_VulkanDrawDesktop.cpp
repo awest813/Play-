@@ -701,6 +701,8 @@ void CDrawDesktop::FlushVertices()
 	uint32 vertexCount = m_passVertexEnd - m_passVertexStart;
 	if(vertexCount == 0) return;
 
+	SyncFollower();
+
 	auto& frame = m_frames[m_frameCommandBuffer->GetCurrentFrame()];
 	auto commandBuffer = m_frameCommandBuffer->GetCommandBuffer();
 
@@ -822,6 +824,11 @@ void CDrawDesktop::FlushVertices()
 void CDrawDesktop::FlushRenderPass()
 {
 	FlushVertices();
+	EndRenderPass();
+}
+
+void CDrawDesktop::EndRenderPass()
+{
 	if(m_renderPassBegun)
 	{
 		auto commandBuffer = m_frameCommandBuffer->GetCommandBuffer();

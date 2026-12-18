@@ -41,6 +41,11 @@ if(Vulkan_FOUND AND NOT EMSCRIPTEN)
 				$<TARGET_FILE:playbench> ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_scenes.elf
 		)
 		set_tests_properties(VulkanDrawPaths PROPERTIES SKIP_RETURN_CODE 77)
+		add_test(NAME VulkanUpscaling
+			COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/CompareUpscaled.py
+				$<TARGET_FILE:playbench> ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_scenes.elf
+		)
+		set_tests_properties(VulkanUpscaling PROPERTIES SKIP_RETURN_CODE 77)
 	endif()
 endif()
 

@@ -13,6 +13,9 @@ namespace GSH_Vulkan
 		void FlushVertices() override;
 		void FlushRenderPass() override;
 
+	protected:
+		void EndRenderPass() override;
+
 	private:
 		void CreateRenderPass();
 		void CreateFramebuffer();

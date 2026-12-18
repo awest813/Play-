@@ -8,6 +8,7 @@
 #include "AppConfig.h"
 #include "GSH_VulkanDrawDesktop.h"
 #include "GSH_VulkanDrawMobile.h"
+#include "GSH_VulkanDrawScaled.h"
 #include "GSH_VulkanDeviceInfo.h"
 #include "vulkan/Loader.h"
 #include "vulkan/StructDefs.h"
@@ -233,6 +234,53 @@ void CGSH_Vulkan::InitializeImpl()
 	m_frameCommandBuffer->RegisterWriter(m_draw.get());
 	m_frameCommandBuffer->RegisterWriter(m_transferHost.get());
 	m_frameCommandBuffer->BeginFrame();
+
+	UpdateDrawScale();
+}
+
+void CGSH_Vulkan::NotifyPreferencesChangedImpl()
+{
+	UpdateDrawScale();
+	CGSHandler::NotifyPreferencesChangedImpl();
+}
+
+void CGSH_Vulkan::UpdateDrawScale()
+{
+	//Upscaling: buffers that get displayed are drawn again at a multiple of
+	//the resolution, by a follower of the native resolution draw.
+	uint32 scale = std::max<int32>(Play::Settings::Get(Play::Settings::RESOLUTION_FACTOR), 1);
+	scale = std::min(scale, CDrawScaled::GetMaxScale(m_context->maxDrawDimension));
+	uint32 currentScale = m_drawScaled ? m_drawScaled->GetScale() : 1;
+	if(scale == currentScale) return;
+
+	if(m_drawScaled)
+	{
+		m_draw->FlushRenderPass();
+		m_frameCommandBuffer->Flush();
+		m_context->device.vkQueueWaitIdle(m_context->queue);
+		m_frameCommandBuffer->UnregisterWriter(m_drawScaled.get());
+		m_draw->SetFollower(nullptr);
+		m_drawScaled.reset();
+		for(auto& displaySource : m_displaySources)
+		{
+			displaySource = CDrawScaled::DISPLAY_SOURCE();
+		}
+	}
+
+	if(scale > 1)
+	{
+		m_drawScaled = std::make_shared<CDrawScaled>(m_context, m_frameCommandBuffer, scale);
+		m_drawScaled->SetImageViewDestroyedHandler(
+		    [this](VkImageView imageView) {
+			    if(m_present) m_present->ForgetImageView(imageView);
+		    });
+		//Writers run in order: the follower after the draw it follows
+		m_frameCommandBuffer->RegisterWriter(m_drawScaled.get());
+		m_draw->SetFollower(m_drawScaled.get());
+		//It needs the drawing state the native resolution draw already has
+		m_drawScaled->SetClutBufferOffset(m_clutBufferOffset);
+		m_regState.isValid = false;
+	}
 }
 
 void CGSH_Vulkan::ReleaseImpl()
@@ -243,6 +291,7 @@ void CGSH_Vulkan::ReleaseImpl()
 	m_context->device.vkQueueWaitIdle(m_context->queue);
 
 	m_clutLoad.reset();
+	m_drawScaled.reset();
 	m_draw.reset();
 	m_present.reset();
 	m_transferHost.reset();
@@ -308,10 +357,34 @@ void CGSH_Vulkan::MarkNewFrame()
 
 void CGSH_Vulkan::FlipImpl(const DISPLAY_INFO& dispInfo)
 {
+	m_lastDisplayInfo = dispInfo;
+	CPresent::LAYER_SOURCE layerSources[DISPLAY_INFO::MAX_LAYERS];
+	if(m_drawScaled)
+	{
+		//Bring the displayed buffers' upscaled images up to date
+		m_draw->FlushRenderPass();
+		for(uint32 i = 0; i < DISPLAY_INFO::MAX_LAYERS; i++)
+		{
+			const auto& layer = dispInfo.layers[i];
+			m_displaySources[i] = CDrawScaled::DISPLAY_SOURCE();
+			if(!layer.enabled) continue;
+			if((layer.psm != PSMCT32) && (layer.psm != PSMCT24) && (layer.psm != PSMCT16) && (layer.psm != PSMCT16S)) continue;
+			m_displaySources[i] = m_drawScaled->PrepareDisplay(layer.bufPtr, layer.bufWidth, layer.psm, layer.height);
+			layerSources[i].imageView = m_displaySources[i].imageView;
+			layerSources[i].scale = m_drawScaled->GetScale();
+		}
+		m_frameCommandBuffer->Flush();
+	}
+
 	if(m_present)
 	{
 		m_present->SetPresentationViewport(GetPresentationViewport());
-		m_present->DoPresent(dispInfo);
+		m_present->DoPresent(dispInfo, layerSources);
+	}
+
+	if(m_drawScaled)
+	{
+		m_drawScaled->EndFlip();
 	}
 
 	PresentBackbuffer();
@@ -559,6 +632,9 @@ void CGSH_Vulkan::CreateDevice(VkPhysicalDevice physicalDevice)
 		m_context->instance->vkGetPhysicalDeviceProperties(physicalDevice, &deviceProperties);
 		m_context->storageBufferAlignment = deviceProperties.limits.minStorageBufferOffsetAlignment;
 		m_context->computeWorkgroupInvocations = deviceProperties.limits.maxComputeWorkGroupInvocations;
+		m_context->maxDrawDimension = std::min({deviceProperties.limits.maxViewportDimensions[0], deviceProperties.limits.maxViewportDimensions[1],
+		                                        deviceProperties.limits.maxImageDimension2D, deviceProperties.limits.maxFramebufferWidth,
+		                                        deviceProperties.limits.maxFramebufferHeight});
 	}
 
 	m_context->annotations = decltype(m_context->annotations)(m_context->instance, &m_context->device);
@@ -1028,15 +1104,15 @@ void CGSH_Vulkan::SetRenderingContext(uint64 primReg)
 				//RAMSIZE, make sure we stay inside bounds.
 				memoryCopySize = RAMSIZE - memoryCopyAddress;
 			}
-			m_draw->SetMemoryCopyParams(memoryCopyAddress, memoryCopySize);
+			ForEachDraw([&](auto& draw) { draw.SetMemoryCopyParams(memoryCopyAddress, memoryCopySize); });
 		}
 	}
 	pipelineCaps.textureUseMemoryCopy = needsTextureCopy;
 
-	m_draw->SetPipelineCaps(pipelineCaps);
-	m_draw->SetFramebufferParams(frame.GetBasePtr(), frame.GetWidth(), fbWriteMask);
-	m_draw->SetDepthbufferParams(zbuf.GetBasePtr(), frame.GetWidth());
-	m_draw->SetTextureParams(texBufPtr, texBufWidth, tex0.GetWidth(), tex0.GetHeight(), texMipLevel, tex0.nCSA * 0x10);
+	ForEachDraw([&](auto& draw) { draw.SetPipelineCaps(pipelineCaps); });
+	ForEachDraw([&](auto& draw) { draw.SetFramebufferParams(frame.GetBasePtr(), frame.GetWidth(), fbWriteMask); });
+	ForEachDraw([&](auto& draw) { draw.SetDepthbufferParams(zbuf.GetBasePtr(), frame.GetWidth()); });
+	ForEachDraw([&](auto& draw) { draw.SetTextureParams(texBufPtr, texBufWidth, tex0.GetWidth(), tex0.GetHeight(), texMipLevel, tex0.nCSA * 0x10); });
 	if(
 	    pipelineCaps.textureUseDynamicMipLOD &&
 	    (!m_regState.isValid ||
@@ -1053,21 +1129,21 @@ void CGSH_Vulkan::SetRenderingContext(uint64 primReg)
 		{
 			mipBufs[i - 1] = std::pair<uint32, uint32>(0, 0);
 		}
-		m_draw->SetMipParams(mipBufs, tex1.nMaxMip, tex1.GetK(), tex1.nLODL);
+		ForEachDraw([&](auto& draw) { draw.SetMipParams(mipBufs, tex1.nMaxMip, tex1.GetK(), tex1.nLODL); });
 	}
-	m_draw->SetTextureAlphaParams(texA.nTA0, texA.nTA1);
-	m_draw->SetTextureClampParams(
-	    clamp.GetMinU(), clamp.GetMinV(),
-	    clamp.GetMaxU(), clamp.GetMaxV());
-	m_draw->SetFogParams(
-	    static_cast<float>(fogCol.nFCR) / 255.f,
-	    static_cast<float>(fogCol.nFCG) / 255.f,
-	    static_cast<float>(fogCol.nFCB) / 255.f);
-	m_draw->SetAlphaBlendingParams(alpha.nFix);
-	m_draw->SetAlphaTestParams(test.nAlphaRef);
-	m_draw->SetScissor(scissor.scax0, scissor.scay0,
-	                   scissor.scax1 - scissor.scax0 + 1,
-	                   scissor.scay1 - scissor.scay0 + 1);
+	ForEachDraw([&](auto& draw) { draw.SetTextureAlphaParams(texA.nTA0, texA.nTA1); });
+	ForEachDraw([&](auto& draw) { draw.SetTextureClampParams(
+		                              clamp.GetMinU(), clamp.GetMinV(),
+		                              clamp.GetMaxU(), clamp.GetMaxV()); });
+	ForEachDraw([&](auto& draw) { draw.SetFogParams(
+		                              static_cast<float>(fogCol.nFCR) / 255.f,
+		                              static_cast<float>(fogCol.nFCG) / 255.f,
+		                              static_cast<float>(fogCol.nFCB) / 255.f); });
+	ForEachDraw([&](auto& draw) { draw.SetAlphaBlendingParams(alpha.nFix); });
+	ForEachDraw([&](auto& draw) { draw.SetAlphaTestParams(test.nAlphaRef); });
+	ForEachDraw([&](auto& draw) { draw.SetScissor(scissor.scax0, scissor.scay0,
+		                                          scissor.scax1 - scissor.scax0 + 1,
+		                                          scissor.scay1 - scissor.scay0 + 1); });
 
 	m_fbBasePtr = frame.GetBasePtr();
 
@@ -1107,7 +1183,7 @@ void CGSH_Vulkan::Prim_Point()
 	};
 	// clang-format on
 
-	m_draw->AddVertices(&vertex, &vertex + 1);
+	ForEachDraw([&](auto& draw) { draw.AddVertices(&vertex, &vertex + 1); });
 }
 
 void CGSH_Vulkan::Prim_Line()
@@ -1183,7 +1259,7 @@ void CGSH_Vulkan::Prim_Line()
 	};
 	// clang-format on
 
-	m_draw->AddVertices(std::begin(vertices), std::end(vertices));
+	ForEachDraw([&](auto& draw) { draw.AddVertices(std::begin(vertices), std::end(vertices)); });
 }
 
 void CGSH_Vulkan::Prim_Triangle()
@@ -1287,7 +1363,7 @@ void CGSH_Vulkan::Prim_Triangle()
 	};
 	// clang-format on
 
-	m_draw->AddVertices(std::begin(vertices), std::end(vertices));
+	ForEachDraw([&](auto& draw) { draw.AddVertices(std::begin(vertices), std::end(vertices)); });
 }
 
 void CGSH_Vulkan::Prim_Sprite()
@@ -1378,7 +1454,7 @@ void CGSH_Vulkan::Prim_Sprite()
 		CheckSpriteCachedClutInvalidation(rect);
 	}
 
-	m_draw->AddVertices(std::begin(vertices), std::end(vertices));
+	ForEachDraw([&](auto& draw) { draw.AddVertices(std::begin(vertices), std::end(vertices)); });
 }
 
 void CGSH_Vulkan::ClearClutCache()
@@ -1514,6 +1590,12 @@ void CGSH_Vulkan::ProcessHostToLocalTransfer()
 	m_transferHost->SetPipelineCaps(pipelineCaps);
 	m_transferHost->DoTransfer(m_xferBuffer);
 
+	if(m_drawScaled)
+	{
+		auto [transferAddress, transferSize] = GsTransfer::GetDstRange(bltBuf, trxReg, trxPos);
+		m_drawScaled->InvalidateMemory(transferAddress, transferSize);
+	}
+
 	m_xferBuffer.clear();
 }
 
@@ -1640,6 +1722,12 @@ void CGSH_Vulkan::ProcessLocalToLocalTransfer()
 
 	m_transferLocal->SetPipelineCaps(pipelineCaps);
 	m_transferLocal->DoTransfer();
+
+	if(m_drawScaled)
+	{
+		auto [transferAddress, transferSize] = GsTransfer::GetDstRange(bltBuf, trxReg, trxPos);
+		m_drawScaled->InvalidateMemory(transferAddress, transferSize);
+	}
 }
 
 void CGSH_Vulkan::ProcessClutTransfer(uint32 csa, uint32)
@@ -1661,6 +1749,11 @@ void CGSH_Vulkan::WriteBackMemoryCache()
 {
 	m_frameCommandBuffer->Flush();
 	m_context->device.vkQueueWaitIdle(m_context->queue);
+
+	if(m_drawScaled)
+	{
+		m_drawScaled->InvalidateAll();
+	}
 
 	m_context->memoryBuffer.Write(m_context->queue, m_context->commandBufferPool,
 	                              m_context->physicalDeviceMemoryProperties, m_memoryCache);
@@ -1686,7 +1779,8 @@ void CGSH_Vulkan::SyncCLUT(const TEX0& tex0)
 		   (m_lastClutFillCacheIndex != -1) && (m_lastClutFillPointer == tex0.nCBP))
 		{
 			uint32 clutBufferOffset = sizeof(uint32) * CLUTENTRYCOUNT * m_lastClutFillCacheIndex;
-			m_draw->SetClutBufferOffset(clutBufferOffset);
+			m_clutBufferOffset = clutBufferOffset;
+			ForEachDraw([&](auto& draw) { draw.SetClutBufferOffset(clutBufferOffset); });
 		}
 		return;
 	}
@@ -1707,7 +1801,8 @@ void CGSH_Vulkan::SyncCLUT(const TEX0& tex0)
 	}
 
 	uint32 clutBufferOffset = sizeof(uint32) * CLUTENTRYCOUNT * clutCacheIndex;
-	m_draw->SetClutBufferOffset(clutBufferOffset);
+	m_clutBufferOffset = clutBufferOffset;
+	ForEachDraw([&](auto& draw) { draw.SetClutBufferOffset(clutBufferOffset); });
 
 	if(tex0.nCSM == 0)
 	{
@@ -1735,7 +1830,71 @@ uint8* CGSH_Vulkan::GetRam() const
 
 Framework::CBitmap CGSH_Vulkan::GetScreenshot()
 {
-	return Framework::CBitmap();
+	//The first layer shown at the last flip, at the resolution it's drawn at
+	uint32 layerIndex = 0;
+	while((layerIndex < DISPLAY_INFO::MAX_LAYERS) && !m_lastDisplayInfo.layers[layerIndex].enabled)
+	{
+		layerIndex++;
+	}
+	if(layerIndex == DISPLAY_INFO::MAX_LAYERS) return Framework::CBitmap();
+	const auto& layer = m_lastDisplayInfo.layers[layerIndex];
+	if((layer.width == 0) || (layer.height == 0)) return Framework::CBitmap();
+
+	auto toBitmapPixel32 = [](uint32 pixel) {
+		uint32 r = (pixel >> 0) & 0xFF;
+		uint32 g = (pixel >> 8) & 0xFF;
+		uint32 b = (pixel >> 16) & 0xFF;
+		uint32 a = (pixel >> 24) & 0xFF;
+		return b | (g << 8) | (r << 16) | (a << 24);
+	};
+	auto toBitmapPixel16 = [](uint32 pixel) {
+		uint32 r = ((pixel >> 0) & 0x1F) << 3;
+		uint32 g = ((pixel >> 5) & 0x1F) << 3;
+		uint32 b = ((pixel >> 10) & 0x1F) << 3;
+		uint32 a = (pixel & 0x8000) ? 0xFF : 0;
+		return b | (g << 8) | (r << 16) | (a << 24);
+	};
+	bool is16Bits = (layer.psm == PSMCT16) || (layer.psm == PSMCT16S);
+
+	const auto& displaySource = m_displaySources[layerIndex];
+	if(m_drawScaled && (displaySource.image != VK_NULL_HANDLE))
+	{
+		uint32 scale = m_drawScaled->GetScale();
+		uint32 width = std::min(layer.width * scale, displaySource.width);
+		uint32 height = std::min(layer.height * scale, displaySource.height);
+		auto pixels = m_drawScaled->ReadDisplaySource(displaySource);
+		auto bitmap = Framework::CBitmap(width, height, 32);
+		auto bitmapPixels = reinterpret_cast<uint32*>(bitmap.GetPixels());
+		for(uint32 y = 0; y < height; y++)
+		{
+			for(uint32 x = 0; x < width; x++)
+			{
+				uint32 pixel = pixels[x + (y * displaySource.width)];
+				*(bitmapPixels++) = is16Bits ? toBitmapPixel16(pixel) : toBitmapPixel32(pixel);
+			}
+		}
+		return bitmap;
+	}
+
+	//From GS memory, without touching the memory cache
+	m_frameCommandBuffer->Flush();
+	m_context->device.vkQueueWaitIdle(m_context->queue);
+	std::vector<uint8> ram(RAMSIZE);
+	m_context->memoryBuffer.Read(m_context->queue, m_context->commandBufferPool,
+	                             m_context->physicalDeviceMemoryProperties, ram.data());
+	uint32 bufWidth = std::max<uint32>(layer.bufWidth / 64, 1);
+	switch(layer.psm)
+	{
+	case PSMCT32:
+	case PSMCT24:
+		return ReadImage32<CGsPixelFormats::CPixelIndexorPSMCT32>(ram.data(), layer.bufPtr, bufWidth, layer.width, layer.height);
+	case PSMCT16:
+		return ReadImage16<CGsPixelFormats::CPixelIndexorPSMCT16>(ram.data(), layer.bufPtr, bufWidth, layer.width, layer.height);
+	case PSMCT16S:
+		return ReadImage16<CGsPixelFormats::CPixelIndexorPSMCT16S>(ram.data(), layer.bufPtr, bufWidth, layer.width, layer.height);
+	default:
+		return Framework::CBitmap();
+	}
 }
 
 bool CGSH_Vulkan::GetDepthTestingEnabled() const

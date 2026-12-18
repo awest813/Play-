@@ -34,6 +34,11 @@ void CFrameCommandBuffer::RegisterWriter(IFrameCommandBufferWriter* writer)
 	m_writers.push_back(writer);
 }
 
+void CFrameCommandBuffer::UnregisterWriter(IFrameCommandBufferWriter* writer)
+{
+	std::erase(m_writers, writer);
+}
+
 void CFrameCommandBuffer::BeginFrame()
 {
 	const auto& frame = m_frames[m_currentFrame];

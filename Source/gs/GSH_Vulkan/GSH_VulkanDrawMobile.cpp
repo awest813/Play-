@@ -32,22 +32,32 @@ using namespace GSH_Vulkan;
 
 #define DEPTH_MAX (4294967296.0f)
 
-CDrawMobile::CDrawMobile(const ContextPtr& context, const FrameCommandBufferPtr& frameCommandBuffer)
+CDrawMobile::CDrawMobile(const ContextPtr& context, const FrameCommandBufferPtr& frameCommandBuffer, uint32 scale)
     : CDraw(context, frameCommandBuffer)
     , m_loadPipelineCache(context->device)
     , m_storePipelineCache(context->device)
 {
+	m_scale = std::max<uint32>(scale, 1);
 	CreateRenderPass();
-	CreateDrawImages();
-	CreateFramebuffer();
+	if(m_scale == 1)
+	{
+		CreateDrawImages();
+		CreateFramebuffer();
+	}
 }
 
 CDrawMobile::~CDrawMobile()
 {
-	m_context->device.vkDestroyFramebuffer(m_context->device, m_framebuffer, nullptr);
+	if(m_framebuffer != VK_NULL_HANDLE)
+	{
+		m_context->device.vkDestroyFramebuffer(m_context->device, m_framebuffer, nullptr);
+	}
 	m_context->device.vkDestroyRenderPass(m_context->device, m_renderPass, nullptr);
-	m_context->device.vkDestroyImageView(m_context->device, m_drawColorImageView, nullptr);
-	m_context->device.vkDestroyImageView(m_context->device, m_drawDepthImageView, nullptr);
+	if(m_drawColorImageView != VK_NULL_HANDLE)
+	{
+		m_context->device.vkDestroyImageView(m_context->device, m_drawColorImageView, nullptr);
+		m_context->device.vkDestroyImageView(m_context->device, m_drawDepthImageView, nullptr);
+	}
 }
 
 void CDrawMobile::SetPipelineCaps(const PIPELINE_CAPS& caps)
@@ -119,6 +129,8 @@ void CDrawMobile::FlushVertices()
 {
 	uint32 vertexCount = m_passVertexEnd - m_passVertexStart;
 	if(vertexCount == 0) return;
+
+	SyncFollower();
 
 	auto& frame = m_frames[m_frameCommandBuffer->GetCurrentFrame()];
 	auto commandBuffer = m_frameCommandBuffer->GetCommandBuffer();
@@ -251,6 +263,11 @@ void CDrawMobile::FlushVertices()
 void CDrawMobile::FlushRenderPass()
 {
 	FlushVertices();
+	EndRenderPass();
+}
+
+void CDrawMobile::EndRenderPass()
+{
 	if(m_renderPassBegun)
 	{
 		auto commandBuffer = m_frameCommandBuffer->GetCommandBuffer();
@@ -294,6 +311,12 @@ void CDrawMobile::FlushRenderPass()
 		m_context->device.vkCmdEndRenderPass(commandBuffer);
 		m_context->annotations.PopCommandLabel(commandBuffer);
 		m_renderPassBegun = false;
+
+		//What the follower drew along with this render pass
+		if(m_follower && m_follower->HasPendingWork())
+		{
+			m_follower->RecordPendingWork();
+		}
 	}
 	m_renderPassMinX = FLT_MAX;
 	m_renderPassMinY = FLT_MAX;
@@ -301,10 +324,23 @@ void CDrawMobile::FlushRenderPass()
 	m_renderPassMaxY = -FLT_MAX;
 }
 
+bool CDrawMobile::CanEndRenderPassEarly() const
+{
+	//Draws read GS memory as it was when the render pass began
+	return false;
+}
+
 VkDescriptorSet CDrawMobile::PrepareDescriptorSet(VkDescriptorSetLayout descriptorSetLayout, const DESCRIPTORSET_CAPS& caps)
 {
-	auto descriptorSetIterator = m_descriptorSetCache.find(caps);
-	if(descriptorSetIterator != std::end(m_descriptorSetCache))
+	return PrepareDescriptorSet(descriptorSetLayout, caps, m_drawColorImageView, m_drawDepthImageView);
+}
+
+VkDescriptorSet CDrawMobile::PrepareDescriptorSet(VkDescriptorSetLayout descriptorSetLayout, const DESCRIPTORSET_CAPS& caps,
+                                                  VkImageView colorImageView, VkImageView depthImageView)
+{
+	auto cacheKey = std::make_tuple(static_cast<DescriptorSetCapsInt>(caps), colorImageView, depthImageView);
+	auto descriptorSetIterator = m_viewDescriptorSetCache.find(cacheKey);
+	if(descriptorSetIterator != std::end(m_viewDescriptorSetCache))
 	{
 		return descriptorSetIterator->second;
 	}
@@ -351,11 +387,11 @@ VkDescriptorSet CDrawMobile::PrepareDescriptorSet(VkDescriptorSetLayout descript
 
 		VkDescriptorImageInfo descriptorInputColorImageInfo = {};
 		descriptorInputColorImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-		descriptorInputColorImageInfo.imageView = m_drawColorImageView;
+		descriptorInputColorImageInfo.imageView = colorImageView;
 
 		VkDescriptorImageInfo descriptorInputDepthImageInfo = {};
 		descriptorInputDepthImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-		descriptorInputDepthImageInfo.imageView = m_drawDepthImageView;
+		descriptorInputDepthImageInfo.imageView = depthImageView;
 
 		std::vector<VkWriteDescriptorSet> writes;
 
@@ -447,9 +483,15 @@ VkDescriptorSet CDrawMobile::PrepareDescriptorSet(VkDescriptorSetLayout descript
 		m_context->device.vkUpdateDescriptorSets(m_context->device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
 	}
 
-	m_descriptorSetCache.insert(std::make_pair(caps, descriptorSet));
+	m_viewDescriptorSetCache.insert(std::make_pair(cacheKey, descriptorSet));
 
 	return descriptorSet;
+}
+
+void CDrawMobile::ForgetImageViews(VkImageView imageView)
+{
+	std::erase_if(m_viewDescriptorSetCache,
+	              [imageView](const auto& entry) { return (std::get<1>(entry.first) == imageView) || (std::get<2>(entry.first) == imageView); });
 }
 
 void CDrawMobile::CreateFramebuffer()
@@ -597,10 +639,12 @@ void CDrawMobile::CreateRenderPass()
 		VkAttachmentDescription attachment = {};
 		attachment.format = VK_FORMAT_R32_UINT;
 		attachment.samples = VK_SAMPLE_COUNT_1_BIT;
-		attachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-		attachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-		attachment.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-		attachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+		//Upscaled images keep what is drawn to them between render passes
+		bool keep = (m_scale != 1);
+		attachment.loadOp = keep ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+		attachment.storeOp = keep ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+		attachment.initialLayout = keep ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+		attachment.finalLayout = keep ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 		attachments.push_back(attachment);
 	}
 
@@ -608,10 +652,12 @@ void CDrawMobile::CreateRenderPass()
 		VkAttachmentDescription attachment = {};
 		attachment.format = VK_FORMAT_R32_UINT;
 		attachment.samples = VK_SAMPLE_COUNT_1_BIT;
-		attachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-		attachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-		attachment.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-		attachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+		//Upscaled images keep what is drawn to them between render passes
+		bool keep = (m_scale != 1);
+		attachment.loadOp = keep ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+		attachment.storeOp = keep ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+		attachment.initialLayout = keep ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+		attachment.finalLayout = keep ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 		attachments.push_back(attachment);
 	}
 
@@ -940,7 +986,8 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 		writeDepth = NewBool(b, true);
 		writeAlpha = NewBool(b, true);
 
-		auto screenPos = ToInt(inputPosition->xy());
+		//GS pixel coordinates, for the scan mask
+		auto screenPos = ToInt(inputPosition->xy()) / NewInt2(b, m_scale, m_scale);
 
 		switch(caps.scanMask)
 		{

@@ -3,7 +3,8 @@
    alpha tests, textures with and without CLUTs, filtering, wrapping, fog,
    masks, scissoring, local copies, 16 bit frame buffers, mipmaps chosen per
    primitive and per pixel, sprites textured from their own frame buffer, 24
-   bit and depth format frame buffers), then
+   bit and depth format frame buffers, a 24 bit view of the main frame
+   buffer), then
    redraws it every
    frame. Not a speed test: the GS memory it leaves is compared between
    renderers (playbench --gs-ram-hash). */
@@ -71,7 +72,7 @@
 #define MIP0_BLOCK (320 * 32) /* 64x64, two pages */
 #define MIP1_BLOCK (322 * 32) /* 32x32 */
 #define MIP2_BLOCK (323 * 32) /* 16x16 */
-#define FB24_PAGE 324 /* 64x64 frame buffers, two pages each */
+#define FB24_PAGE 324         /* 64x64 frame buffers, two pages each */
 
 #define TEX_SIZE 64
 
@@ -538,6 +539,14 @@ static void build_scenes(void)
 		}
 	}
 
+	/* The main frame buffer seen as 24 bits: to renderers that keep a buffer
+	   by address and format, another buffer that shares its memory */
+	ad(GS_FRAME_1, frame(FB_PAGE, 640, PSMCT24, 0));
+	ad(GS_ZBUF_1, (u64)ZB_PAGE | ((u64)(PSMZ32 & 0xF) << 24) | (1ULL << 32));
+	ad(GS_SCISSOR_1, scissor(0, 639, 0, 447));
+	ad(GS_PRIM, PRIM_SPRITE);
+	sprite(400, 270, 440, 300, 0, rgbaq(200, 0, 200, 0x80));
+
 	/* Back to the main buffers for the next frame */
 	ad(GS_FRAME_1, frame(FB_PAGE, 640, PSMCT32, 0));
 	ad(GS_ZBUF_1, (u64)ZB_PAGE | ((u64)(PSMZ32 & 0xF) << 24));
@@ -545,9 +554,29 @@ static void build_scenes(void)
 	ad_close(1);
 }
 
+/* Shows the main frame buffer, 640x448 and progressive, so renderers have
+   something to display (playbench --screenshot) */
+#define GS_PMODE 0x12000000
+#define GS_SMODE2 0x12000020
+#define GS_DISPFB1 0x12000070
+#define GS_DISPLAY1 0x12000080
+#define REG64(addr) (*(volatile u64*)(addr))
+
+static void set_display(void)
+{
+	/* Read circuit 1, fixed alpha */
+	REG64(GS_PMODE) = 1 | (1 << 2) | (1 << 5) | (0xFF << 8);
+	/* Not interlaced */
+	REG64(GS_SMODE2) = 0;
+	REG64(GS_DISPFB1) = (u64)FB_PAGE | ((u64)(640 / 64) << 9) | ((u64)PSMCT32 << 15);
+	/* 4 clocks a pixel: 2560 clocks for 640 pixels, 448 lines */
+	REG64(GS_DISPLAY1) = ((u64)3 << 23) | ((u64)(2560 - 1) << 32) | ((u64)(448 - 1) << 44);
+}
+
 int main(void)
 {
 	set_gs_crt();
+	set_display();
 	build_textures();
 	build_scenes();
 

@@ -38,6 +38,21 @@ those keys edit the same global values.
 | `HOST_DIRECTORY` | `ps2.host.directory.v2` | `vfs/host` | global |
 | `MC0_DIRECTORY` | `ps2.mc0.directory.v2` | `vfs/mc0` | global |
 | `MC1_DIRECTORY` | `ps2.mc1.directory.v2` | `vfs/mc1` | global |
+
+`RESOLUTION_FACTOR` applies to both the OpenGL and the Vulkan renderers. Its key
+keeps the `opengl` name so existing configuration files still work. The two
+renderers upscale differently:
+
+- OpenGL draws everything at the higher resolution.
+- Vulkan keeps GS memory at the console's resolution, so games that read it
+  back or texture from it see exactly what the console would. Draws to the
+  buffers being displayed are drawn a second time at the higher resolution,
+  for display only.
+
+  As a result, Vulkan upscales the frame that is shown but not effects drawn
+  elsewhere and then copied or textured into it: those keep the console's
+  resolution. Lines stay one pixel wide. Vulkan's factor is also limited by
+  the device's largest viewport (8x on most GPUs).
 | `HDD_DIRECTORY` | `ps2.hdd.directory` | `vfs/hdd` | global |
 | `DISC_IMAGE_PATH` | `ps2.cdrom0.path.v2` | none | global |
 | `BIOS_MODE` | `ps2.bios.mode` | 0 (built-in) | game |

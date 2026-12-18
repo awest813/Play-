@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <memory>
 #include "GSH_VulkanContext.h"
 #include "GSH_VulkanPipelineCache.h"
@@ -16,7 +17,17 @@ namespace GSH_Vulkan
 
 		void ValidateSwapChain(const CGSHandler::PRESENTATION_PARAMS&);
 		void SetPresentationViewport(const CGSHandler::PRESENTATION_VIEWPORT&);
-		void DoPresent(const CGSHandler::DISPLAY_INFO&);
+		//Where a layer's pixels come from, when not from GS memory: an
+		//upscaled image of its buffer (R32_UINT, in the buffer's format).
+		struct LAYER_SOURCE
+		{
+			VkImageView imageView = VK_NULL_HANDLE;
+			uint32 scale = 1;
+		};
+
+		void DoPresent(const CGSHandler::DISPLAY_INFO&, const LAYER_SOURCE* = nullptr);
+		//Drops what refers to an image view about to be destroyed
+		void ForgetImageView(VkImageView);
 
 	private:
 		enum BLEND_MODE
@@ -32,6 +43,7 @@ namespace GSH_Vulkan
 		{
 			uint32 bufPsm : 6;
 			uint32 blendMode : 2;
+			uint32 fromImage : 1;
 		};
 
 		typedef CPipelineCache<PipelineCapsInt> PipelineCache;
@@ -68,9 +80,10 @@ namespace GSH_Vulkan
 			VkSemaphore renderCompleteSemaphore = VK_NULL_HANDLE;
 		};
 
-		void UpdateBackbuffer(uint32, const SWAPCHAIN_SEMAPHORES&, const CGSHandler::DISPLAY_INFO&);
+		void UpdateBackbuffer(uint32, const SWAPCHAIN_SEMAPHORES&, const CGSHandler::DISPLAY_INFO&, const LAYER_SOURCE*);
 		PRESENT_COMMANDBUFFER PrepareCommandBuffer();
 		VkDescriptorSet PrepareDescriptorSet(VkDescriptorSetLayout, uint32);
+		VkDescriptorSet PrepareImageDescriptorSet(VkDescriptorSetLayout, VkImageView);
 
 		void CreateSwapChain();
 		void CreateSwapChainImageViews();
@@ -102,6 +115,7 @@ namespace GSH_Vulkan
 		PresentCommandBufferArray m_presentCommandBuffers;
 		PipelineCache m_pipelineCache;
 		DescriptorSetCache m_descriptorSetCache;
+		std::map<std::pair<VkDescriptorSetLayout, VkImageView>, VkDescriptorSet> m_imageDescriptorSetCache;
 	};
 
 	typedef std::shared_ptr<CPresent> PresentPtr;

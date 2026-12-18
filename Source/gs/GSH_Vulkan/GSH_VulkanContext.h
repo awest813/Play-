@@ -35,6 +35,8 @@ namespace GSH_Vulkan
 		bool storage8And16Bit = false;
 		VkDeviceSize storageBufferAlignment = 0;
 		uint32 computeWorkgroupInvocations = 0;
+		//Largest viewport and image side, for upscaled drawing
+		uint32 maxDrawDimension = 0;
 		Framework::Vulkan::CCommandBufferPool commandBufferPool;
 		VkQueue queue = VK_NULL_HANDLE;
 		VkDescriptorPool descriptorPool = VK_NULL_HANDLE;

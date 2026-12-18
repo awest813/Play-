@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cfloat>
+#include <map>
+#include <tuple>
 #include "GSH_VulkanDraw.h"
 
 namespace GSH_Vulkan
@@ -8,7 +10,9 @@ namespace GSH_Vulkan
 	class CDrawMobile : public CDraw
 	{
 	public:
-		CDrawMobile(const ContextPtr&, const FrameCommandBufferPtr&);
+		//With a scale above one, draws go to upscaled images that a subclass
+		//provides, which keep their contents between render passes.
+		CDrawMobile(const ContextPtr&, const FrameCommandBufferPtr&, uint32 scale = 1);
 		virtual ~CDrawMobile();
 
 		void SetPipelineCaps(const PIPELINE_CAPS&) override;
@@ -19,14 +23,26 @@ namespace GSH_Vulkan
 		void FlushVertices() override;
 		void FlushRenderPass() override;
 
-	private:
+	protected:
+		void EndRenderPass() override;
+		bool CanEndRenderPassEarly() const override;
+
 		VkDescriptorSet PrepareDescriptorSet(VkDescriptorSetLayout, const DESCRIPTORSET_CAPS&);
+		VkDescriptorSet PrepareDescriptorSet(VkDescriptorSetLayout, const DESCRIPTORSET_CAPS&, VkImageView colorImageView, VkImageView depthImageView);
+		//Drops the descriptor sets that use an image view about to be destroyed
+		void ForgetImageViews(VkImageView);
+
+		PIPELINE CreateDrawPipeline(const PIPELINE_CAPS&);
+
+		VkRenderPass m_renderPass = VK_NULL_HANDLE;
+
+	private:
+		typedef std::map<std::tuple<DescriptorSetCapsInt, VkImageView, VkImageView>, VkDescriptorSet> ViewDescriptorSetCache;
 
 		void CreateFramebuffer();
 		void CreateRenderPass();
 		void CreateDrawImages();
 
-		PIPELINE CreateDrawPipeline(const PIPELINE_CAPS&);
 		Framework::Vulkan::CShaderModule CreateDrawFragmentShader(const PIPELINE_CAPS&);
 
 		static PIPELINE_CAPS MakeLoadStorePipelineCaps(const PIPELINE_CAPS&);
@@ -40,7 +56,7 @@ namespace GSH_Vulkan
 		PipelineCache m_loadPipelineCache;
 		PipelineCache m_storePipelineCache;
 
-		VkRenderPass m_renderPass = VK_NULL_HANDLE;
+		ViewDescriptorSetCache m_viewDescriptorSetCache;
 		VkFramebuffer m_framebuffer = VK_NULL_HANDLE;
 
 		Framework::Vulkan::CImage m_drawColorImage;

@@ -7,6 +7,7 @@
 #include "GSH_VulkanFrameCommandBuffer.h"
 #include "GSH_VulkanClutLoad.h"
 #include "GSH_VulkanDraw.h"
+#include "GSH_VulkanDrawScaled.h"
 #include "GSH_VulkanPresent.h"
 #include "GSH_VulkanTransferHost.h"
 #include "GSH_VulkanTransferLocal.h"
@@ -67,6 +68,7 @@ protected:
 	void InitializeImpl() override;
 	void ReleaseImpl() override;
 	void ResetImpl() override;
+	void NotifyPreferencesChangedImpl() override;
 	void MarkNewFrame() override;
 	void FlipImpl(const DISPLAY_INFO&) override;
 	void BeginTransferWrite() override;
@@ -239,7 +241,24 @@ private:
 
 	GSH_Vulkan::FrameCommandBufferPtr m_frameCommandBuffer;
 	GSH_Vulkan::ClutLoadPtr m_clutLoad;
+	//Calls a draw's setters and adds vertices to both draws, when upscaling;
+	//flushes only go to the native resolution draw, which drives the other.
+	template <typename Function>
+	void ForEachDraw(const Function& function)
+	{
+		if(m_drawScaled) function(static_cast<GSH_Vulkan::CDraw&>(*m_drawScaled));
+		function(*m_draw);
+	}
+
 	GSH_Vulkan::DrawPtr m_draw;
+	//Upscaled replay of draws to displayed buffers, when upscaling
+	GSH_Vulkan::DrawScaledPtr m_drawScaled;
+	uint32 m_clutBufferOffset = 0;
+	GSH_Vulkan::CDrawScaled::DISPLAY_SOURCE m_displaySources[DISPLAY_INFO::MAX_LAYERS];
+	DISPLAY_INFO m_lastDisplayInfo;
+
+	//Creates, replaces or drops the upscaled draw, for the resolution setting
+	void UpdateDrawScale();
 	GSH_Vulkan::PresentPtr m_present;
 	GSH_Vulkan::TransferHostPtr m_transferHost;
 	GSH_Vulkan::TransferLocalPtr m_transferLocal;

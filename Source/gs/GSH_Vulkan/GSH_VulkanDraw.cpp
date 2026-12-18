@@ -1,4 +1,6 @@
 #include "GSH_VulkanDraw.h"
+#include <cfloat>
+#include <cmath>
 #include "GSH_VulkanDrawUtils.h"
 #include "GSH_VulkanMemoryUtils.h"
 #include "MemStream.h"
@@ -253,6 +255,73 @@ void CDraw::AddVertices(const PRIM_VERTEX* vertexBeginPtr, const PRIM_VERTEX* ve
 	auto& frame = m_frames[m_frameCommandBuffer->GetCurrentFrame()];
 	memcpy(frame.vertexBufferPtr + m_passVertexEnd, vertexBeginPtr, amount * sizeof(PRIM_VERTEX));
 	m_passVertexEnd += amount;
+}
+
+bool CDraw::CanEndRenderPassEarly() const
+{
+	return true;
+}
+
+void CDraw::SetFollower(CDraw* follower)
+{
+	m_follower = follower;
+}
+
+bool CDraw::HasPendingWork() const
+{
+	return false;
+}
+
+void CDraw::RecordPendingWork()
+{
+}
+
+void CDraw::NoteBatchWrite(const BATCH_WRITE&)
+{
+}
+
+void CDraw::SyncFollower()
+{
+	if(!m_follower) return;
+	if(m_follower->HasPendingWork())
+	{
+		//The follower records outside of our render pass. Where ending it
+		//early would change what the rest of it draws, the follower records
+		//when it ends.
+		if(!m_renderPassBegun || CanEndRenderPassEarly())
+		{
+			EndRenderPass();
+			m_follower->RecordPendingWork();
+		}
+	}
+
+	//The pixels this batch can touch: its vertices' bounds, a pixel wider for
+	//points and lines, within the scissor.
+	auto& frame = m_frames[m_frameCommandBuffer->GetCurrentFrame()];
+	float minX = FLT_MAX, minY = FLT_MAX, maxX = -FLT_MAX, maxY = -FLT_MAX;
+	for(uint32 i = m_passVertexStart; i < m_passVertexEnd; i++)
+	{
+		const auto& vertex = frame.vertexBufferPtr[i];
+		minX = std::min(minX, vertex.x);
+		minY = std::min(minY, vertex.y);
+		maxX = std::max(maxX, vertex.x);
+		maxY = std::max(maxY, vertex.y);
+	}
+	auto write = BATCH_WRITE();
+	write.fbAddress = m_pushConstants.fbBufAddr;
+	write.fbWidth = m_pushConstants.fbBufWidth;
+	write.fbFormat = m_pipelineCaps.framebufferFormat;
+	write.depthAddress = m_pushConstants.depthBufAddr;
+	write.depthFormat = m_pipelineCaps.depthbufferFormat;
+	write.writeDepth = m_pipelineCaps.writeDepth;
+	write.x0 = std::max<int32>(static_cast<int32>(std::floor(minX)), m_scissorX);
+	write.y0 = std::max<int32>(static_cast<int32>(std::floor(minY)), m_scissorY);
+	write.x1 = std::min<int32>(static_cast<int32>(std::ceil(maxX)) + 1, m_scissorX + m_scissorWidth);
+	write.y1 = std::min<int32>(static_cast<int32>(std::ceil(maxY)) + 1, m_scissorY + m_scissorHeight);
+	if((write.x0 < write.x1) && (write.y0 < write.y1))
+	{
+		m_follower->NoteBatchWrite(write);
+	}
 }
 
 void CDraw::PreFlushFrameCommandBuffer()
@@ -640,7 +709,7 @@ Framework::Vulkan::CShaderModule CDraw::CreateVertexShader(const PIPELINE_CAPS& 
 		outputPosition = NewFloat4(position, NewFloat2(b, 0.f, 1.f));
 		if(caps.primitiveType == PIPELINE_PRIMITIVE_POINT)
 		{
-			outputPointSize = NewFloat(b, 1.0f);
+			outputPointSize = NewFloat(b, static_cast<float>(m_scale));
 		}
 		outputDepth = ToFloat(inputDepth) / NewFloat4(b, DEPTH_MAX, DEPTH_MAX, DEPTH_MAX, DEPTH_MAX);
 		outputColor = inputColor->xyzw();
