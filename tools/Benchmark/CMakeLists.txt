@@ -19,6 +19,31 @@ add_executable(playbench
 )
 target_link_libraries(playbench PlayCore)
 
+# The Vulkan renderer, off screen (--gs vulkan), to compare its draw paths.
+find_package(Vulkan)
+if(Vulkan_FOUND AND NOT EMSCRIPTEN)
+	if(NOT TARGET gsh_vulkan)
+		add_subdirectory(
+			${CMAKE_CURRENT_SOURCE_DIR}/../../Source/gs/GSH_Vulkan
+			${CMAKE_CURRENT_BINARY_DIR}/gs/GSH_Vulkan
+		)
+	endif()
+	# Before PlayCore again: the renderer uses the core's GS code.
+	target_link_libraries(playbench gsh_vulkan PlayCore)
+	target_compile_definitions(playbench PRIVATE HAS_GSH_VULKAN=1)
+
+	# Both Vulkan draw paths draw the same thing. Skipped without a Vulkan
+	# device; the CI installs a software one (lavapipe).
+	find_package(Python3 COMPONENTS Interpreter)
+	if(Python3_FOUND)
+		add_test(NAME VulkanDrawPaths
+			COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/CompareVulkanPaths.py
+				$<TARGET_FILE:playbench> ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_scenes.elf
+		)
+		set_tests_properties(VulkanDrawPaths PROPERTIES SKIP_RETURN_CODE 77)
+	endif()
+endif()
+
 # Smoke test: every benchmark program boots and runs for a few frames.
 # Real measurements are made with tools/Benchmark/RunBenchmarks.py.
 set(BENCH_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench)

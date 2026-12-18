@@ -30,6 +30,7 @@ those keys edit the same global values.
 | `WIDESCREEN` | `renderer.widescreen` | false | game |
 | `RESOLUTION_FACTOR` | `renderer.opengl.resfactor` | 1 | game |
 | `FORCE_BILINEAR_TEXTURES` | `renderer.opengl.forcebilineartextures` | false | game |
+| `VULKAN_BASIC_FEATURES` | `renderer.vulkan.basicfeatures` | false | global |
 | `ARCADE_IO_SERVER_ENABLED` | `ps2.arcade.ioserver.enabled` | false | global |
 | `ARCADE_IO_SERVER_PORT` | `ps2.arcade.ioserver.port` | 9876 | global |
 | `ARCADE_ROMS_DIRECTORY` | `ps2.arcaderoms.directory` | `arcaderoms` | global |

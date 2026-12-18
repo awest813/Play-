@@ -30,6 +30,7 @@ const BOOLEAN_SETTING Play::Settings::GS_RAM_READS_ENABLED     = {PREF_CGSHANDLE
 const BOOLEAN_SETTING Play::Settings::WIDESCREEN               = {PREF_CGSHANDLER_WIDESCREEN, false, SCOPE::GAME};
 const INTEGER_SETTING Play::Settings::RESOLUTION_FACTOR        = {"renderer.opengl.resfactor", 1, SCOPE::GAME};
 const BOOLEAN_SETTING Play::Settings::FORCE_BILINEAR_TEXTURES  = {"renderer.opengl.forcebilineartextures", false, SCOPE::GAME};
+const BOOLEAN_SETTING Play::Settings::VULKAN_BASIC_FEATURES    = {"renderer.vulkan.basicfeatures", false, SCOPE::GLOBAL};
 const BOOLEAN_SETTING Play::Settings::ARCADE_IO_SERVER_ENABLED = {PREF_PS2_ARCADE_IO_SERVER_ENABLED, false, SCOPE::GLOBAL};
 const INTEGER_SETTING Play::Settings::ARCADE_IO_SERVER_PORT    = {PREF_PS2_ARCADE_IO_SERVER_PORT, 9876, SCOPE::GLOBAL};
 const PATH_SETTING    Play::Settings::ARCADE_ROMS_DIRECTORY    = {PREF_PS2_ARCADEROMS_DIRECTORY, "arcaderoms", SCOPE::GLOBAL};
@@ -201,6 +202,7 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	                     {16, "16x (~7680p / 16k)"},
 	                 }),
 	        Describe(FORCE_BILINEAR_TEXTURES, TYPE::BOOLEAN, "Force bilinear filtering"),
+	        Describe(VULKAN_BASIC_FEATURES, TYPE::BOOLEAN, "Vulkan: use basic device features only (slower)"),
 	        Describe(ARCADE_IO_SERVER_ENABLED, TYPE::BOOLEAN, "Arcade I/O server"),
 	        Describe(ARCADE_IO_SERVER_PORT, TYPE::INTEGER, "Arcade I/O server port", {}, 1, 65535),
 	        Describe(ARCADE_ROMS_DIRECTORY, TYPE::PATH, "Arcade ROMs directory"),
@@ -233,7 +235,7 @@ const DESCRIPTION* Play::Settings::Find(const char* key)
 void Play::Settings::RegisterAll()
 {
 	auto& config = CAppConfig::GetInstance();
-	for(const auto* setting : {&LIMIT_FRAMERATE, &EXACT_EVENT_TIMING, &REALISTIC_DISC_TIMING, &FPU_ACCURATE, &FPU_EXACT_COMPARES, &VU_ACCURATE_ADD, &GS_RAM_READS_ENABLED, &WIDESCREEN, &FORCE_BILINEAR_TEXTURES, &ARCADE_IO_SERVER_ENABLED})
+	for(const auto* setting : {&LIMIT_FRAMERATE, &EXACT_EVENT_TIMING, &REALISTIC_DISC_TIMING, &FPU_ACCURATE, &FPU_EXACT_COMPARES, &VU_ACCURATE_ADD, &GS_RAM_READS_ENABLED, &WIDESCREEN, &FORCE_BILINEAR_TEXTURES, &VULKAN_BASIC_FEATURES, &ARCADE_IO_SERVER_ENABLED})
 	{
 		config.RegisterPreferenceBoolean(setting->key, setting->defaultValue);
 	}

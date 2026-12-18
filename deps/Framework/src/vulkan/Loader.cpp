@@ -28,6 +28,15 @@ void* CLoader::GetLibraryProcAddr(const char* procName)
 #endif
 }
 
+uint32_t CLoader::GetInstanceApiVersion()
+{
+	auto enumerateInstanceVersion = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(vkGetInstanceProcAddr(VK_NULL_HANDLE, "vkEnumerateInstanceVersion"));
+	if(!enumerateInstanceVersion) return VK_API_VERSION_1_0;
+	uint32_t version = VK_API_VERSION_1_0;
+	if(enumerateInstanceVersion(&version) != VK_SUCCESS) return VK_API_VERSION_1_0;
+	return version;
+}
+
 bool CLoader::IsInstanceLayerPresent(const char* layerName)
 {
 	uint32_t layerCount = 0;

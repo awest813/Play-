@@ -49,6 +49,7 @@ void CInstance::Reset()
 	vkGetPhysicalDeviceMemoryProperties = nullptr;
 	vkGetPhysicalDeviceProperties = nullptr;
 	vkGetPhysicalDeviceProperties2 = nullptr;
+	vkGetPhysicalDeviceFeatures2KHR = nullptr;
 	vkGetPhysicalDeviceQueueFamilyProperties = nullptr;
 	
 	vkDestroySurfaceKHR = nullptr;
@@ -98,6 +99,7 @@ CInstance& CInstance::operator =(CInstance&& rhs)
 	std::swap(vkGetPhysicalDeviceMemoryProperties, rhs.vkGetPhysicalDeviceMemoryProperties);
 	std::swap(vkGetPhysicalDeviceProperties, rhs.vkGetPhysicalDeviceProperties);
 	std::swap(vkGetPhysicalDeviceProperties2, rhs.vkGetPhysicalDeviceProperties2);
+	std::swap(vkGetPhysicalDeviceFeatures2KHR, rhs.vkGetPhysicalDeviceFeatures2KHR);
 	std::swap(vkGetPhysicalDeviceQueueFamilyProperties, rhs.vkGetPhysicalDeviceQueueFamilyProperties);
 	
 	std::swap(vkDestroySurfaceKHR, rhs.vkDestroySurfaceKHR);
@@ -160,6 +162,7 @@ void CInstance::GetProcAddrs()
 	SET_PROC_ADDR(vkGetPhysicalDeviceMemoryProperties);
 	SET_PROC_ADDR(vkGetPhysicalDeviceProperties);
 	SET_PROC_ADDR(vkGetPhysicalDeviceProperties2);
+	SET_PROC_ADDR(vkGetPhysicalDeviceFeatures2KHR);
 	SET_PROC_ADDR(vkGetPhysicalDeviceQueueFamilyProperties);
 	
 	SET_PROC_ADDR(vkDestroySurfaceKHR);

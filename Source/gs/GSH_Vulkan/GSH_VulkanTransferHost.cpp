@@ -1,6 +1,6 @@
 #include "GSH_VulkanTransferHost.h"
+#include <optional>
 #include "GSH_VulkanMemoryUtils.h"
-#include "GSH_VulkanPlatformDefs.h"
 #include "MemStream.h"
 #include "vulkan/StructDefs.h"
 #include "vulkan/Utils.h"
@@ -16,8 +16,6 @@ using namespace GSH_Vulkan;
 #define DESCRIPTOR_LOCATION_SWIZZLETABLE_DST 2
 #define DESCRIPTOR_LOCATION_MEMORY_8BIT 3
 #define DESCRIPTOR_LOCATION_MEMORY_16BIT 4
-
-#define TRANSFER_USE_8_16_BIT GSH_VULKAN_IS_DESKTOP
 
 CTransferHost::CTransferHost(const ContextPtr& context, const FrameCommandBufferPtr& frameCommandBuffer)
     : m_context(context)
@@ -188,7 +186,7 @@ VkDescriptorSet CTransferHost::PrepareDescriptorSet(VkDescriptorSetLayout descri
 		}
 
 		//Memory Image Descriptor 8 bit
-		if(TRANSFER_USE_8_16_BIT)
+		if(m_context->storage8And16Bit)
 		{
 			auto writeSet = Framework::Vulkan::WriteDescriptorSet();
 			writeSet.dstSet = descriptorSet;
@@ -200,7 +198,7 @@ VkDescriptorSet CTransferHost::PrepareDescriptorSet(VkDescriptorSetLayout descri
 		}
 
 		//Memory Image Descriptor 16 bit
-		if(TRANSFER_USE_8_16_BIT)
+		if(m_context->storage8And16Bit)
 		{
 			auto writeSet = Framework::Vulkan::WriteDescriptorSet();
 			writeSet.dstSet = descriptorSet;
@@ -261,10 +259,14 @@ Framework::Vulkan::CShaderModule CTransferHost::CreateXferShader(const PIPELINE_
 	{
 		auto inputInvocationId = CInt4Lvalue(b.CreateInputInt(Nuanceur::SEMANTIC_SYSTEM_GIID));
 		auto memoryBuffer = CArrayUintValue(b.CreateUniformArrayUint("memoryBuffer", DESCRIPTOR_LOCATION_MEMORY));
-#if TRANSFER_USE_8_16_BIT
-		auto memoryBuffer8 = CArrayUcharValue(b.CreateUniformArrayUchar("memoryBuffer8", DESCRIPTOR_LOCATION_MEMORY_8BIT));
-		auto memoryBuffer16 = CArrayUshortValue(b.CreateUniformArrayUshort("memoryBuffer16", DESCRIPTOR_LOCATION_MEMORY_16BIT));
-#endif
+		//8 and 16 bit views of GS memory, where the device can store through them.
+		std::optional<CArrayUcharValue> memoryBuffer8;
+		std::optional<CArrayUshortValue> memoryBuffer16;
+		if(m_context->storage8And16Bit)
+		{
+			memoryBuffer8.emplace(b.CreateUniformArrayUchar("memoryBuffer8", DESCRIPTOR_LOCATION_MEMORY_8BIT));
+			memoryBuffer16.emplace(b.CreateUniformArrayUshort("memoryBuffer16", DESCRIPTOR_LOCATION_MEMORY_16BIT));
+		}
 		auto xferBuffer = CArrayUintValue(b.CreateUniformArrayUint("xferBuffer", DESCRIPTOR_LOCATION_XFERBUFFER));
 		auto dstSwizzleTable = CImageUint2DValue(b.CreateImage2DUint(DESCRIPTOR_LOCATION_SWIZZLETABLE_DST));
 
@@ -310,11 +312,14 @@ Framework::Vulkan::CShaderModule CTransferHost::CreateXferShader(const PIPELINE_
 			auto input = XferStream_Read24(b, xferBuffer, xferBufferOffset, pixelIndex);
 			auto address = CMemoryUtils::GetPixelAddress<CGsPixelFormats::STORAGEPSMCT32>(
 			    b, dstSwizzleTable, bufAddress, bufWidth, NewInt2(trxX, trxY));
-#if TRANSFER_USE_8_16_BIT
-			CMemoryUtils::Memory_Write24(b, memoryBuffer8, memoryBuffer16, address, input);
-#else
-			CMemoryUtils::Memory_Write24(b, memoryBuffer, address, input);
-#endif
+			if(memoryBuffer8)
+			{
+				CMemoryUtils::Memory_Write24(b, *memoryBuffer8, *memoryBuffer16, address, input);
+			}
+			else
+			{
+				CMemoryUtils::Memory_Write24(b, memoryBuffer, address, input);
+			}
 		}
 		break;
 		case CGSHandler::PSMCT16S:
@@ -324,11 +329,14 @@ Framework::Vulkan::CShaderModule CTransferHost::CreateXferShader(const PIPELINE_
 			auto input = XferStream_Read16(b, xferBuffer, xferBufferOffset, pixelIndex);
 			auto address = CMemoryUtils::GetPixelAddress<CGsPixelFormats::STORAGEPSMCT16>(
 			    b, dstSwizzleTable, bufAddress, bufWidth, NewInt2(trxX, trxY));
-#if TRANSFER_USE_8_16_BIT
-			CMemoryUtils::Memory_Write16(b, memoryBuffer16, address, input);
-#else
-			CMemoryUtils::Memory_Write16(b, memoryBuffer, address, input);
-#endif
+			if(memoryBuffer8)
+			{
+				CMemoryUtils::Memory_Write16(b, *memoryBuffer16, address, input);
+			}
+			else
+			{
+				CMemoryUtils::Memory_Write16(b, memoryBuffer, address, input);
+			}
 		}
 		break;
 		case CGSHandler::PSMT8:
@@ -336,11 +344,14 @@ Framework::Vulkan::CShaderModule CTransferHost::CreateXferShader(const PIPELINE_
 			auto input = XferStream_Read8(b, xferBuffer, xferBufferOffset, pixelIndex);
 			auto address = CMemoryUtils::GetPixelAddress<CGsPixelFormats::STORAGEPSMT8>(
 			    b, dstSwizzleTable, bufAddress, bufWidth, NewInt2(trxX, trxY));
-#if TRANSFER_USE_8_16_BIT
-			CMemoryUtils::Memory_Write8(b, memoryBuffer8, address, input);
-#else
-			CMemoryUtils::Memory_Write8(b, memoryBuffer, address, input);
-#endif
+			if(memoryBuffer8)
+			{
+				CMemoryUtils::Memory_Write8(b, *memoryBuffer8, address, input);
+			}
+			else
+			{
+				CMemoryUtils::Memory_Write8(b, memoryBuffer, address, input);
+			}
 		}
 		break;
 		case CGSHandler::PSMT4:
@@ -356,11 +367,14 @@ Framework::Vulkan::CShaderModule CTransferHost::CreateXferShader(const PIPELINE_
 			auto input = XferStream_Read8(b, xferBuffer, xferBufferOffset, pixelIndex);
 			auto address = CMemoryUtils::GetPixelAddress<CGsPixelFormats::STORAGEPSMCT32>(
 			    b, dstSwizzleTable, bufAddress, bufWidth, NewInt2(trxX, trxY));
-#if TRANSFER_USE_8_16_BIT
-			CMemoryUtils::Memory_Write8(b, memoryBuffer8, address + NewInt(b, 3), input);
-#else
-			CMemoryUtils::Memory_Write8(b, memoryBuffer, address + NewInt(b, 3), input);
-#endif
+			if(memoryBuffer8)
+			{
+				CMemoryUtils::Memory_Write8(b, *memoryBuffer8, address + NewInt(b, 3), input);
+			}
+			else
+			{
+				CMemoryUtils::Memory_Write8(b, memoryBuffer, address + NewInt(b, 3), input);
+			}
 		}
 		break;
 		case CGSHandler::PSMT4HL:
@@ -450,7 +464,7 @@ PIPELINE CTransferHost::CreateXferPipeline(const PIPELINE_CAPS& caps)
 		}
 
 		//GS memory - 8bit buffer access
-		if(TRANSFER_USE_8_16_BIT)
+		if(m_context->storage8And16Bit)
 		{
 			VkDescriptorSetLayoutBinding binding = {};
 			binding.binding = DESCRIPTOR_LOCATION_MEMORY_8BIT;
@@ -461,7 +475,7 @@ PIPELINE CTransferHost::CreateXferPipeline(const PIPELINE_CAPS& caps)
 		}
 
 		//GS memory - 16bit buffer access
-		if(TRANSFER_USE_8_16_BIT)
+		if(m_context->storage8And16Bit)
 		{
 			VkDescriptorSetLayoutBinding binding = {};
 			binding.binding = DESCRIPTOR_LOCATION_MEMORY_16BIT;

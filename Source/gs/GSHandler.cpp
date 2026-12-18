@@ -294,6 +294,12 @@ CGSHandler::PRESENTATION_VIEWPORT CGSHandler::GetPresentationViewport() const
 	return viewport;
 }
 
+const uint8* CGSHandler::ReadRam()
+{
+	SendGSCall([this]() { SyncMemoryCache(); }, true);
+	return GetRam();
+}
+
 void CGSHandler::SaveState(Framework::CZipArchiveWriter& archive)
 {
 	SendGSCall([&]() { SyncMemoryCache(); }, true);

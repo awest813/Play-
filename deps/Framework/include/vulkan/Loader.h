@@ -20,6 +20,8 @@ namespace Framework
 			void* GetLibraryProcAddr(const char*);
 			bool IsInstanceLayerPresent(const char*);
 			bool IsInstanceExtensionPresent(const char*);
+			//The highest instance version the loader supports (1.0 for loaders that can't say).
+			uint32_t GetInstanceApiVersion();
 
 			DECLARE_FUNCTION(vkCreateInstance)
 			DECLARE_FUNCTION(vkGetInstanceProcAddr)

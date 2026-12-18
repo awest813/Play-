@@ -26,6 +26,14 @@ public:
 
 	static Framework::Vulkan::CInstance CreateInstance(bool);
 
+	struct DEVICE_CAPS
+	{
+		bool fragmentShaderInterlock = false;
+		bool storage8And16Bit = false;
+	};
+	//What the renderer can use on a device of an instance made by CreateInstance.
+	static DEVICE_CAPS GetDeviceCaps(Framework::Vulkan::CInstance&, VkPhysicalDevice);
+
 	void SetPresentationParams(const CGSHandler::PRESENTATION_PARAMS&) override;
 
 	void ProcessHostToLocalTransfer() override;

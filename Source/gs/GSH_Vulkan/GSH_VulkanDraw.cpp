@@ -267,6 +267,22 @@ void CDraw::PostFlushFrameCommandBuffer()
 	m_mipParamsIndex = 0;
 }
 
+VkPrimitiveTopology CDraw::GetPrimitiveTopology(const PIPELINE_CAPS& caps)
+{
+	switch(caps.primitiveType)
+	{
+	default:
+		assert(false);
+		[[fallthrough]];
+	case PIPELINE_PRIMITIVE_TRIANGLE:
+		return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+	case PIPELINE_PRIMITIVE_LINE:
+		return VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+	case PIPELINE_PRIMITIVE_POINT:
+		return VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+	}
+}
+
 std::vector<VkVertexInputAttributeDescription> CDraw::GetVertexAttributes()
 {
 	std::vector<VkVertexInputAttributeDescription> vertexAttributes;

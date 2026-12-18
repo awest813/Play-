@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -16,6 +17,12 @@
 #include "filesystem_def.h"
 #include "string_format.h"
 #include "gs/GSH_Null.h"
+#ifdef HAS_GSH_VULKAN
+#include "gs/GSH_Vulkan/GSH_VulkanOffscreen.h"
+#include "gs/GSH_Vulkan/GSH_VulkanDeviceInfo.h"
+#endif
+#include "StdStream.h"
+#include "xxhash.h"
 #include "sound/SoundHandler.h"
 
 //Like AutoTest, playbench never touches the user's own settings.
@@ -45,7 +52,13 @@ namespace
 		uint32 timeoutSeconds = 600;
 		fs::path jsonPath;
 		std::vector<std::pair<std::string, std::string>> settings;
+		std::string gsHandler = "null";
+		uint32 gsRamHashFrame = 0; //0: no hash
+		fs::path gsRamDumpPath;
 	};
+
+	//Exit code when the renderer asked for can't run here (no Vulkan device).
+	constexpr int EXIT_RENDERER_UNAVAILABLE = 77;
 
 	struct ZONE_TOTAL
 	{
@@ -272,6 +285,10 @@ namespace
 		printf("\t--json <path>\t\tAlso writes the results to <path> as JSON.\n");
 		printf("\t--setting <key=value>\tChanges a boolean or integer setting for this run (repeatable),\n");
 		printf("\t\t\t\tfor example --setting ps2.ee.fpuaccurate=true.\n");
+		printf("\t--gs <null|vulkan>\tRenderer (default null). vulkan draws off screen.\n");
+		printf("\t--gs-ram-hash <frame>\tPrints a hash of GS memory as drawn at the start of that frame,\n");
+		printf("\t\t\t\tto compare renderers (frame 1 is the first).\n");
+		printf("\t--gs-ram-dump <path>\tAlso writes GS memory at that frame to <path>.\n");
 	}
 
 	bool ParseUint(const char* text, uint32& value)
@@ -317,6 +334,18 @@ namespace
 				if(equals == std::string::npos) return false;
 				options.settings.emplace_back(setting.substr(0, equals), setting.substr(equals + 1));
 			}
+			else if(arg == "--gs" && hasValue)
+			{
+				options.gsHandler = argv[++i];
+			}
+			else if(arg == "--gs-ram-hash" && hasValue)
+			{
+				if(!ParseUint(argv[++i], options.gsRamHashFrame) || options.gsRamHashFrame == 0) return false;
+			}
+			else if(arg == "--gs-ram-dump" && hasValue)
+			{
+				options.gsRamDumpPath = argv[++i];
+			}
 			else if(arg == "--disc")
 			{
 				discForced = true;
@@ -331,6 +360,7 @@ namespace
 			}
 		}
 		if(options.programPath.empty()) return false;
+		if(!options.gsRamDumpPath.empty() && (options.gsRamHashFrame == 0)) return false;
 		auto extension = options.programPath.extension().string();
 		for(auto& c : extension)
 			c = static_cast<char>(tolower(c));
@@ -372,11 +402,47 @@ namespace
 			}
 		}
 		core.SetFrameRateUnlimited(true);
-		core.SetVideoHandler(CGSH_Null::GetFactoryFunction());
+		if(options.gsHandler == "null")
+		{
+			core.SetVideoHandler(CGSH_Null::GetFactoryFunction());
+		}
+#ifdef HAS_GSH_VULKAN
+		else if(options.gsHandler == "vulkan")
+		{
+			if(!GSH_Vulkan::CDeviceInfo::GetInstance().HasAvailableDevices())
+			{
+				printf("No Vulkan device: can't use the Vulkan renderer here.\n");
+				return EXIT_RENDERER_UNAVAILABLE;
+			}
+			core.SetVideoHandler([]() { return new CGSH_VulkanOffscreen(); });
+		}
+#endif
+		else
+		{
+			printf("Error: renderer '%s' isn't available in this build.\n", options.gsHandler.c_str());
+			return (options.gsHandler == "vulkan") ? EXIT_RENDERER_UNAVAILABLE : 2;
+		}
 		core.SetAudioHandler([]() { return new CNullSoundHandler(); });
 
 		CFrameCounter counter(core, options.warmupFrames, options.frames);
-		auto frameConnection = core.OnNewFrame.Connect([&]() { counter.OnNewFrame(); });
+		//At a vblank, on the emulation thread: the machine is in the same state
+		//on every run, so the hash only depends on the renderer.
+		uint32 frameNumber = 0;
+		std::optional<uint64> gsRamHash;
+		auto frameConnection = core.OnNewFrame.Connect([&]() {
+			frameNumber++;
+			if(frameNumber == options.gsRamHashFrame)
+			{
+				auto ram = core.GetVideoHandler()->ReadRam();
+				gsRamHash = XXH3_64bits(ram, CGSHandler::RAMSIZE);
+				if(!options.gsRamDumpPath.empty())
+				{
+					Framework::CStdStream output(options.gsRamDumpPath.string().c_str(), "wb");
+					output.Write(ram, CGSHandler::RAMSIZE);
+				}
+			}
+			counter.OnNewFrame();
+		});
 		auto exitConnection = core.OnProgramExit.Connect(
 		    [&]() { counter.Finish("the program exited before the measurement was over"); });
 
@@ -410,6 +476,15 @@ namespace
 		}
 
 		PrintReport(options, counter.GetResult());
+		if(options.gsRamHashFrame != 0)
+		{
+			if(!gsRamHash)
+			{
+				printf("Error: the run ended before frame %u.\n", options.gsRamHashFrame);
+				return 1;
+			}
+			printf("gs_ram_hash frame %u: %016llx\n", options.gsRamHashFrame, static_cast<unsigned long long>(*gsRamHash));
+		}
 		if(!options.jsonPath.empty())
 		{
 			WriteJson(options, counter.GetResult());

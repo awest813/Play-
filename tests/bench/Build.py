@@ -3,7 +3,8 @@
 
 The ELFs are committed, so building and running the benchmarks needs no MIPS
 toolchain. To rebuild them, install a MIPS cross-compiler that knows the R5900
-(Debian/Ubuntu: gcc-mipsel-linux-gnu) and run this script.
+(Debian/Ubuntu: gcc-mipsel-linux-gnu) and run this script. Name programs to
+build only those (Build.py gs_scenes).
 """
 import os
 import subprocess
@@ -12,7 +13,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "src")
-PROGRAMS = ["ee_int", "ee_fpu", "vu0_macro", "gif_path3", "vu1_xform"]
+PROGRAMS = ["ee_int", "ee_fpu", "vu0_macro", "gif_path3", "vu1_xform", "gs_scenes"]
 CFLAGS = [
 	"-march=r5900", "-mabi=32", "-mhard-float", "-msingle-float",
 	"-O2", "-ffreestanding", "-fno-pic", "-mno-abicalls", "-G0",
@@ -29,7 +30,9 @@ def main():
 		run([sys.executable, os.path.join(HERE, "MakeVu1Microcode.py"), os.path.join(tmp, "vu1_microcode.h")])
 		crt0 = os.path.join(tmp, "crt0.o")
 		run([cc] + CFLAGS + ["-c", os.path.join(SRC, "crt0.S"), "-o", crt0])
-		for name in PROGRAMS:
+		for name in (sys.argv[1:] or PROGRAMS):
+			if name not in PROGRAMS:
+				sys.exit("unknown program: %s" % name)
 			obj = os.path.join(tmp, name + ".o")
 			elf = os.path.join(HERE, name + ".elf")
 			run([cc] + CFLAGS + ["-I", tmp, "-c", os.path.join(SRC, name + ".c"), "-o", obj])

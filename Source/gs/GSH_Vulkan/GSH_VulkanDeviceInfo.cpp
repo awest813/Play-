@@ -1,7 +1,6 @@
 #include <cstring>
 #include "AppConfig.h"
 #include "GSH_VulkanDeviceInfo.h"
-#include "GSH_VulkanPlatformDefs.h"
 #include "GSH_Vulkan.h"
 #include "string_format.h"
 
@@ -70,15 +69,12 @@ void CDeviceInfo::PopulateDevices()
 			result = instance.vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &propertyCount, properties.data());
 			CHECKVULKANERROR(result);
 
-#if GSH_VULKAN_IS_DESKTOP
-			auto propertyIterator = std::find_if(properties.begin(), properties.end(), [](const auto& property) { return (strcmp(property.extensionName, VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME) == 0); });
-			if(propertyIterator == std::end(properties))
+			//Every device is suitable: one without these features takes the
+			//slower paths.
 			{
-				m_log += "Device not suitable: Doesn't support " VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME ".";
-			}
-			else
-#endif
-			{
+				auto caps = CGSH_Vulkan::GetDeviceCaps(instance, physicalDevice);
+				m_log += string_format("Draws:          %s\r\n", caps.fragmentShaderInterlock ? "fragment shader interlock" : "render passes");
+				m_log += string_format("Transfers:      %s\r\n", caps.storage8And16Bit ? "8 and 16 bit stores" : "32 bit stores");
 				m_devices.push_back({physicalDeviceProperties.deviceName, physicalDeviceProperties.vendorID, physicalDeviceProperties.deviceID});
 			}
 

@@ -49,6 +49,8 @@ jobs:
         # doesn't matter for the Ubuntu packages installed here.
         sudo apt-get update || echo "::warning::apt-get update reported errors"
         sudo apt-get install -y $APT_PACKAGES
+        # A software Vulkan device (lavapipe), for the VulkanDrawPaths test.
+        sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers
     - name: Configure
       run: >
         cmake -S . -B build -G Ninja

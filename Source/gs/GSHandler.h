@@ -935,6 +935,9 @@ public:
 	void MakeLinearCLUT(const TEX0&, std::array<uint32, 256>&) const;
 
 	virtual uint8* GetRam() const;
+	//Waits until the GS thread has drawn everything it was sent and returns
+	//GS memory as drawn (renderers keep their own copy). Not from the GS thread.
+	const uint8* ReadRam();
 	uint64* GetRegisters();
 
 	uint64 GetSMODE2() const;

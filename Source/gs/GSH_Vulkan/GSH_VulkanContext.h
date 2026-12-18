@@ -25,6 +25,14 @@ namespace GSH_Vulkan
 		Framework::Vulkan::CAnnotations<GSH_VULKAN_USE_ANNOTATIONS> annotations;
 		VkSurfaceKHR surface = VK_NULL_HANDLE;
 		VkSurfaceFormatKHR surfaceFormat = {VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+		//Device features the renderer uses where they are present
+		//(CGSH_Vulkan::GetDeviceCaps).
+		//Draws read and write GS memory in the fragment shader, ordered by
+		//fragment shader interlock; without it, draws go through render
+		//passes that load and store GS memory around them.
+		bool fragmentShaderInterlock = false;
+		//Transfers store 8 and 16 bit pixels directly.
+		bool storage8And16Bit = false;
 		VkDeviceSize storageBufferAlignment = 0;
 		uint32 computeWorkgroupInvocations = 0;
 		Framework::Vulkan::CCommandBufferPool commandBufferPool;

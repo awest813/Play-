@@ -216,20 +216,7 @@ PIPELINE CDrawDesktop::CreateDrawPipeline(const PIPELINE_CAPS& caps)
 	}
 
 	auto inputAssemblyInfo = Framework::Vulkan::PipelineInputAssemblyStateCreateInfo();
-	switch(caps.primitiveType)
-	{
-	default:
-		assert(false);
-	case PIPELINE_PRIMITIVE_TRIANGLE:
-		inputAssemblyInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-		break;
-	case PIPELINE_PRIMITIVE_LINE:
-		inputAssemblyInfo.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-		break;
-	case PIPELINE_PRIMITIVE_POINT:
-		inputAssemblyInfo.topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-		break;
-	}
+	inputAssemblyInfo.topology = GetPrimitiveTopology(caps);
 
 	auto vertexAttributes = GetVertexAttributes();
 

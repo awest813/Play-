@@ -1,11 +1,11 @@
 #include "GSH_Vulkan.h"
+#include <algorithm>
 #include <cstring>
 #include "std_experimental_map.h"
 #include "../GsPixelFormats.h"
 #include "../GsTransferRange.h"
 #include "Log.h"
 #include "AppConfig.h"
-#include "GSH_VulkanPlatformDefs.h"
 #include "GSH_VulkanDrawDesktop.h"
 #include "GSH_VulkanDrawMobile.h"
 #include "GSH_VulkanDeviceInfo.h"
@@ -104,13 +104,9 @@ Framework::Vulkan::CInstance CGSH_Vulkan::CreateInstance(bool useValidationLayer
 	auto appInfo = Framework::Vulkan::ApplicationInfo();
 	appInfo.pApplicationName = "Play!";
 	appInfo.pEngineName = "Play!";
-#if GSH_VULKAN_IS_DESKTOP
-	appInfo.apiVersion = VK_API_VERSION_1_2;
-#elif GSH_VULKAN_IS_MOBILE
-	appInfo.apiVersion = VK_API_VERSION_1_0;
-#else
-#error Unsupported Vulkan flavor
-#endif
+	//Up to 1.2, which has the device features of the faster paths. A device
+	//without them still runs, with the others.
+	appInfo.apiVersion = std::min<uint32>(Framework::Vulkan::CLoader::GetInstance().GetInstanceApiVersion(), VK_API_VERSION_1_2);
 
 	instanceCreateInfo.pApplicationInfo = &appInfo;
 	instanceCreateInfo.enabledExtensionCount = static_cast<uint32>(extensions.size());
@@ -135,6 +131,19 @@ void CGSH_Vulkan::InitializeImpl()
 	auto renderQueueFamily = renderQueueFamilies[0];
 
 	m_instance.vkGetPhysicalDeviceMemoryProperties(m_context->physicalDevice, &m_context->physicalDeviceMemoryProperties);
+
+	{
+		auto deviceCaps = GetDeviceCaps(m_instance, m_context->physicalDevice);
+		if(Play::Settings::Get(Play::Settings::VULKAN_BASIC_FEATURES))
+		{
+			deviceCaps = DEVICE_CAPS();
+		}
+		m_context->fragmentShaderInterlock = deviceCaps.fragmentShaderInterlock;
+		m_context->storage8And16Bit = deviceCaps.storage8And16Bit;
+		CLog::GetInstance().Print(LOG_NAME, "Draws: %s. Transfers: %s.\r\n",
+		                          m_context->fragmentShaderInterlock ? "fragment shader interlock" : "render passes",
+		                          m_context->storage8And16Bit ? "8 and 16 bit stores" : "32 bit stores");
+	}
 
 	if(m_context->surface)
 	{
@@ -206,13 +215,14 @@ void CGSH_Vulkan::InitializeImpl()
 
 	m_frameCommandBuffer = std::make_shared<CFrameCommandBuffer>(m_context);
 	m_clutLoad = std::make_shared<CClutLoad>(m_context, m_frameCommandBuffer);
-#if GSH_VULKAN_IS_DESKTOP
-	m_draw = std::make_shared<CDrawDesktop>(m_context, m_frameCommandBuffer);
-#elif GSH_VULKAN_IS_MOBILE
-	m_draw = std::make_shared<CDrawMobile>(m_context, m_frameCommandBuffer);
-#else
-#error Unsupported Vulkan flavor
-#endif
+	if(m_context->fragmentShaderInterlock)
+	{
+		m_draw = std::make_shared<CDrawDesktop>(m_context, m_frameCommandBuffer);
+	}
+	else
+	{
+		m_draw = std::make_shared<CDrawMobile>(m_context, m_frameCommandBuffer);
+	}
 	if(m_context->surface)
 	{
 		m_present = std::make_shared<CPresent>(m_context);
@@ -433,6 +443,48 @@ std::vector<VkSurfaceFormatKHR> CGSH_Vulkan::GetDeviceSurfaceFormats(VkPhysicalD
 	return surfaceFormats;
 }
 
+CGSH_Vulkan::DEVICE_CAPS CGSH_Vulkan::GetDeviceCaps(Framework::Vulkan::CInstance& instance, VkPhysicalDevice physicalDevice)
+{
+	DEVICE_CAPS caps;
+
+	//The features below are queried through Vulkan 1.2 structures.
+	VkPhysicalDeviceProperties properties = {};
+	instance.vkGetPhysicalDeviceProperties(physicalDevice, &properties);
+	uint32 apiVersion = std::min<uint32>(properties.apiVersion, Framework::Vulkan::CLoader::GetInstance().GetInstanceApiVersion());
+	if((apiVersion < VK_API_VERSION_1_2) || !instance.vkGetPhysicalDeviceFeatures2KHR)
+	{
+		return caps;
+	}
+
+	uint32_t extensionCount = 0;
+	auto result = instance.vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extensionCount, nullptr);
+	CHECKVULKANERROR(result);
+	std::vector<VkExtensionProperties> extensions(extensionCount);
+	result = instance.vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extensionCount, extensions.data());
+	CHECKVULKANERROR(result);
+	bool hasInterlockExtension = std::any_of(extensions.begin(), extensions.end(),
+	                                         [](const auto& extension) { return !strcmp(extension.extensionName, VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME); });
+
+	auto interlockFeatures = Framework::Vulkan::PhysicalDeviceFragmentShaderInterlockFeaturesEXT();
+	auto storage16BitFeatures = Framework::Vulkan::PhysicalDevice16BitStorageFeatures();
+	auto vulkan12Features = Framework::Vulkan::PhysicalDeviceVulkan12Features();
+	auto features2 = Framework::Vulkan::PhysicalDeviceFeatures2KHR();
+	features2.pNext = &vulkan12Features;
+	vulkan12Features.pNext = &storage16BitFeatures;
+	storage16BitFeatures.pNext = hasInterlockExtension ? &interlockFeatures : nullptr;
+	interlockFeatures.pNext = nullptr;
+	instance.vkGetPhysicalDeviceFeatures2KHR(physicalDevice, &features2);
+
+	caps.storage8And16Bit =
+	    features2.features.shaderInt16 &&
+	    vulkan12Features.shaderInt8 && vulkan12Features.storageBuffer8BitAccess && vulkan12Features.uniformAndStorageBuffer8BitAccess &&
+	    storage16BitFeatures.storageBuffer16BitAccess && storage16BitFeatures.uniformAndStorageBuffer16BitAccess;
+	//Fragment stores are needed too, but MoltenVK doesn't report them properly
+	//(see CreateDevice), so they're assumed.
+	caps.fragmentShaderInterlock = hasInterlockExtension && interlockFeatures.fragmentShaderPixelInterlock;
+	return caps;
+}
+
 void CGSH_Vulkan::CreateDevice(VkPhysicalDevice physicalDevice)
 {
 	assert(m_context->device.IsEmpty());
@@ -447,21 +499,21 @@ void CGSH_Vulkan::CreateDevice(VkPhysicalDevice physicalDevice)
 
 	std::vector<const char*> enabledExtensions;
 	enabledExtensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-#if GSH_VULKAN_IS_DESKTOP
-	enabledExtensions.push_back(VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME);
-#endif
+	if(m_context->fragmentShaderInterlock)
+	{
+		enabledExtensions.push_back(VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME);
+	}
 
 	std::vector<const char*> enabledLayers;
 
 	Framework::Vulkan::CStructChain createDeviceStructs;
 
-#if GSH_VULKAN_IS_DESKTOP
+	if(m_context->fragmentShaderInterlock)
 	{
 		auto physicalDeviceFeaturesInvocationInterlock = Framework::Vulkan::PhysicalDeviceFragmentShaderInterlockFeaturesEXT();
 		physicalDeviceFeaturesInvocationInterlock.fragmentShaderPixelInterlock = VK_TRUE;
 		createDeviceStructs.AddStruct(physicalDeviceFeaturesInvocationInterlock);
 	}
-#endif
 
 	{
 		auto physicalDeviceFeatures2 = Framework::Vulkan::PhysicalDeviceFeatures2KHR();
@@ -469,28 +521,26 @@ void CGSH_Vulkan::CreateDevice(VkPhysicalDevice physicalDevice)
 		//MoltenVK doesn't report this properly (probably due to mobile devices supporting buffer stores and not image stores)
 		physicalDeviceFeatures2.features.fragmentStoresAndAtomics = VK_TRUE;
 #endif
-#if GSH_VULKAN_IS_DESKTOP
-		physicalDeviceFeatures2.features.shaderInt16 = VK_TRUE;
-#endif
+		if(m_context->storage8And16Bit)
+		{
+			physicalDeviceFeatures2.features.shaderInt16 = VK_TRUE;
+		}
 		createDeviceStructs.AddStruct(physicalDeviceFeatures2);
 	}
 
-#if GSH_VULKAN_IS_DESKTOP
+	if(m_context->storage8And16Bit)
 	{
 		auto physicalDeviceVulkan12Features = Framework::Vulkan::PhysicalDeviceVulkan12Features();
 		physicalDeviceVulkan12Features.shaderInt8 = VK_TRUE;
 		physicalDeviceVulkan12Features.storageBuffer8BitAccess = VK_TRUE;
 		physicalDeviceVulkan12Features.uniformAndStorageBuffer8BitAccess = VK_TRUE;
 		createDeviceStructs.AddStruct(physicalDeviceVulkan12Features);
-	}
 
-	{
 		auto physicalDevice16BitStorageFeatures = Framework::Vulkan::PhysicalDevice16BitStorageFeatures();
 		physicalDevice16BitStorageFeatures.storageBuffer16BitAccess = VK_TRUE;
 		physicalDevice16BitStorageFeatures.uniformAndStorageBuffer16BitAccess = VK_TRUE;
 		createDeviceStructs.AddStruct(physicalDevice16BitStorageFeatures);
 	}
-#endif
 
 	auto deviceCreateInfo = Framework::Vulkan::DeviceCreateInfo();
 	deviceCreateInfo.pNext = createDeviceStructs.GetNext();

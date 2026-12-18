@@ -196,6 +196,7 @@ namespace GSH_Vulkan
 		};
 
 		static std::vector<VkVertexInputAttributeDescription> GetVertexAttributes();
+		static VkPrimitiveTopology GetPrimitiveTopology(const PIPELINE_CAPS&);
 		Framework::Vulkan::CShaderModule CreateVertexShader(const PIPELINE_CAPS&);
 
 		static constexpr float DEPTH_MAX = 4294967296.0f;
