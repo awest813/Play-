@@ -10,6 +10,14 @@ if(NOT TARGET Framework_OpenGl)
 endif()
 list(APPEND GSH_OPENGL_PROJECT_LIBS Framework_OpenGl)
 
+if(NOT TARGET gs_postprocess)
+	add_subdirectory(
+		${CMAKE_CURRENT_SOURCE_DIR}/../GsPostProcess
+		${CMAKE_CURRENT_BINARY_DIR}/GsPostProcess
+	)
+endif()
+list(APPEND GSH_OPENGL_PROJECT_LIBS gs_postprocess)
+
 if(NOT TARGET app_shared)
 	add_subdirectory(
 		${CMAKE_CURRENT_SOURCE_DIR}/../../app_shared

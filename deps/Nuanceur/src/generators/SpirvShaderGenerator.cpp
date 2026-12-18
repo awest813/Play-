@@ -766,11 +766,13 @@ void CSpirvShaderGenerator::Generate()
 				}
 				break;
 				case 4:
+					//Any one component of each: loading a source moves the
+					//component it selects to the first place
 					if(
-					    (statement.src1Ref.swizzle == SWIZZLE_X) &&
-					    (statement.src2Ref.swizzle == SWIZZLE_X) &&
-					    (statement.src3Ref.swizzle == SWIZZLE_X) &&
-					    (statement.src4Ref.swizzle == SWIZZLE_X))
+					    (GetSwizzleElementCount(statement.src1Ref.swizzle) == 1) &&
+					    (GetSwizzleElementCount(statement.src2Ref.swizzle) == 1) &&
+					    (GetSwizzleElementCount(statement.src3Ref.swizzle) == 1) &&
+					    (GetSwizzleElementCount(statement.src4Ref.swizzle) == 1))
 					{
 						auto src1Id = LoadFromSymbol(src1Ref);
 						auto src2Id = LoadFromSymbol(src2Ref);

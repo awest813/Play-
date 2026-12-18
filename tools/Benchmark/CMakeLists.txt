@@ -88,6 +88,14 @@ if(Python3_FOUND)
 			$<TARGET_FILE:playbench> ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_scenes.elf
 	)
 	set_tests_properties(Presentation PROPERTIES SKIP_RETURN_CODE 77)
+
+	# Post-processing at presentation (filtering, line blending, scanlines):
+	# the window must match one computed from the displayed picture.
+	add_test(NAME PostProcess
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/CheckPostProcess.py
+			$<TARGET_FILE:playbench> ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_scenes.elf
+	)
+	set_tests_properties(PostProcess PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # Smoke test: every benchmark program boots and runs for a few frames.

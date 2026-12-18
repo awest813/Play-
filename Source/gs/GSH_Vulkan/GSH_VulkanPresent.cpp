@@ -4,6 +4,7 @@
 #include "vulkan/StructDefs.h"
 #include "nuanceur/Builder.h"
 #include "nuanceur/generators/SpirvShaderGenerator.h"
+#include "GsPostProcess.h"
 
 using namespace GSH_Vulkan;
 
@@ -201,6 +202,7 @@ void CPresent::UpdateBackbuffer(VkImage swapChainImage, VkFramebuffer framebuffe
 		m_context->device.vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 	}
 
+	auto postProcess = GsPostProcess::GetOptions();
 	for(uint32 layerIndex = 0; layerIndex < CGSHandler::DISPLAY_INFO::MAX_LAYERS; layerIndex++)
 	{
 		const auto& dispLayer = dispInfo.layers[layerIndex];
@@ -218,6 +220,7 @@ void CPresent::UpdateBackbuffer(VkImage swapChainImage, VkFramebuffer framebuffe
 		auto caps = make_convertible<PIPELINE_CAPS>(0);
 		caps.bufPsm = dispLayer.psm;
 		caps.fromImage = fromImage;
+		caps.postProcess = postProcess.caps;
 		if(dispLayer.useConstantAlpha)
 		{
 			caps.blendMode = (blendAlpha != 1.0f) ? BLEND_MODE_CST_ALPHA : BLEND_MODE_NONE;
@@ -244,6 +247,7 @@ void CPresent::UpdateBackbuffer(VkImage swapChainImage, VkFramebuffer framebuffe
 		presentParams.layerY = dispLayer.offsetY;
 		presentParams.layerWidth = dispLayer.width;
 		presentParams.layerHeight = dispLayer.height;
+		presentParams.scanlineStrength = postProcess.scanlineStrength;
 
 		auto descriptorSet = fromImage ? PrepareImageDescriptorSet(drawPipeline->descriptorSetLayout, layerSource.imageView)
 		                               : PrepareDescriptorSet(drawPipeline->descriptorSetLayout, dispLayer.psm);
@@ -940,65 +944,74 @@ Framework::Vulkan::CShaderModule CPresent::CreateFragmentShader(const PIPELINE_C
 
 		auto presentBufParams = CInt4Lvalue(b.CreateUniformInt4("presentBufParams", Nuanceur::UNIFORM_UNIT_PUSHCONSTANT));
 		auto presentRectParams = CInt4Lvalue(b.CreateUniformInt4("presentRectParams", Nuanceur::UNIFORM_UNIT_PUSHCONSTANT));
+		auto presentPostParams = CFloat4Lvalue(b.CreateUniformFloat4("presentPostParams", Nuanceur::UNIFORM_UNIT_PUSHCONSTANT));
 		auto layerSize = presentRectParams->zw();
 
+		auto toColor = [&](const CUintValue& pixel) -> CFloat4Rvalue {
+			switch(caps.bufPsm)
+			{
+			default:
+				assert(false);
+				[[fallthrough]];
+			case CGSHandler::PSMCT32:
+			case CGSHandler::PSMCT24:
+				return CMemoryUtils::PSM32ToVec4(b, pixel);
+			case CGSHandler::PSMCT16:
+			case CGSHandler::PSMCT16S:
+				return CMemoryUtils::PSM16ToVec4(b, pixel);
+			}
+		};
+
+		auto pictureSize = CInt2Lvalue(b.CreateTemporaryInt());
+		auto lineScale = CIntLvalue(b.CreateTemporaryInt());
+		GsPostProcess::FetchFunction fetch;
 		if(caps.fromImage)
 		{
 			//An upscaled image of the buffer, holding its pixels as memory would
 			auto scaledImage = CImageUint2DValue(b.CreateImage2DUint(DESCRIPTOR_LOCATION_IMAGE_SCALED));
 			auto scale = presentBufParams->x();
-			auto imageSize = layerSize * NewInt2(scale, scale);
-			auto imagePos = ToInt(inputTexCoord->xy() * ToFloat(imageSize));
-			auto imageColor = Load(scaledImage, imagePos)->x();
-			switch(caps.bufPsm)
-			{
-			default:
-				assert(false);
-				[[fallthrough]];
-			case CGSHandler::PSMCT32:
-			case CGSHandler::PSMCT24:
-				outputColor = CMemoryUtils::PSM32ToVec4(b, imageColor);
-				break;
-			case CGSHandler::PSMCT16:
-			case CGSHandler::PSMCT16S:
-				outputColor = CMemoryUtils::PSM16ToVec4(b, imageColor);
-				break;
-			}
+			pictureSize = layerSize * NewInt2(scale, scale);
+			lineScale = scale;
+			fetch = [&, scaledImage](const CInt2Value& position) {
+				return toColor(Load(scaledImage, position)->x());
+			};
 		}
 		else
 		{
 			auto memoryBuffer = CArrayUintValue(b.CreateUniformArrayUint("memoryBuffer", DESCRIPTOR_LOCATION_BUFFER_MEMORY));
 			auto swizzleTable = CImageUint2DValue(b.CreateImage2DUint(DESCRIPTOR_LOCATION_IMAGE_SWIZZLETABLE));
-			auto bufAddress = presentBufParams->x();
-			auto bufWidth = presentBufParams->y();
-
-			auto screenPos = ToInt(inputTexCoord->xy() * ToFloat(layerSize));
-
-			switch(caps.bufPsm)
-			{
-			default:
-				assert(false);
-				[[fallthrough]];
-			case CGSHandler::PSMCT32:
-			case CGSHandler::PSMCT24:
-			{
-				auto address = CMemoryUtils::GetPixelAddress<CGsPixelFormats::STORAGEPSMCT32>(
-				    b, swizzleTable, bufAddress, bufWidth, screenPos);
-				auto imageColor = CMemoryUtils::Memory_Read32(b, memoryBuffer, address);
-				outputColor = CMemoryUtils::PSM32ToVec4(b, imageColor);
-			}
-			break;
-			case CGSHandler::PSMCT16:
-			case CGSHandler::PSMCT16S:
-			{
-				auto address = CMemoryUtils::GetPixelAddress<CGsPixelFormats::STORAGEPSMCT16>(
-				    b, swizzleTable, bufAddress, bufWidth, screenPos);
-				auto imageColor = CMemoryUtils::Memory_Read16(b, memoryBuffer, address);
-				outputColor = CMemoryUtils::PSM16ToVec4(b, imageColor);
-			}
-			break;
-			}
+			auto bufAddress = CIntLvalue(b.CreateTemporaryInt());
+			auto bufWidth = CIntLvalue(b.CreateTemporaryInt());
+			bufAddress = presentBufParams->x();
+			bufWidth = presentBufParams->y();
+			pictureSize = layerSize;
+			lineScale = NewInt(b, 1);
+			fetch = [&, memoryBuffer, swizzleTable, bufAddress, bufWidth](const CInt2Value& position) -> CFloat4Rvalue {
+				switch(caps.bufPsm)
+				{
+				default:
+					assert(false);
+					[[fallthrough]];
+				case CGSHandler::PSMCT32:
+				case CGSHandler::PSMCT24:
+				{
+					auto address = CMemoryUtils::GetPixelAddress<CGsPixelFormats::STORAGEPSMCT32>(
+					    b, swizzleTable, bufAddress, bufWidth, position);
+					return toColor(CMemoryUtils::Memory_Read32(b, memoryBuffer, address));
+				}
+				case CGSHandler::PSMCT16:
+				case CGSHandler::PSMCT16S:
+				{
+					auto address = CMemoryUtils::GetPixelAddress<CGsPixelFormats::STORAGEPSMCT16>(
+					    b, swizzleTable, bufAddress, bufWidth, position);
+					return toColor(CMemoryUtils::Memory_Read16(b, memoryBuffer, address));
+				}
+				}
+			};
 		}
+
+		outputColor = GsPostProcess::Generate(b, caps.postProcess, fetch, inputTexCoord->xy(), pictureSize, lineScale,
+		                                      presentPostParams->x());
 	}
 
 	Framework::CMemStream shaderStream;

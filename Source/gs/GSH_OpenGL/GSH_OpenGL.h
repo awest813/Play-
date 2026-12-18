@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <map>
 #include <unordered_map>
 #include "../GSHandler.h"
 #include "../../core/Settings.h"
@@ -331,7 +332,16 @@ private:
 	std::string GenerateAlphaTestSection(ALPHA_TEST_METHOD, ALPHA_TEST_FAIL_METHOD);
 	std::string GenerateAlphaBlendSection(ALPHABLEND_ABD, ALPHABLEND_ABD, ALPHABLEND_C, ALPHABLEND_ABD);
 
-	Framework::OpenGl::ProgramPtr GeneratePresentProgram();
+	struct PRESENT_PROGRAM
+	{
+		Framework::OpenGl::ProgramPtr program;
+		GLint textureUniform = -1;
+		GLint pictureParamsUniform = -1;
+		GLint textureParamsUniform = -1;
+	};
+
+	PRESENT_PROGRAM GeneratePresentProgram(uint32 postProcessCaps);
+	const PRESENT_PROGRAM& GetPresentProgram(uint32 postProcessCaps);
 	Framework::OpenGl::CBuffer GeneratePresentVertexBuffer();
 	Framework::OpenGl::CVertexArray GeneratePresentVertexArray();
 
@@ -417,11 +427,15 @@ private:
 	void CommitFramebufferDirtyPages(const FramebufferPtr&, unsigned int, unsigned int);
 	void ResolveFramebufferMultisample(const FramebufferPtr&, uint32);
 
-	Framework::OpenGl::ProgramPtr m_presentProgram;
+	//What the last flip showed, for screenshots
+	FramebufferPtr m_lastDisplayedFramebuffer;
+	uint32 m_lastDisplayedWidth = 0;
+	uint32 m_lastDisplayedHeight = 0;
+
+	//By post-processing caps (GsPostProcess::CAPS)
+	std::map<uint32, PRESENT_PROGRAM> m_presentPrograms;
 	Framework::OpenGl::CBuffer m_presentVertexBuffer;
 	Framework::OpenGl::CVertexArray m_presentVertexArray;
-	GLint m_presentTextureUniform = -1;
-	GLint m_presentTexCoordScaleUniform = -1;
 
 	Framework::OpenGl::ProgramPtr m_copyToFbProgram;
 	Framework::OpenGl::CTexture m_copyToFbTexture;

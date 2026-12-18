@@ -2,10 +2,16 @@
 #include <assert.h>
 #include <sstream>
 
+#include "GsPostProcess.h"
+#include "nuanceur/Builder.h"
+#include "nuanceur/generators/GlslShaderGenerator.h"
+
 #ifdef GLES_COMPATIBILITY
 #define GLSL_VERSION "#version 300 es"
+#define GLSL_VERSION_NUMBER 300
 #else
 #define GLSL_VERSION "#version 150"
+#define GLSL_VERSION_NUMBER 150
 #endif
 
 static const char* s_andFunction =
@@ -650,21 +656,22 @@ std::string CGSH_OpenGL::GenerateAlphaBlendSection(ALPHABLEND_ABD factorA, ALPHA
 	return shaderSource;
 }
 
-Framework::OpenGl::ProgramPtr CGSH_OpenGL::GeneratePresentProgram()
+CGSH_OpenGL::PRESENT_PROGRAM CGSH_OpenGL::GeneratePresentProgram(uint32 postProcessCaps)
 {
 	Framework::OpenGl::CShader vertexShader(GL_VERTEX_SHADER);
 	Framework::OpenGl::CShader pixelShader(GL_FRAGMENT_SHADER);
 
 	{
+		//Passes the position within the picture (0 to 1) as the generated
+		//fragment shader's first texture coordinate
 		std::stringstream shaderBuilder;
 		shaderBuilder << GLSL_VERSION << std::endl;
 		shaderBuilder << "in vec2 a_position;" << std::endl;
 		shaderBuilder << "in vec2 a_texCoord;" << std::endl;
-		shaderBuilder << "out vec2 v_texCoord;" << std::endl;
-		shaderBuilder << "uniform vec2 g_texCoordScale;" << std::endl;
+		shaderBuilder << "out vec4 v_texCoord0;" << std::endl;
 		shaderBuilder << "void main()" << std::endl;
 		shaderBuilder << "{" << std::endl;
-		shaderBuilder << "	v_texCoord = a_texCoord * g_texCoordScale;" << std::endl;
+		shaderBuilder << "	v_texCoord0 = vec4(a_texCoord, 0, 0);" << std::endl;
 		shaderBuilder << "	gl_Position = vec4(a_position, 0, 1);" << std::endl;
 		shaderBuilder << "}" << std::endl;
 
@@ -674,23 +681,43 @@ Framework::OpenGl::ProgramPtr CGSH_OpenGL::GeneratePresentProgram()
 	}
 
 	{
-		std::stringstream shaderBuilder;
-		shaderBuilder << GLSL_VERSION << std::endl;
-		shaderBuilder << "precision mediump float;" << std::endl;
-		shaderBuilder << "in vec2 v_texCoord;" << std::endl;
-		shaderBuilder << "out vec4 fragColor;" << std::endl;
-		shaderBuilder << "uniform sampler2D g_texture;" << std::endl;
-		shaderBuilder << "void main()" << std::endl;
-		shaderBuilder << "{" << std::endl;
-		shaderBuilder << "	fragColor = texture(g_texture, v_texCoord);" << std::endl;
-		shaderBuilder << "}" << std::endl;
+		//The same post-processing as the Vulkan renderer's presentation
+		using namespace Nuanceur;
 
-		pixelShader.SetSource(shaderBuilder.str().c_str());
+		auto b = CShaderBuilder();
+
+		{
+			auto inputTexCoord = CFloat4Lvalue(b.CreateInput(SEMANTIC_TEXCOORD));
+			auto outputColor = CFloat4Lvalue(b.CreateOutput(SEMANTIC_SYSTEM_COLOR));
+
+			//x, y: the picture's size in texels, z: texels a line
+			auto pictureParams = CInt4Lvalue(b.CreateUniformInt4("g_pictureParams", UNIFORM_UNIT_PUSHCONSTANT));
+			//x, y: the size of a texel (0 to 1), z: scanline strength
+			auto textureParams = CFloat4Lvalue(b.CreateUniformFloat4("g_textureParams", UNIFORM_UNIT_PUSHCONSTANT));
+			auto texture = CTexture2DValue(b.CreateTexture2D(0));
+
+			auto fetch = [&](const CInt2Value& texel) -> CFloat4Rvalue {
+				return Sample(texture, (ToFloat(texel) + NewFloat2(b, 0.5f, 0.5f)) * textureParams->xy());
+			};
+
+			auto lineScale = CIntLvalue(b.CreateTemporaryInt());
+			lineScale = pictureParams->z();
+			auto scanlineStrength = CFloatLvalue(b.CreateTemporary());
+			scanlineStrength = textureParams->z();
+
+			outputColor = GsPostProcess::Generate(b, postProcessCaps, fetch, inputTexCoord->xy(),
+			                                      pictureParams->xy(), lineScale, scanlineStrength);
+		}
+
+		auto shaderSource = CGlslShaderGenerator::Generate(b, CGlslShaderGenerator::SHADER_TYPE_FRAGMENT, GLSL_VERSION_NUMBER);
+		pixelShader.SetSource(shaderSource.c_str());
 		FRAMEWORK_MAYBE_UNUSED bool result = pixelShader.Compile();
 		assert(result);
 	}
 
-	auto program = std::make_shared<Framework::OpenGl::CProgram>();
+	PRESENT_PROGRAM presentProgram;
+	presentProgram.program = std::make_shared<Framework::OpenGl::CProgram>();
+	auto& program = presentProgram.program;
 
 	{
 		program->AttachShader(vertexShader);
@@ -703,7 +730,21 @@ Framework::OpenGl::ProgramPtr CGSH_OpenGL::GeneratePresentProgram()
 		assert(result);
 	}
 
-	return program;
+	presentProgram.textureUniform = glGetUniformLocation(*program, "c_sampler0");
+	presentProgram.pictureParamsUniform = glGetUniformLocation(*program, "g_pictureParams");
+	presentProgram.textureParamsUniform = glGetUniformLocation(*program, "g_textureParams");
+
+	return presentProgram;
+}
+
+const CGSH_OpenGL::PRESENT_PROGRAM& CGSH_OpenGL::GetPresentProgram(uint32 postProcessCaps)
+{
+	auto programIterator = m_presentPrograms.find(postProcessCaps);
+	if(programIterator == std::end(m_presentPrograms))
+	{
+		programIterator = m_presentPrograms.emplace(postProcessCaps, GeneratePresentProgram(postProcessCaps)).first;
+	}
+	return programIterator->second;
 }
 
 Framework::OpenGl::ProgramPtr CGSH_OpenGL::GenerateCopyToFbProgram()

@@ -50,6 +50,7 @@ namespace GSH_Vulkan
 			uint32 bufPsm : 6;
 			uint32 blendMode : 2;
 			uint32 fromImage : 1;
+			uint32 postProcess : 3; //GsPostProcess::CAPS
 		};
 
 		typedef CPipelineCache<PipelineCapsInt> PipelineCache;
@@ -78,6 +79,8 @@ namespace GSH_Vulkan
 			uint32 layerY;
 			uint32 layerWidth;
 			uint32 layerHeight;
+			float scanlineStrength;
+			uint32 reserved[3];
 		};
 
 		struct SWAPCHAIN_SEMAPHORES

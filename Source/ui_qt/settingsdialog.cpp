@@ -96,6 +96,9 @@ void SettingsDialog::LoadPreferences()
 	ui->checkBox_widescreenOutput->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_CGSHANDLER_WIDESCREEN));
 	ui->comboBox_aspect_ratio->setCurrentIndex(CAppConfig::GetInstance().GetPreferenceInteger(Play::Settings::DISPLAY_ASPECT.key));
 	ui->checkBox_integer_scaling->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(Play::Settings::INTEGER_SCALING.key));
+	ui->checkBox_presentation_bilinear->setChecked(Play::Settings::Get(Play::Settings::PRESENTATION_BILINEAR));
+	ui->comboBox_deinterlace->setCurrentIndex(Play::Settings::Get(Play::Settings::DEINTERLACE));
+	ui->spinBox_scanlines->setValue(Play::Settings::Get(Play::Settings::SCANLINES));
 	ui->checkBox_enable_gs_ram_reads->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_CGSHANDLER_GS_RAM_READS_ENABLED));
 	ui->checkBox_force_bilinear_filtering->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_CGSH_OPENGL_FORCEBILINEARTEXTURES));
 	ui->comboBox_gs_selection->setCurrentIndex(CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER));
@@ -160,6 +163,21 @@ void SettingsDialog::on_comboBox_aspect_ratio_currentIndexChanged(int index)
 void SettingsDialog::on_checkBox_integer_scaling_clicked(bool checked)
 {
 	CAppConfig::GetInstance().SetPreferenceBoolean(Play::Settings::INTEGER_SCALING.key, checked);
+}
+
+void SettingsDialog::on_checkBox_presentation_bilinear_clicked(bool checked)
+{
+	Play::Settings::Set(Play::Settings::PRESENTATION_BILINEAR, checked);
+}
+
+void SettingsDialog::on_comboBox_deinterlace_currentIndexChanged(int index)
+{
+	Play::Settings::Set(Play::Settings::DEINTERLACE, index);
+}
+
+void SettingsDialog::on_spinBox_scanlines_valueChanged(int value)
+{
+	Play::Settings::Set(Play::Settings::SCANLINES, value);
 }
 
 void SettingsDialog::on_checkBox_enable_gs_ram_reads_clicked(bool checked)

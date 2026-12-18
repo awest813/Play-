@@ -8,6 +8,7 @@
 #include "../GsTransferRange.h"
 #include "GSH_OpenGL.h"
 #include "../../core/Settings.h"
+#include "GsPostProcess.h"
 
 #ifdef USE_DUALSOURCE_BLENDING
 //Dual source blending constants
@@ -96,7 +97,8 @@ void CGSH_OpenGL::ReleaseImpl()
 
 	m_paletteCache.clear();
 	m_shaders.clear();
-	m_presentProgram.reset();
+	m_presentPrograms.clear();
+	m_lastDisplayedFramebuffer.reset();
 	m_presentVertexBuffer.Reset();
 	m_presentVertexArray.Reset();
 	m_copyToFbProgram.reset();
@@ -115,6 +117,7 @@ void CGSH_OpenGL::ResetImpl()
 	m_textureCache.Flush();
 	PalCache_Flush();
 	m_framebuffers.clear();
+	m_lastDisplayedFramebuffer.reset();
 	m_depthbuffers.clear();
 	m_vertexBuffer.clear();
 	m_renderState.isValid = false;
@@ -167,6 +170,10 @@ void CGSH_OpenGL::FlipImpl(const DISPLAY_INFO& dispInfo)
 		}
 	}
 
+	m_lastDisplayedFramebuffer = framebuffer;
+	m_lastDisplayedWidth = dispLayer.width;
+	m_lastDisplayedHeight = dispLayer.height;
+
 	if(framebuffer)
 	{
 		CommitFramebufferDirtyPages(framebuffer, 0, dispLayer.height);
@@ -193,8 +200,8 @@ void CGSH_OpenGL::FlipImpl(const DISPLAY_INFO& dispInfo)
 
 	if(framebuffer)
 	{
-		float u1 = static_cast<float>(dispLayer.width) / static_cast<float>(framebuffer->m_width);
-		float v1 = static_cast<float>(dispLayer.height) / static_cast<float>(framebuffer->m_height);
+		auto postProcess = GsPostProcess::GetOptions();
+		const auto& presentProgram = GetPresentProgram(postProcess.caps);
 
 		glDisable(GL_BLEND);
 		glDisable(GL_DEPTH_TEST);
@@ -204,25 +211,30 @@ void CGSH_OpenGL::FlipImpl(const DISPLAY_INFO& dispInfo)
 
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(GL_TEXTURE_2D, framebuffer->m_texture);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		//The shader filters: it reads whole texels
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
 
-		glUseProgram(*m_presentProgram);
+		glUseProgram(*presentProgram.program);
 
-		assert(m_presentTextureUniform != -1);
-		glUniform1i(m_presentTextureUniform, 0);
-
-		assert(m_presentTexCoordScaleUniform != -1);
-		glUniform2f(m_presentTexCoordScaleUniform, u1, v1);
+		//The picture is drawn at the framebuffer's scale: each of its lines
+		//is m_fbScale texels tall
+		glUniform1i(presentProgram.textureUniform, 0);
+		glUniform4i(presentProgram.pictureParamsUniform,
+		            dispLayer.width * m_fbScale, dispLayer.height * m_fbScale, m_fbScale, 0);
+		glUniform4f(presentProgram.textureParamsUniform,
+		            1.0f / static_cast<float>(framebuffer->m_width * m_fbScale),
+		            1.0f / static_cast<float>(framebuffer->m_height * m_fbScale),
+		            postProcess.scanlineStrength, 0);
 
 		glBindBuffer(GL_ARRAY_BUFFER, m_presentVertexBuffer);
 		glBindVertexArray(m_presentVertexArray);
 
 #ifdef _DEBUG
-		m_presentProgram->Validate();
+		presentProgram.program->Validate();
 #endif
 
 		glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -284,11 +296,8 @@ void CGSH_OpenGL::InitializeRC()
 	CheckExtensions();
 	SetupTextureUpdaters();
 
-	m_presentProgram = GeneratePresentProgram();
 	m_presentVertexBuffer = GeneratePresentVertexBuffer();
 	m_presentVertexArray = GeneratePresentVertexArray();
-	m_presentTextureUniform = glGetUniformLocation(*m_presentProgram, "g_texture");
-	m_presentTexCoordScaleUniform = glGetUniformLocation(*m_presentProgram, "g_texCoordScale");
 
 	m_copyToFbProgram = GenerateCopyToFbProgram();
 	m_copyToFbTexture = Framework::OpenGl::CTexture::Create();
@@ -2259,35 +2268,34 @@ void CGSH_OpenGL::ProcessClutTransfer(uint32 csa, uint32)
 
 Framework::CBitmap CGSH_OpenGL::GetScreenshot()
 {
-#if 0
-	auto dispInfo = GetCurrentDisplayInfo();
-	const auto& dispLayer = dispInfo.layers[0];
+	//The picture shown at the last flip, at the resolution it's drawn at.
+	//Called on the GS thread (from OnFlipComplete), where the context is current.
+	if(!m_lastDisplayedFramebuffer) return Framework::CBitmap();
+	const auto& framebuffer = m_lastDisplayedFramebuffer;
+	uint32 width = std::min(m_lastDisplayedWidth * m_fbScale, framebuffer->m_width * m_fbScale);
+	uint32 height = std::min(m_lastDisplayedHeight * m_fbScale, framebuffer->m_height * m_fbScale);
+	if((width == 0) || (height == 0)) return Framework::CBitmap();
 
-	FramebufferPtr framebuffer;
-	for(const auto& candidateFramebuffer : m_framebuffers)
-	{
-		if(
-		    (candidateFramebuffer->m_basePtr == dispLayer.bufPtr) &&
-		    (GetFramebufferBitDepth(candidateFramebuffer->m_psm) == GetFramebufferBitDepth(dispLayer.psm)) &&
-		    (candidateFramebuffer->m_width == dispLayer.bufWidth))
-		{
-			//We have a winner
-			framebuffer = candidateFramebuffer;
-			break;
-		}
-	}
+	//The texture is attached to the resolve framebuffer when multisampled
+	GLuint readFramebuffer = framebuffer->m_resolveFramebuffer;
+	if(readFramebuffer == 0) readFramebuffer = framebuffer->m_framebuffer;
 
-	auto imgbuffer = Framework::CBitmap(dispWidth * m_fbScale, dispHeight * m_fbScale, 32);
-	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer->m_framebuffer);
-	glReadPixels(0, 0, dispWidth * m_fbScale, dispHeight * m_fbScale, GL_RGBA, GL_UNSIGNED_BYTE, imgbuffer.GetPixels());
-	glBindFramebuffer(GL_FRAMEBUFFER, 0);
-	if(halfHeight)
+	auto bitmap = Framework::CBitmap(width, height, 32);
+	glBindFramebuffer(GL_FRAMEBUFFER, readFramebuffer);
+	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+	glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, bitmap.GetPixels());
+	glBindFramebuffer(GL_FRAMEBUFFER, m_presentFramebuffer);
+	m_validGlState &= ~GLSTATE_FRAMEBUFFER;
+	CHECKGLERROR();
+
+	//Row 0 is the picture's top line, as in the bitmap. RGBA to BGRA.
+	auto pixels = reinterpret_cast<uint32*>(bitmap.GetPixels());
+	for(uint32 i = 0; i < width * height; i++)
 	{
-		return imgbuffer.Resize(dispWidth * m_fbScale, dispHeight * 2 * m_fbScale);
+		uint32 pixel = pixels[i];
+		pixels[i] = (pixel & 0xFF00FF00) | ((pixel >> 16) & 0xFF) | ((pixel & 0xFF) << 16);
 	}
-	return imgbuffer;
-#endif
-	return Framework::CBitmap();
+	return bitmap;
 }
 
 Framework::CBitmap CGSH_OpenGL::GetFramebuffer(uint64 frameReg)

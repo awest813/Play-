@@ -22,12 +22,18 @@ std::string CGlslShaderGenerator::Generate() const
 
 	if(m_glslVersion != 0)
 	{
-		result += string_format("#version %d\r\n", m_glslVersion);
+		result += string_format("#version %d%s\r\n", m_glslVersion, IsEsVersion() ? " es" : "");
 	}
 
 	if(m_shaderType == SHADER_TYPE_FRAGMENT)
 	{
-		result += "precision mediump float;\r\n";
+		//Integer arithmetic on texel positions and memory addresses needs more
+		//than the mediump minimum
+		result += "precision highp float;\r\n";
+		if(m_glslVersion >= 130)
+		{
+			result += "precision highp int;\r\n";
+		}
 	}
 	else if(m_shaderType == SHADER_TYPE_COMPUTE)
 	{
@@ -170,8 +176,9 @@ std::string CGlslShaderGenerator::Generate() const
 			                        PrintSymbolRef(src3Ref).c_str());
 			break;
 		case CShaderBuilder::STATEMENT_OP_NEWVECTOR2:
-			result += string_format("\t%s = vec2(%s, %s);\r\n",
+			result += string_format("\t%s = %s(%s, %s);\r\n",
 			                        PrintSymbolRef(dstRef).c_str(),
+			                        MakeVectorTypeName(dstRef.symbol.type, 2).c_str(),
 			                        PrintSymbolRef(src1Ref).c_str(),
 			                        PrintSymbolRef(src2Ref).c_str());
 			break;
@@ -214,6 +221,27 @@ std::string CGlslShaderGenerator::Generate() const
 			                        PrintSymbolRef(dstRef).c_str(),
 			                        PrintSymbolRef(src1Ref).c_str());
 			break;
+		case CShaderBuilder::STATEMENT_OP_ABS:
+			result += string_format("\t%s = abs(%s);\r\n",
+			                        PrintSymbolRef(dstRef).c_str(),
+			                        PrintSymbolRef(src1Ref).c_str());
+			break;
+		case CShaderBuilder::STATEMENT_OP_FRACT:
+			result += string_format("\t%s = fract(%s);\r\n",
+			                        PrintSymbolRef(dstRef).c_str(),
+			                        PrintSymbolRef(src1Ref).c_str());
+			break;
+		case CShaderBuilder::STATEMENT_OP_FLOOR:
+			result += string_format("\t%s = floor(%s);\r\n",
+			                        PrintSymbolRef(dstRef).c_str(),
+			                        PrintSymbolRef(src1Ref).c_str());
+			break;
+		case CShaderBuilder::STATEMENT_OP_MIN:
+			result += string_format("\t%s = min(%s, %s);\r\n",
+			                        PrintSymbolRef(dstRef).c_str(),
+			                        PrintSymbolRef(src1Ref).c_str(),
+			                        PrintSymbolRef(src2Ref).c_str());
+			break;
 		case CShaderBuilder::STATEMENT_OP_SATURATE:
 			result += string_format("\t%s = clamp(%s, 0.0, 1.0);\r\n",
 			                        PrintSymbolRef(dstRef).c_str(),
@@ -231,9 +259,10 @@ std::string CGlslShaderGenerator::Generate() const
 			break;
 		case CShaderBuilder::STATEMENT_OP_SAMPLE:
 			assert(src1Ref.symbol.location == CShaderBuilder::SYMBOL_LOCATION_TEXTURE);
-			result += string_format("\t%s = texture2D(c_sampler%d, %s);\r\n",
+			result += string_format("\t%s = %s(c_sampler%d, %s);\r\n",
 			                        PrintSymbolRef(dstRef).c_str(),
-			                        src1Ref.symbol.index,
+			                        (m_glslVersion >= 130) ? "texture" : "texture2D",
+			                        src1Ref.symbol.unit,
 			                        PrintSymbolRef(src2Ref).c_str());
 			break;
 		case CShaderBuilder::STATEMENT_OP_TOFLOAT:
@@ -324,6 +353,28 @@ std::string CGlslShaderGenerator::Generate() const
 	return result;
 }
 
+bool CGlslShaderGenerator::IsEsVersion() const
+{
+	//The versions only OpenGL ES has
+	switch(m_glslVersion)
+	{
+	case 100:
+	case 300:
+	case 310:
+	case 320:
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool CGlslShaderGenerator::UsesFragColor() const
+{
+	//Before 1.30 (and in ES 1.00), fragment shaders write gl_FragColor; from
+	//then on, an output variable
+	return (m_glslVersion < 130);
+}
+
 std::string CGlslShaderGenerator::GenerateInputs() const
 {
 	std::string result;
@@ -359,7 +410,7 @@ std::string CGlslShaderGenerator::GenerateOutputs() const
 		if(symbol.location != CShaderBuilder::SYMBOL_LOCATION_OUTPUT) continue;
 		auto semantic = m_shaderBuilder.GetOutputSemantic(symbol);
 		if(semantic.type == SEMANTIC_SYSTEM_POSITION) continue;
-		if((semantic.type == SEMANTIC_SYSTEM_COLOR) && (m_glslVersion <= 420)) continue;
+		if((semantic.type == SEMANTIC_SYSTEM_COLOR) && UsesFragColor()) continue;
 		result += string_format("%s %s %s;\r\n",
 		                        inputTag, MakeTypeName(symbol.type).c_str(),
 		                        MakeLocalSymbolName(symbol).c_str());
@@ -396,7 +447,7 @@ std::string CGlslShaderGenerator::GenerateSamplers() const
 	for(const auto& symbol : m_shaderBuilder.GetSymbols())
 	{
 		if(symbol.location != CShaderBuilder::SYMBOL_LOCATION_TEXTURE) continue;
-		result += string_format("uniform sampler2D c_sampler%d;\r\n", symbol.index);
+		result += string_format("uniform sampler2D c_sampler%d;\r\n", symbol.unit);
 	}
 	return result;
 }
@@ -450,7 +501,7 @@ std::string CGlslShaderGenerator::MakeLocalSymbolName(const CShaderBuilder::SYMB
 		{
 			return "gl_Position";
 		}
-		else if((semantic.type == SEMANTIC_SYSTEM_COLOR) && (m_glslVersion <= 420))
+		else if((semantic.type == SEMANTIC_SYSTEM_COLOR) && UsesFragColor())
 		{
 			return "gl_FragColor";
 		}
@@ -507,6 +558,15 @@ std::string CGlslShaderGenerator::MakeTypeName(CShaderBuilder::SYMBOL_TYPE type)
 		assert(false);
 		return "";
 	}
+}
+
+std::string CGlslShaderGenerator::MakeVectorTypeName(CShaderBuilder::SYMBOL_TYPE type, unsigned int size)
+{
+	//vec4 becomes vec2, ivec4 ivec2, and so on
+	auto name = MakeTypeName(type);
+	assert(!name.empty() && (name.back() == '4'));
+	name.back() = static_cast<char>('0' + size);
+	return name;
 }
 
 std::string CGlslShaderGenerator::PrintSymbolRef(const CShaderBuilder::SYMBOLREF& ref) const

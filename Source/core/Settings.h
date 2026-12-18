@@ -50,6 +50,13 @@ namespace Play
 		//default means no path.
 		typedef SETTING<const char*> PATH_SETTING;
 
+		//Values of DEINTERLACE
+		enum DEINTERLACE_MODE
+		{
+			DEINTERLACE_OFF = 0,
+			DEINTERLACE_BLEND = 1,
+		};
+
 		//Values of DISPLAY_ASPECT
 		enum DISPLAY_ASPECT_MODE
 		{
@@ -76,6 +83,10 @@ namespace Play
 		//Fit the picture at a whole multiple of its height, so every line of
 		//it covers the same number of screen lines
 		extern const BOOLEAN_SETTING INTEGER_SCALING;
+		//Post-processing, shared by the renderers (GsPostProcess.h)
+		extern const BOOLEAN_SETTING PRESENTATION_BILINEAR;
+		extern const INTEGER_SETTING DEINTERLACE;
+		extern const INTEGER_SETTING SCANLINES;
 		extern const INTEGER_SETTING RESOLUTION_FACTOR;
 		extern const BOOLEAN_SETTING FORCE_BILINEAR_TEXTURES;
 		extern const BOOLEAN_SETTING VULKAN_BASIC_FEATURES;

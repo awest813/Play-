@@ -18,6 +18,14 @@ if(NOT TARGET Nuanceur)
 endif()
 list(APPEND GSH_VULKAN_PROJECT_LIBS Nuanceur)
 
+if(NOT TARGET gs_postprocess)
+	add_subdirectory(
+		${CMAKE_CURRENT_SOURCE_DIR}/../GsPostProcess
+		${CMAKE_CURRENT_BINARY_DIR}/GsPostProcess
+	)
+endif()
+list(APPEND GSH_VULKAN_PROJECT_LIBS gs_postprocess)
+
 if(NOT TARGET app_shared)
 	add_subdirectory(
 		${CMAKE_CURRENT_SOURCE_DIR}/../../app_shared

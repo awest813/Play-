@@ -30,6 +30,9 @@ those keys edit the same global values.
 | `WIDESCREEN` | `renderer.widescreen` | false | game |
 | `DISPLAY_ASPECT` | `renderer.presentation.aspect` | 0: a TV's (4:3, or 16:9 with widescreen); 1: square pixels (the drawn picture's shape) | game |
 | `INTEGER_SCALING` | `renderer.presentation.integerscaling` | false: when fitting, use the largest whole multiple of the picture's height that fits | game |
+| `PRESENTATION_BILINEAR` | `renderer.presentation.bilinear` | true: smooth the picture when scaling it to the window; false: sharp pixels | game |
+| `DEINTERLACE` | `renderer.postprocess.deinterlace` | 0: off; 1: blend each line with the lines above and below it, which hides the combing between the fields of an interlaced picture | game |
+| `SCANLINES` | `renderer.postprocess.scanlines` | 0: off; up to 100: how much darker the edges of the picture's lines are | game |
 | `RESOLUTION_FACTOR` | `renderer.opengl.resfactor` | 1 | game |
 | `FORCE_BILINEAR_TEXTURES` | `renderer.opengl.forcebilineartextures` | false | game |
 | `VULKAN_BASIC_FEATURES` | `renderer.vulkan.basicfeatures` | false | global |

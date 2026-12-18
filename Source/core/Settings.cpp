@@ -30,6 +30,9 @@ const BOOLEAN_SETTING Play::Settings::GS_RAM_READS_ENABLED     = {PREF_CGSHANDLE
 const BOOLEAN_SETTING Play::Settings::WIDESCREEN               = {PREF_CGSHANDLER_WIDESCREEN, false, SCOPE::GAME};
 const INTEGER_SETTING Play::Settings::DISPLAY_ASPECT           = {"renderer.presentation.aspect", DISPLAY_ASPECT_TV, SCOPE::GAME};
 const BOOLEAN_SETTING Play::Settings::INTEGER_SCALING          = {"renderer.presentation.integerscaling", false, SCOPE::GAME};
+const BOOLEAN_SETTING Play::Settings::PRESENTATION_BILINEAR    = {"renderer.presentation.bilinear", true, SCOPE::GAME};
+const INTEGER_SETTING Play::Settings::DEINTERLACE              = {"renderer.postprocess.deinterlace", DEINTERLACE_OFF, SCOPE::GAME};
+const INTEGER_SETTING Play::Settings::SCANLINES                = {"renderer.postprocess.scanlines", 0, SCOPE::GAME};
 const INTEGER_SETTING Play::Settings::RESOLUTION_FACTOR        = {"renderer.opengl.resfactor", 1, SCOPE::GAME};
 const BOOLEAN_SETTING Play::Settings::FORCE_BILINEAR_TEXTURES  = {"renderer.opengl.forcebilineartextures", false, SCOPE::GAME};
 const BOOLEAN_SETTING Play::Settings::VULKAN_BASIC_FEATURES    = {"renderer.vulkan.basicfeatures", false, SCOPE::GLOBAL};
@@ -201,6 +204,13 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	                     {DISPLAY_ASPECT_SQUARE_PIXELS, "Square pixels"},
 	                 }),
 	        Describe(INTEGER_SCALING, TYPE::BOOLEAN, "Integer scaling"),
+	        Describe(PRESENTATION_BILINEAR, TYPE::BOOLEAN, "Smooth scaling (bilinear)"),
+	        Describe(DEINTERLACE, TYPE::INTEGER, "Deinterlacing",
+	                 {
+	                     {DEINTERLACE_OFF, "Off"},
+	                     {DEINTERLACE_BLEND, "Blend lines"},
+	                 }),
+	        Describe(SCANLINES, TYPE::INTEGER, "Scanlines (strength, %)", {}, 0, 100),
 	        Describe(RESOLUTION_FACTOR, TYPE::INTEGER, "Resolution",
 	                 {
 	                     {1, "1x (~480p)"},
@@ -243,11 +253,11 @@ const DESCRIPTION* Play::Settings::Find(const char* key)
 void Play::Settings::RegisterAll()
 {
 	auto& config = CAppConfig::GetInstance();
-	for(const auto* setting : {&LIMIT_FRAMERATE, &EXACT_EVENT_TIMING, &REALISTIC_DISC_TIMING, &FPU_ACCURATE, &FPU_EXACT_COMPARES, &VU_ACCURATE_ADD, &GS_RAM_READS_ENABLED, &WIDESCREEN, &INTEGER_SCALING, &FORCE_BILINEAR_TEXTURES, &VULKAN_BASIC_FEATURES, &ARCADE_IO_SERVER_ENABLED})
+	for(const auto* setting : {&LIMIT_FRAMERATE, &EXACT_EVENT_TIMING, &REALISTIC_DISC_TIMING, &FPU_ACCURATE, &FPU_EXACT_COMPARES, &VU_ACCURATE_ADD, &GS_RAM_READS_ENABLED, &WIDESCREEN, &INTEGER_SCALING, &PRESENTATION_BILINEAR, &FORCE_BILINEAR_TEXTURES, &VULKAN_BASIC_FEATURES, &ARCADE_IO_SERVER_ENABLED})
 	{
 		config.RegisterPreferenceBoolean(setting->key, setting->defaultValue);
 	}
-	for(const auto* setting : {&SPU_BLOCK_COUNT, &SYSTEM_LANGUAGE, &PRESENTATION_MODE, &DISPLAY_ASPECT, &RESOLUTION_FACTOR, &ARCADE_IO_SERVER_PORT, &BIOS_MODE})
+	for(const auto* setting : {&SPU_BLOCK_COUNT, &SYSTEM_LANGUAGE, &PRESENTATION_MODE, &DISPLAY_ASPECT, &DEINTERLACE, &SCANLINES, &RESOLUTION_FACTOR, &ARCADE_IO_SERVER_PORT, &BIOS_MODE})
 	{
 		config.RegisterPreferenceInteger(setting->key, setting->defaultValue);
 	}

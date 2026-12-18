@@ -22,6 +22,9 @@ namespace Nuanceur
 
 		std::string Generate() const;
 
+		bool IsEsVersion() const;
+		bool UsesFragColor() const;
+
 		std::string GenerateInputs() const;
 		std::string GenerateOutputs() const;
 		std::string GenerateUniforms() const;
@@ -31,6 +34,7 @@ namespace Nuanceur
 		std::string MakeLocalSymbolName(const CShaderBuilder::SYMBOL&) const;
 		static std::string MakeSemanticName(CShaderBuilder::SEMANTIC_INFO);
 		static std::string MakeTypeName(CShaderBuilder::SYMBOL_TYPE);
+		static std::string MakeVectorTypeName(CShaderBuilder::SYMBOL_TYPE, unsigned int);
 		std::string PrintSymbolRef(const CShaderBuilder::SYMBOLREF&) const;
 
 		std::string EmitConversion(const std::array<const char*, 4>&, const CShaderBuilder::SYMBOLREF&, const CShaderBuilder::SYMBOLREF&) const;

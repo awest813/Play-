@@ -362,6 +362,57 @@
         </widget>
        </item>
        <item>
+        <widget class="QCheckBox" name="checkBox_presentation_bilinear">
+         <property name="text">
+          <string>Smooth Picture (Bilinear)</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="label_deinterlace">
+         <property name="text">
+          <string>Deinterlacing:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QComboBox" name="comboBox_deinterlace">
+         <item>
+          <property name="text">
+           <string>Off</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>Blend Lines</string>
+          </property>
+         </item>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="label_scanlines">
+         <property name="text">
+          <string>Scanlines:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QSpinBox" name="spinBox_scanlines">
+         <property name="suffix">
+          <string>%</string>
+         </property>
+         <property name="minimum">
+          <number>0</number>
+         </property>
+         <property name="maximum">
+          <number>100</number>
+         </property>
+         <property name="singleStep">
+          <number>10</number>
+         </property>
+        </widget>
+       </item>
+       <item>
         <widget class="QCheckBox" name="checkBox_enable_gs_ram_reads">
          <property name="text">
           <string>Enable GS RAM reads</string>
