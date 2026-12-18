@@ -8,11 +8,14 @@
 #include "GSH_VulkanClutLoad.h"
 #include "GSH_VulkanDraw.h"
 #include "GSH_VulkanDrawScaled.h"
+#include "GSH_VulkanPipelineDiskCache.h"
 #include "GSH_VulkanPresent.h"
 #include "GSH_VulkanTransferHost.h"
 #include "GSH_VulkanTransferLocal.h"
 #include <vector>
 #include <map>
+#include <memory>
+#include <unordered_set>
 #include <optional>
 #include <cstring>
 #include "../GSHandler.h"
@@ -48,6 +51,10 @@ public:
 
 	Framework::CBitmap GetScreenshot() override;
 	Framework::CBitmap GetPresentedImage() override;
+
+	//Draw pipelines prewarmed and created while drawing, native and
+	//upscaled, since the renderer started. Call on the GS thread.
+	GSH_Vulkan::CDraw::PIPELINE_STATS GetPipelineStats() const;
 
 	//Debugger Interface
 	bool GetDepthTestingEnabled() const override;
@@ -231,6 +238,27 @@ private:
 
 	//Creates, replaces or drops the upscaled draw, for the resolution setting
 	void UpdateDrawScale();
+
+	//Pipelines kept on disk (OVERHAUL_PLAN.md, 5.6): null when turned off
+	std::unique_ptr<GSH_Vulkan::CPipelineDiskCache> m_pipelineDiskCache;
+	//The game whose pipelines are being recorded, once one is
+	std::optional<std::string> m_pipelineGameId;
+	//Its pipelines, as of the last save or the last upscaled draw dropped
+	GSH_Vulkan::CPipelineDiskCache::PIPELINE_LIST m_pipelineList;
+	//Pipelines that existed when it started that it didn't use before:
+	//other games', left out of its list
+	std::unordered_set<uint64> m_otherGamesDrawPipelines;
+	std::unordered_set<uint64> m_otherGamesScaledPipelines;
+	//Stats of upscaled draws that were dropped
+	GSH_Vulkan::CDraw::PIPELINE_STATS m_droppedScaledPipelineStats;
+
+	const char* GetDrawPathName() const;
+	//Saves the pipelines of the game it recorded, and prewarms those of the
+	//current game, when the game changed
+	void UsePipelinesOfCurrentGame();
+	void SavePipelines();
+	//Notes what the upscaled draw has, before it's dropped
+	void KeepScaledPipelines();
 	GSH_Vulkan::PresentPtr m_present;
 	GSH_Vulkan::TransferHostPtr m_transferHost;
 	GSH_Vulkan::TransferLocalPtr m_transferLocal;

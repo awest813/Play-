@@ -60,6 +60,26 @@ CDrawMobile::~CDrawMobile()
 	}
 }
 
+void CDrawMobile::PrewarmPipeline(const PIPELINE_CAPS& caps)
+{
+	if(!m_pipelineCache.TryGetPipeline(caps))
+	{
+		m_pipelineCache.RegisterPipeline(caps, CreateDrawPipeline(caps));
+	}
+	//Upscaled draws keep their images between render passes: no loads or
+	//stores of GS memory
+	if(m_scale != 1) return;
+	auto loadStoreCaps = MakeLoadStorePipelineCaps(caps);
+	if(!m_loadPipelineCache.TryGetPipeline(loadStoreCaps))
+	{
+		m_loadPipelineCache.RegisterPipeline(loadStoreCaps, CreateLoadPipeline(loadStoreCaps));
+	}
+	if(!m_storePipelineCache.TryGetPipeline(loadStoreCaps))
+	{
+		m_storePipelineCache.RegisterPipeline(loadStoreCaps, CreateStorePipeline(loadStoreCaps));
+	}
+}
+
 void CDrawMobile::SetPipelineCaps(const PIPELINE_CAPS& caps)
 {
 	bool changed = static_cast<uint64>(caps) != static_cast<uint64>(m_pipelineCaps);
@@ -183,6 +203,7 @@ void CDrawMobile::FlushVertices()
 		if(!loadPipeline)
 		{
 			loadPipeline = m_loadPipelineCache.RegisterPipeline(strippedCaps, CreateLoadPipeline(strippedCaps));
+			m_pipelineStats.createdWhileDrawing++;
 		}
 
 		auto descriptorSetCaps = make_convertible<DESCRIPTORSET_CAPS>(0);
@@ -208,6 +229,7 @@ void CDrawMobile::FlushVertices()
 	if(!drawPipeline)
 	{
 		drawPipeline = m_pipelineCache.RegisterPipeline(m_pipelineCaps, CreateDrawPipeline(m_pipelineCaps));
+		m_pipelineStats.createdWhileDrawing++;
 	}
 
 	{
@@ -293,6 +315,7 @@ void CDrawMobile::EndRenderPass()
 		if(!storePipeline)
 		{
 			storePipeline = m_storePipelineCache.RegisterPipeline(strippedCaps, CreateStorePipeline(strippedCaps));
+			m_pipelineStats.createdWhileDrawing++;
 		}
 
 		auto descriptorSetCaps = make_convertible<DESCRIPTORSET_CAPS>(0);
@@ -905,7 +928,7 @@ PIPELINE CDrawMobile::CreateDrawPipeline(const PIPELINE_CAPS& caps)
 	pipelineCreateInfo.renderPass = m_renderPass;
 	pipelineCreateInfo.layout = drawPipeline.pipelineLayout;
 
-	result = m_context->device.vkCreateGraphicsPipelines(m_context->device, VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &drawPipeline.pipeline);
+	result = m_context->device.vkCreateGraphicsPipelines(m_context->device, m_context->pipelineCache, 1, &pipelineCreateInfo, nullptr, &drawPipeline.pipeline);
 	CHECKVULKANERROR(result);
 
 	return drawPipeline;
@@ -1275,7 +1298,7 @@ PIPELINE CDrawMobile::CreateLoadPipeline(const PIPELINE_CAPS& caps)
 	pipelineCreateInfo.renderPass = m_renderPass;
 	pipelineCreateInfo.layout = loadPipeline.pipelineLayout;
 
-	result = m_context->device.vkCreateGraphicsPipelines(m_context->device, VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &loadPipeline.pipeline);
+	result = m_context->device.vkCreateGraphicsPipelines(m_context->device, m_context->pipelineCache, 1, &pipelineCreateInfo, nullptr, &loadPipeline.pipeline);
 	CHECKVULKANERROR(result);
 
 	return loadPipeline;
@@ -1434,7 +1457,7 @@ PIPELINE CDrawMobile::CreateStorePipeline(const PIPELINE_CAPS& caps)
 	pipelineCreateInfo.renderPass = m_renderPass;
 	pipelineCreateInfo.layout = storePipeline.pipelineLayout;
 
-	result = m_context->device.vkCreateGraphicsPipelines(m_context->device, VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &storePipeline.pipeline);
+	result = m_context->device.vkCreateGraphicsPipelines(m_context->device, m_context->pipelineCache, 1, &pipelineCreateInfo, nullptr, &storePipeline.pipeline);
 	CHECKVULKANERROR(result);
 
 	return storePipeline;

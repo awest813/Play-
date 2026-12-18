@@ -36,6 +36,8 @@ const INTEGER_SETTING Play::Settings::SCANLINES                = {"renderer.post
 const INTEGER_SETTING Play::Settings::RESOLUTION_FACTOR        = {"renderer.opengl.resfactor", 1, SCOPE::GAME};
 const BOOLEAN_SETTING Play::Settings::FORCE_BILINEAR_TEXTURES  = {"renderer.opengl.forcebilineartextures", false, SCOPE::GAME};
 const BOOLEAN_SETTING Play::Settings::VULKAN_BASIC_FEATURES    = {"renderer.vulkan.basicfeatures", false, SCOPE::GLOBAL};
+const BOOLEAN_SETTING Play::Settings::PIPELINE_CACHE           = {"renderer.pipelinecache", true, SCOPE::GLOBAL};
+const PATH_SETTING    Play::Settings::CACHE_DIRECTORY          = {"renderer.cachedirectory", "cache", SCOPE::GLOBAL};
 const BOOLEAN_SETTING Play::Settings::ARCADE_IO_SERVER_ENABLED = {PREF_PS2_ARCADE_IO_SERVER_ENABLED, false, SCOPE::GLOBAL};
 const INTEGER_SETTING Play::Settings::ARCADE_IO_SERVER_PORT    = {PREF_PS2_ARCADE_IO_SERVER_PORT, 9876, SCOPE::GLOBAL};
 const PATH_SETTING    Play::Settings::ARCADE_ROMS_DIRECTORY    = {PREF_PS2_ARCADEROMS_DIRECTORY, "arcaderoms", SCOPE::GLOBAL};
@@ -77,6 +79,7 @@ namespace
 	        &MC1_DIRECTORY,
 	        &HDD_DIRECTORY,
 	        &BIOS_DIRECTORY,
+	        &CACHE_DIRECTORY,
 	};
 
 	fs::path GetDefaultPath(const PATH_SETTING& setting)
@@ -221,6 +224,8 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	                 }),
 	        Describe(FORCE_BILINEAR_TEXTURES, TYPE::BOOLEAN, "Force bilinear filtering"),
 	        Describe(VULKAN_BASIC_FEATURES, TYPE::BOOLEAN, "Vulkan: use basic device features only (slower)"),
+	        Describe(PIPELINE_CACHE, TYPE::BOOLEAN, "Keep compiled shaders on disk, and prepare a game's before it needs them"),
+	        Describe(CACHE_DIRECTORY, TYPE::PATH, "Shader cache directory"),
 	        Describe(ARCADE_IO_SERVER_ENABLED, TYPE::BOOLEAN, "Arcade I/O server"),
 	        Describe(ARCADE_IO_SERVER_PORT, TYPE::INTEGER, "Arcade I/O server port", {}, 1, 65535),
 	        Describe(ARCADE_ROMS_DIRECTORY, TYPE::PATH, "Arcade ROMs directory"),
@@ -253,7 +258,7 @@ const DESCRIPTION* Play::Settings::Find(const char* key)
 void Play::Settings::RegisterAll()
 {
 	auto& config = CAppConfig::GetInstance();
-	for(const auto* setting : {&LIMIT_FRAMERATE, &EXACT_EVENT_TIMING, &REALISTIC_DISC_TIMING, &FPU_ACCURATE, &FPU_EXACT_COMPARES, &VU_ACCURATE_ADD, &GS_RAM_READS_ENABLED, &WIDESCREEN, &INTEGER_SCALING, &PRESENTATION_BILINEAR, &FORCE_BILINEAR_TEXTURES, &VULKAN_BASIC_FEATURES, &ARCADE_IO_SERVER_ENABLED})
+	for(const auto* setting : {&LIMIT_FRAMERATE, &EXACT_EVENT_TIMING, &REALISTIC_DISC_TIMING, &FPU_ACCURATE, &FPU_EXACT_COMPARES, &VU_ACCURATE_ADD, &GS_RAM_READS_ENABLED, &WIDESCREEN, &INTEGER_SCALING, &PRESENTATION_BILINEAR, &FORCE_BILINEAR_TEXTURES, &VULKAN_BASIC_FEATURES, &PIPELINE_CACHE, &ARCADE_IO_SERVER_ENABLED})
 	{
 		config.RegisterPreferenceBoolean(setting->key, setting->defaultValue);
 	}
@@ -413,7 +418,7 @@ bool Play::Settings::HasGameOverride(const char* key)
 
 fs::path Play::Settings::GetGameSettingsPath(const std::string& gameId)
 {
-	return CAppConfig::GetInstance().GetBasePath() / "games" / (SanitizeGameId(gameId) + ".toml");
+	return CAppConfig::GetInstance().GetBasePath() / "games" / GetGameFileName(gameId, ".toml");
 }
 
 bool Play::Settings::GetGlobalBoolean(const char* key)
@@ -462,4 +467,9 @@ void Play::Settings::SetGameOverrideBoolean(const char* key, bool value)
 void Play::Settings::SetGameOverrideInteger(const char* key, int32 value)
 {
 	SetOverride(key, TYPE::INTEGER, static_cast<int64_t>(value));
+}
+
+std::string Play::Settings::GetGameFileName(const std::string& gameId, const char* extension)
+{
+	return (gameId.empty() ? std::string("_none") : SanitizeGameId(gameId)) + extension;
 }

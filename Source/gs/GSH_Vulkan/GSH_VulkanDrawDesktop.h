@@ -15,6 +15,7 @@ namespace GSH_Vulkan
 
 	protected:
 		void EndRenderPass() override;
+		void PrewarmPipeline(const PIPELINE_CAPS&) override;
 
 	private:
 		void CreateRenderPass();

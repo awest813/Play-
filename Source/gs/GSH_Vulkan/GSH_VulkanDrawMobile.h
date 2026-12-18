@@ -26,6 +26,7 @@ namespace GSH_Vulkan
 	protected:
 		void EndRenderPass() override;
 		bool CanEndRenderPassEarly() const override;
+		void PrewarmPipeline(const PIPELINE_CAPS&) override;
 
 		VkDescriptorSet PrepareDescriptorSet(VkDescriptorSetLayout, const DESCRIPTORSET_CAPS&);
 		VkDescriptorSet PrepareDescriptorSet(VkDescriptorSetLayout, const DESCRIPTORSET_CAPS&, VkImageView colorImageView, VkImageView depthImageView);

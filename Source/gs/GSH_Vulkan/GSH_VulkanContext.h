@@ -40,6 +40,9 @@ namespace GSH_Vulkan
 		Framework::Vulkan::CCommandBufferPool commandBufferPool;
 		VkQueue queue = VK_NULL_HANDLE;
 		VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
+		//Every pipeline is created through it: kept on disk between runs
+		//(CPipelineDiskCache), so drivers can skip compiling them again
+		VkPipelineCache pipelineCache = VK_NULL_HANDLE;
 		VkPhysicalDeviceMemoryProperties physicalDeviceMemoryProperties;
 		Framework::Vulkan::CBuffer memoryBuffer;
 		Framework::Vulkan::CBuffer memoryBufferCopy;

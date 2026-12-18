@@ -59,6 +59,26 @@ CDraw::~CDraw()
 	}
 }
 
+std::vector<CDraw::PipelineCapsInt> CDraw::GetPipelineCapsList() const
+{
+	return m_pipelineCache.GetKeys();
+}
+
+void CDraw::PrewarmPipelines(const std::vector<PipelineCapsInt>& capsList)
+{
+	for(auto capsInt : capsList)
+	{
+		if(m_pipelineCache.TryGetPipeline(capsInt)) continue;
+		PrewarmPipeline(make_convertible<PIPELINE_CAPS>(capsInt));
+		m_pipelineStats.prewarmed++;
+	}
+}
+
+const CDraw::PIPELINE_STATS& CDraw::GetPipelineStats() const
+{
+	return m_pipelineStats;
+}
+
 void CDraw::SetPipelineCaps(const PIPELINE_CAPS& caps)
 {
 	bool changed = static_cast<uint64>(caps) != static_cast<uint64>(m_pipelineCaps);

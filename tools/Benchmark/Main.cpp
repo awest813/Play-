@@ -443,8 +443,7 @@ namespace
 			}
 			else
 			{
-				printf("Error: setting '%s' can't be set from the command line.\n", key.c_str());
-				return 2;
+				CAppConfig::GetInstance().SetPreferencePath(key.c_str(), fs::path(value));
 			}
 		}
 		core.SetFrameRateUnlimited(true);
@@ -579,6 +578,14 @@ namespace
 		}
 
 		PrintReport(options, counter.GetResult());
+#ifdef HAS_GSH_VULKAN
+		if(auto vulkanHandler = dynamic_cast<CGSH_Vulkan*>(core.GetVideoHandler()))
+		{
+			GSH_Vulkan::CDraw::PIPELINE_STATS stats;
+			vulkanHandler->SendGSCall([&]() { stats = vulkanHandler->GetPipelineStats(); }, true);
+			printf("vulkan pipelines: %u prewarmed, %u created while drawing\n", stats.prewarmed, stats.createdWhileDrawing);
+		}
+#endif
 		if(options.gsRamHashFrame != 0)
 		{
 			if(!gsRamHash)

@@ -2,6 +2,7 @@
 
 #include "vulkan/Device.h"
 #include <unordered_map>
+#include <vector>
 
 namespace GSH_Vulkan
 {
@@ -36,6 +37,17 @@ namespace GSH_Vulkan
 		{
 			auto pipelineIterator = m_pipelines.find(key);
 			return (pipelineIterator == std::end(m_pipelines)) ? nullptr : &pipelineIterator->second;
+		}
+
+		std::vector<KeyType> GetKeys() const
+		{
+			std::vector<KeyType> keys;
+			keys.reserve(m_pipelines.size());
+			for(const auto& pipelinePair : m_pipelines)
+			{
+				keys.push_back(pipelinePair.first);
+			}
+			return keys;
 		}
 
 		const PIPELINE* RegisterPipeline(const KeyType& key, const PIPELINE& pipeline)

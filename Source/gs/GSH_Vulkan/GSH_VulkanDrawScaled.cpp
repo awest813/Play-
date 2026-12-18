@@ -322,6 +322,7 @@ void CDrawScaled::RecordCommands(size_t begin, size_t end)
 		if(!drawPipeline)
 		{
 			drawPipeline = m_pipelineCache.RegisterPipeline(caps, CreateDrawPipeline(caps));
+			m_pipelineStats.createdWhileDrawing++;
 		}
 
 		{
@@ -880,7 +881,7 @@ PIPELINE CDrawScaled::CreateUpscalePipeline(uint32 psm, bool isDepth)
 		createInfo.stage.module = shader;
 		createInfo.layout = pipeline.pipelineLayout;
 
-		result = m_context->device.vkCreateComputePipelines(m_context->device, VK_NULL_HANDLE, 1, &createInfo, nullptr, &pipeline.pipeline);
+		result = m_context->device.vkCreateComputePipelines(m_context->device, m_context->pipelineCache, 1, &createInfo, nullptr, &pipeline.pipeline);
 		CHECKVULKANERROR(result);
 	}
 

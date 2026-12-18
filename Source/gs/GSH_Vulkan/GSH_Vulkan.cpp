@@ -1,3 +1,4 @@
+#include <chrono>
 #include "GSH_Vulkan.h"
 #include <algorithm>
 #include <cstring>
@@ -176,6 +177,10 @@ void CGSH_Vulkan::InitializeImpl()
 
 	CreateDevice(m_context->physicalDevice);
 	m_context->device.vkGetDeviceQueue(m_context->device, renderQueueFamily, 0, &m_context->queue);
+	if(Play::Settings::Get(Play::Settings::PIPELINE_CACHE))
+	{
+		m_pipelineDiskCache = std::make_unique<CPipelineDiskCache>(m_context, CDraw::PIPELINE_CAPS_VERSION);
+	}
 	m_context->commandBufferPool = Framework::Vulkan::CCommandBufferPool(m_context->device, renderQueueFamily);
 
 	CreateDescriptorPool();
@@ -237,12 +242,107 @@ void CGSH_Vulkan::InitializeImpl()
 	m_frameCommandBuffer->BeginFrame();
 
 	UpdateDrawScale();
+	UsePipelinesOfCurrentGame();
 }
 
 void CGSH_Vulkan::NotifyPreferencesChangedImpl()
 {
 	UpdateDrawScale();
+	//The game changes with the running executable, which notifies this
+	UsePipelinesOfCurrentGame();
 	CGSHandler::NotifyPreferencesChangedImpl();
+}
+
+const char* CGSH_Vulkan::GetDrawPathName() const
+{
+	return m_context->fragmentShaderInterlock ? "interlock" : "renderpass";
+}
+
+namespace
+{
+	void MergeKeys(std::vector<uint64>& list, const std::vector<uint64>& keys, const std::unordered_set<uint64>& excluded)
+	{
+		std::unordered_set<uint64> present(list.begin(), list.end());
+		for(auto key : keys)
+		{
+			if(excluded.count(key) || present.count(key)) continue;
+			list.push_back(key);
+			present.insert(key);
+		}
+	}
+
+	std::unordered_set<uint64> KeysNotIn(const std::vector<uint64>& keys, const std::vector<uint64>& list)
+	{
+		std::unordered_set<uint64> listed(list.begin(), list.end());
+		std::unordered_set<uint64> result;
+		for(auto key : keys)
+		{
+			if(!listed.count(key)) result.insert(key);
+		}
+		return result;
+	}
+}
+
+void CGSH_Vulkan::UsePipelinesOfCurrentGame()
+{
+	if(!m_pipelineDiskCache) return;
+	auto gameId = Play::Settings::GetCurrentGame();
+	if(m_pipelineGameId && (*m_pipelineGameId == gameId)) return;
+
+	SavePipelines();
+	m_pipelineGameId = gameId;
+	m_pipelineList = m_pipelineDiskCache->LoadList(gameId, GetDrawPathName());
+	m_otherGamesDrawPipelines = KeysNotIn(m_draw->GetPipelineCapsList(), m_pipelineList.draw);
+	m_otherGamesScaledPipelines = m_drawScaled ? KeysNotIn(m_drawScaled->GetPipelineCapsList(), m_pipelineList.scaled) : std::unordered_set<uint64>();
+
+	auto startTime = std::chrono::steady_clock::now();
+	auto statsBefore = GetPipelineStats();
+	m_draw->PrewarmPipelines(m_pipelineList.draw);
+	if(m_drawScaled) m_drawScaled->PrewarmPipelines(m_pipelineList.scaled);
+	auto prewarmed = GetPipelineStats().prewarmed - statsBefore.prewarmed;
+	auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startTime);
+	CLog::GetInstance().Print(LOG_NAME, "Prewarmed %d pipelines for '%s' in %d ms.\r\n",
+	                          prewarmed, gameId.c_str(), static_cast<int>(duration.count()));
+}
+
+void CGSH_Vulkan::KeepScaledPipelines()
+{
+	if(!m_drawScaled) return;
+	const auto& stats = m_drawScaled->GetPipelineStats();
+	m_droppedScaledPipelineStats.prewarmed += stats.prewarmed;
+	m_droppedScaledPipelineStats.createdWhileDrawing += stats.createdWhileDrawing;
+	if(!m_pipelineGameId) return;
+	MergeKeys(m_pipelineList.scaled, m_drawScaled->GetPipelineCapsList(), m_otherGamesScaledPipelines);
+	//Another upscaled draw starts with no pipelines
+	m_otherGamesScaledPipelines.clear();
+}
+
+void CGSH_Vulkan::SavePipelines()
+{
+	if(!m_pipelineDiskCache || !m_pipelineGameId) return;
+	MergeKeys(m_pipelineList.draw, m_draw->GetPipelineCapsList(), m_otherGamesDrawPipelines);
+	if(m_drawScaled)
+	{
+		MergeKeys(m_pipelineList.scaled, m_drawScaled->GetPipelineCapsList(), m_otherGamesScaledPipelines);
+	}
+	//Nothing drawn (before a game starts, often): no list to keep
+	if(!m_pipelineList.draw.empty() || !m_pipelineList.scaled.empty())
+	{
+		m_pipelineDiskCache->SaveList(*m_pipelineGameId, GetDrawPathName(), m_pipelineList);
+	}
+	m_pipelineDiskCache->SaveDriverCache();
+}
+
+CDraw::PIPELINE_STATS CGSH_Vulkan::GetPipelineStats() const
+{
+	auto stats = m_droppedScaledPipelineStats;
+	for(const CDraw* draw : {static_cast<const CDraw*>(m_draw.get()), static_cast<const CDraw*>(m_drawScaled.get())})
+	{
+		if(!draw) continue;
+		stats.prewarmed += draw->GetPipelineStats().prewarmed;
+		stats.createdWhileDrawing += draw->GetPipelineStats().createdWhileDrawing;
+	}
+	return stats;
 }
 
 void CGSH_Vulkan::UpdateDrawScale()
@@ -261,6 +361,7 @@ void CGSH_Vulkan::UpdateDrawScale()
 		m_context->device.vkQueueWaitIdle(m_context->queue);
 		m_frameCommandBuffer->UnregisterWriter(m_drawScaled.get());
 		m_draw->SetFollower(nullptr);
+		KeepScaledPipelines();
 		m_drawScaled.reset();
 		for(auto& displaySource : m_displaySources)
 		{
@@ -281,6 +382,7 @@ void CGSH_Vulkan::UpdateDrawScale()
 		//It needs the drawing state the native resolution draw already has
 		m_drawScaled->SetClutBufferOffset(m_clutBufferOffset);
 		m_regState.isValid = false;
+		if(m_pipelineDiskCache) m_drawScaled->PrewarmPipelines(m_pipelineList.scaled);
 	}
 }
 
@@ -290,6 +392,8 @@ void CGSH_Vulkan::ReleaseImpl()
 
 	//Flush any pending rendering commands
 	m_context->device.vkQueueWaitIdle(m_context->queue);
+
+	SavePipelines();
 
 	m_clutLoad.reset();
 	m_drawScaled.reset();
@@ -323,6 +427,7 @@ void CGSH_Vulkan::ReleaseImpl()
 	m_context->memoryBufferCopy.Reset();
 	m_context->memoryBufferTransfer.Reset();
 	m_context->commandBufferPool.Reset();
+	m_pipelineDiskCache.reset();
 	m_context->device.Reset();
 
 	delete[] m_memoryCache;

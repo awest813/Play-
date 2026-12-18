@@ -125,6 +125,7 @@ namespace Framework
 			//Pipeline Cache
 			DECLARE_FUNCTION(vkCreatePipelineCache)
 			DECLARE_FUNCTION(vkDestroyPipelineCache)
+			DECLARE_FUNCTION(vkGetPipelineCacheData)
 			
 			//Pipeline Layout
 			DECLARE_FUNCTION(vkCreatePipelineLayout)

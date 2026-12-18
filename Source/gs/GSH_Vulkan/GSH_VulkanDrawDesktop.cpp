@@ -111,6 +111,12 @@ void CDrawDesktop::CreateDrawImage()
 	m_drawImageView = m_drawImage.CreateImageView();
 }
 
+void CDrawDesktop::PrewarmPipeline(const PIPELINE_CAPS& caps)
+{
+	if(m_pipelineCache.TryGetPipeline(caps)) return;
+	m_pipelineCache.RegisterPipeline(caps, CreateDrawPipeline(caps));
+}
+
 PIPELINE CDrawDesktop::CreateDrawPipeline(const PIPELINE_CAPS& caps)
 {
 	PIPELINE drawPipeline;
@@ -288,7 +294,7 @@ PIPELINE CDrawDesktop::CreateDrawPipeline(const PIPELINE_CAPS& caps)
 	pipelineCreateInfo.renderPass = m_renderPass;
 	pipelineCreateInfo.layout = drawPipeline.pipelineLayout;
 
-	result = m_context->device.vkCreateGraphicsPipelines(m_context->device, VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &drawPipeline.pipeline);
+	result = m_context->device.vkCreateGraphicsPipelines(m_context->device, m_context->pipelineCache, 1, &pipelineCreateInfo, nullptr, &drawPipeline.pipeline);
 	CHECKVULKANERROR(result);
 
 	return drawPipeline;
@@ -726,6 +732,7 @@ void CDrawDesktop::FlushVertices()
 	if(!drawPipeline)
 	{
 		drawPipeline = m_pipelineCache.RegisterPipeline(m_pipelineCaps, CreateDrawPipeline(m_pipelineCaps));
+		m_pipelineStats.createdWhileDrawing++;
 	}
 
 	{

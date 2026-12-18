@@ -36,6 +36,8 @@ those keys edit the same global values.
 | `RESOLUTION_FACTOR` | `renderer.opengl.resfactor` | 1 | game |
 | `FORCE_BILINEAR_TEXTURES` | `renderer.opengl.forcebilineartextures` | false | game |
 | `VULKAN_BASIC_FEATURES` | `renderer.vulkan.basicfeatures` | false | global |
+| `PIPELINE_CACHE` | `renderer.pipelinecache` | true: keep compiled pipelines in the cache directory, and prepare the ones a game used when it starts (Vulkan) | global |
+| `CACHE_DIRECTORY` | `renderer.cachedirectory` | `<base>/cache` | global |
 | `ARCADE_IO_SERVER_ENABLED` | `ps2.arcade.ioserver.enabled` | false | global |
 | `ARCADE_IO_SERVER_PORT` | `ps2.arcade.ioserver.port` | 9876 | global |
 | `ARCADE_ROMS_DIRECTORY` | `ps2.arcaderoms.directory` | `arcaderoms` | global |

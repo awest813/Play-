@@ -115,6 +115,7 @@ void CDevice::Reset()
 	
 	vkCreatePipelineCache = nullptr;
 	vkDestroyPipelineCache = nullptr;
+	vkGetPipelineCacheData = nullptr;
 	
 	vkCreatePipelineLayout = nullptr;
 	vkDestroyPipelineLayout = nullptr;
@@ -238,6 +239,7 @@ CDevice& CDevice::operator =(CDevice&& rhs)
 	
 	std::swap(vkCreatePipelineCache, rhs.vkCreatePipelineCache);
 	std::swap(vkDestroyPipelineCache, rhs.vkDestroyPipelineCache);
+	std::swap(vkGetPipelineCacheData, rhs.vkGetPipelineCacheData);
 	
 	std::swap(vkCreatePipelineLayout, rhs.vkCreatePipelineLayout);
 	std::swap(vkDestroyPipelineLayout, rhs.vkDestroyPipelineLayout);
@@ -368,6 +370,7 @@ void CDevice::Create(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo& 
 	
 	SET_PROC_ADDR(vkCreatePipelineCache);
 	SET_PROC_ADDR(vkDestroyPipelineCache);
+	SET_PROC_ADDR(vkGetPipelineCacheData);
 	
 	SET_PROC_ADDR(vkCreatePipelineLayout);
 	SET_PROC_ADDR(vkDestroyPipelineLayout);

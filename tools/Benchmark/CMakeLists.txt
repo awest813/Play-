@@ -96,6 +96,15 @@ if(Python3_FOUND)
 			$<TARGET_FILE:playbench> ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_scenes.elf
 	)
 	set_tests_properties(PostProcess PROPERTIES SKIP_RETURN_CODE 77)
+
+	# Vulkan pipelines kept on disk: a second run prewarms every draw
+	# pipeline the first used and creates none while drawing, on both draw
+	# paths, at 1x and 2x; damaged files are ignored.
+	add_test(NAME VulkanPipelineCache
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/CheckPipelineCache.py
+			$<TARGET_FILE:playbench> ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_scenes.elf
+	)
+	set_tests_properties(VulkanPipelineCache PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # Smoke test: every benchmark program boots and runs for a few frames.

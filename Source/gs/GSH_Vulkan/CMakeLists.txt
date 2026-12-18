@@ -59,6 +59,8 @@ add_library(gsh_vulkan STATIC
 	GSH_VulkanOffscreen.cpp
 	GSH_VulkanOffscreen.h
 	GSH_VulkanPipelineCache.h
+	GSH_VulkanPipelineDiskCache.cpp
+	GSH_VulkanPipelineDiskCache.h
 	GSH_VulkanPresent.cpp
 	GSH_VulkanPresent.h
 	GSH_VulkanTransferHost.cpp

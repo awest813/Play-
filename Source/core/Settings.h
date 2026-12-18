@@ -90,6 +90,10 @@ namespace Play
 		extern const INTEGER_SETTING RESOLUTION_FACTOR;
 		extern const BOOLEAN_SETTING FORCE_BILINEAR_TEXTURES;
 		extern const BOOLEAN_SETTING VULKAN_BASIC_FEATURES;
+		//Compiled pipelines are kept in CACHE_DIRECTORY between runs, and
+		//the ones a game used are prepared when it starts (Vulkan)
+		extern const BOOLEAN_SETTING PIPELINE_CACHE;
+		extern const PATH_SETTING CACHE_DIRECTORY;
 		//Arcade
 		extern const BOOLEAN_SETTING ARCADE_IO_SERVER_ENABLED;
 		extern const INTEGER_SETTING ARCADE_IO_SERVER_PORT;
@@ -185,5 +189,8 @@ namespace Play
 		void SetGameOverrideInteger(const char* key, int32);
 
 		fs::path GetGameSettingsPath(const std::string& gameId);
+		//A file name for things kept per game: the id with only safe
+		//characters, and the extension ("_none" with no game)
+		std::string GetGameFileName(const std::string& gameId, const char* extension);
 	}
 }

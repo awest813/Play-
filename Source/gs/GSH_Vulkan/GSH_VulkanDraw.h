@@ -23,6 +23,10 @@ namespace GSH_Vulkan
 
 		typedef uint64 PipelineCapsInt;
 
+		//Identifies what PIPELINE_CAPS's bits mean, for keys kept on disk
+		//(CPipelineDiskCache): change it whenever the fields below change.
+		static constexpr uint32 PIPELINE_CAPS_VERSION = 1;
+
 		enum PIPELINE_PRIMITIVE_TYPE
 		{
 			PIPELINE_PRIMITIVE_TRIANGLE = 0,
@@ -133,7 +137,27 @@ namespace GSH_Vulkan
 		void PreFlushFrameCommandBuffer() override;
 		void PostFlushFrameCommandBuffer() override;
 
+		//The keys of the draw pipelines created so far
+		std::vector<PipelineCapsInt> GetPipelineCapsList() const;
+		//Creates the pipelines these keys need that don't exist yet, so
+		//drawing with them later doesn't wait for shaders to compile
+		void PrewarmPipelines(const std::vector<PipelineCapsInt>&);
+
+		struct PIPELINE_STATS
+		{
+			//Draw pipeline keys PrewarmPipelines created pipelines for
+			uint32 prewarmed = 0;
+			//Pipelines created when a draw needed them: draw pipelines, and
+			//on the render-pass path, those that load and store GS memory
+			uint32 createdWhileDrawing = 0;
+		};
+		const PIPELINE_STATS& GetPipelineStats() const;
+
 	protected:
+		//Creates the draw pipeline for these caps, and what goes with it,
+		//unless they exist
+		virtual void PrewarmPipeline(const PIPELINE_CAPS&) = 0;
+
 		enum
 		{
 			DRAW_AREA_SIZE = 2048
@@ -278,6 +302,7 @@ namespace GSH_Vulkan
 		ContextPtr m_context;
 		FrameCommandBufferPtr m_frameCommandBuffer;
 		PipelineCache m_pipelineCache;
+		PIPELINE_STATS m_pipelineStats;
 		DescriptorSetCache m_descriptorSetCache;
 
 		FRAMECONTEXT m_frames[MAX_FRAMES];
