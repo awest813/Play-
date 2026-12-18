@@ -38,6 +38,7 @@ add_executable(PlayUnitTests
 	SettingsTests.cpp
 	SmcTests.cpp
 	Main.cpp
+	PresentationViewportTests.cpp
 	Ps2FloatTests.cpp
 	SaveStateTests.cpp
 	StateManifestTests.cpp

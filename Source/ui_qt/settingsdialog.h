@@ -41,6 +41,8 @@ private slots:
 
 	//Video Page
 	void on_checkBox_widescreenOutput_clicked(bool checked);
+	void on_comboBox_aspect_ratio_currentIndexChanged(int index);
+	void on_checkBox_integer_scaling_clicked(bool checked);
 	void on_checkBox_enable_gs_ram_reads_clicked(bool checked);
 	void on_checkBox_force_bilinear_filtering_clicked(bool checked);
 	void on_comboBox_gs_selection_currentIndexChanged(int index);

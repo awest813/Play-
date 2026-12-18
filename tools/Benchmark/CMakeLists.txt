@@ -79,6 +79,17 @@ if(TARGET_PLATFORM_UNIX AND NOT EMSCRIPTEN)
 	endif()
 endif()
 
+# Where presentation puts the picture, for each aspect ratio and scaling
+# option, on every renderer that can present off screen here.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+	add_test(NAME Presentation
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/CheckPresentation.py
+			$<TARGET_FILE:playbench> ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_scenes.elf
+	)
+	set_tests_properties(Presentation PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 # Smoke test: every benchmark program boots and runs for a few frames.
 # Real measurements are made with tools/Benchmark/RunBenchmarks.py.
 set(BENCH_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench)

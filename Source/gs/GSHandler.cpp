@@ -1,5 +1,7 @@
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include "AppConfig.h"
 #include "Log.h"
@@ -236,62 +238,71 @@ void CGSHandler::SetPresentationParams(const PRESENTATION_PARAMS& presentationPa
 
 CGSHandler::PRESENTATION_VIEWPORT CGSHandler::GetPresentationViewport() const
 {
-	PRESENTATION_VIEWPORT viewport;
-	auto sourceSize = std::make_pair(GetCrtWidth(), GetCrtHeight());
+	uint32 sourceWidth = GetCrtWidth();
+	uint32 sourceHeight = GetCrtHeight();
+	double displayAspect = 4.0 / 3.0;
 	if(Play::Settings::Get(Play::Settings::WIDESCREEN))
 	{
-		sourceSize = std::make_pair(1920, 1080);
+		//Widescreen games draw squeezed pictures for a 16:9 TV
+		displayAspect = 16.0 / 9.0;
 	}
-	switch(m_presentationParams.mode)
+	else if(Play::Settings::Get(Play::Settings::DISPLAY_ASPECT) == Play::Settings::DISPLAY_ASPECT_SQUARE_PIXELS)
 	{
-	case PRESENTATION_MODE_FILL:
-		viewport.offsetX = 0;
-		viewport.offsetY = 0;
-		viewport.width = m_presentationParams.windowWidth;
-		viewport.height = m_presentationParams.windowHeight;
-		break;
-	case PRESENTATION_MODE_FIT:
+		displayAspect = (sourceHeight != 0) ? static_cast<double>(sourceWidth) / static_cast<double>(sourceHeight) : 0;
+	}
+	return ComputePresentationViewport(m_presentationParams, sourceHeight, displayAspect,
+	                                   Play::Settings::Get(Play::Settings::INTEGER_SCALING));
+}
+
+CGSHandler::PRESENTATION_VIEWPORT CGSHandler::ComputePresentationViewport(const PRESENTATION_PARAMS& params, uint32 sourceHeight,
+                                                                          double displayAspect, bool integerScaling)
+{
+	int32 windowWidth = static_cast<int32>(params.windowWidth);
+	int32 windowHeight = static_cast<int32>(params.windowHeight);
+	auto widthForHeight = [&](double height) { return static_cast<int32>(std::lround(height * displayAspect)); };
+	auto centred = [&](int32 width, int32 height) {
+		PRESENTATION_VIEWPORT viewport;
+		viewport.offsetX = (windowWidth - width) / 2;
+		viewport.offsetY = (windowHeight - height) / 2;
+		viewport.width = width;
+		viewport.height = height;
+		return viewport;
+	};
+
+	if((params.mode == PRESENTATION_MODE_FILL) || (sourceHeight == 0) || !(displayAspect > 0))
 	{
-		int viewportWidth[2];
-		int viewportHeight[2];
-		{
-			viewportWidth[0] = m_presentationParams.windowWidth;
-			viewportHeight[0] = (sourceSize.first != 0) ? (m_presentationParams.windowWidth * sourceSize.second) / sourceSize.first : 0;
-		}
-		{
-			viewportWidth[1] = (sourceSize.second != 0) ? (m_presentationParams.windowHeight * sourceSize.first) / sourceSize.second : 0;
-			viewportHeight[1] = m_presentationParams.windowHeight;
-		}
-		int selectedViewport = 0;
-		if(
-		    (viewportWidth[0] > static_cast<int>(m_presentationParams.windowWidth)) ||
-		    (viewportHeight[0] > static_cast<int>(m_presentationParams.windowHeight)))
-		{
-			selectedViewport = 1;
-			assert(
-			    viewportWidth[1] <= static_cast<int>(m_presentationParams.windowWidth) &&
-			    viewportHeight[1] <= static_cast<int>(m_presentationParams.windowHeight));
-		}
-		int offsetX = static_cast<int>(m_presentationParams.windowWidth - viewportWidth[selectedViewport]) / 2;
-		int offsetY = static_cast<int>(m_presentationParams.windowHeight - viewportHeight[selectedViewport]) / 2;
-		viewport.offsetX = offsetX;
-		viewport.offsetY = offsetY;
-		viewport.width = viewportWidth[selectedViewport];
-		viewport.height = viewportHeight[selectedViewport];
+		return centred(windowWidth, windowHeight);
 	}
-	break;
-	case PRESENTATION_MODE_ORIGINAL:
+
+	if(params.mode == PRESENTATION_MODE_ORIGINAL)
 	{
-		int offsetX = static_cast<int>(m_presentationParams.windowWidth - sourceSize.first) / 2;
-		int offsetY = static_cast<int>(m_presentationParams.windowHeight - sourceSize.second) / 2;
-		viewport.offsetX = offsetX;
-		viewport.offsetY = offsetY;
-		viewport.width = sourceSize.first;
-		viewport.height = sourceSize.second;
+		return centred(widthForHeight(sourceHeight), sourceHeight);
 	}
-	break;
+
+	assert(params.mode == PRESENTATION_MODE_FIT);
+	if(integerScaling)
+	{
+		int32 scale = windowHeight / static_cast<int32>(sourceHeight);
+		while((scale > 0) && (widthForHeight(static_cast<double>(scale) * sourceHeight) > windowWidth))
+		{
+			scale--;
+		}
+		if(scale > 0)
+		{
+			int32 height = scale * static_cast<int32>(sourceHeight);
+			return centred(widthForHeight(height), height);
+		}
+		//The window is smaller than the picture: fit it as without the option
 	}
-	return viewport;
+
+	int32 width = windowWidth;
+	int32 height = static_cast<int32>(std::lround(windowWidth / displayAspect));
+	if(height > windowHeight)
+	{
+		height = windowHeight;
+		width = std::min(widthForHeight(windowHeight), windowWidth);
+	}
+	return centred(width, height);
 }
 
 const uint8* CGSHandler::ReadRam()

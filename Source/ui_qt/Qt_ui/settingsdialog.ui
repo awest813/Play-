@@ -334,6 +334,34 @@
         </widget>
        </item>
        <item>
+        <widget class="QLabel" name="label_aspect_ratio">
+         <property name="text">
+          <string>Aspect Ratio:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QComboBox" name="comboBox_aspect_ratio">
+         <item>
+          <property name="text">
+           <string>TV (4:3, or 16:9 in widescreen)</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>Square Pixels</string>
+          </property>
+         </item>
+        </widget>
+       </item>
+       <item>
+        <widget class="QCheckBox" name="checkBox_integer_scaling">
+         <property name="text">
+          <string>Integer Scaling</string>
+         </property>
+        </widget>
+       </item>
+       <item>
         <widget class="QCheckBox" name="checkBox_enable_gs_ram_reads">
          <property name="text">
           <string>Enable GS RAM reads</string>

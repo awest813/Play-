@@ -28,6 +28,8 @@ those keys edit the same global values.
 | `PRESENTATION_MODE` | `renderer.presentationmode` | fit | global |
 | `GS_RAM_READS_ENABLED` | `renderer.ramreads.enabled` | true | game |
 | `WIDESCREEN` | `renderer.widescreen` | false | game |
+| `DISPLAY_ASPECT` | `renderer.presentation.aspect` | 0: a TV's (4:3, or 16:9 with widescreen); 1: square pixels (the drawn picture's shape) | game |
+| `INTEGER_SCALING` | `renderer.presentation.integerscaling` | false: when fitting, use the largest whole multiple of the picture's height that fits | game |
 | `RESOLUTION_FACTOR` | `renderer.opengl.resfactor` | 1 | game |
 | `FORCE_BILINEAR_TEXTURES` | `renderer.opengl.forcebilineartextures` | false | game |
 | `VULKAN_BASIC_FEATURES` | `renderer.vulkan.basicfeatures` | false | global |

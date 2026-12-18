@@ -846,6 +846,13 @@ public:
 	virtual void SetPresentationParams(const PRESENTATION_PARAMS&);
 	PRESENTATION_VIEWPORT GetPresentationViewport() const;
 
+	//Where the picture goes in the window. The picture is sourceHeight lines
+	//tall. displayAspect is its width over its height as shown. With integer
+	//scaling, fitting picks the largest whole multiple of sourceHeight that
+	//fits (if there is one). Shared by every renderer and by the frontends
+	//(which map pointer positions with it).
+	static PRESENTATION_VIEWPORT ComputePresentationViewport(const PRESENTATION_PARAMS&, uint32 sourceHeight, double displayAspect, bool integerScaling);
+
 	virtual void SaveState(Framework::CZipArchiveWriter&);
 	virtual void LoadState(Framework::CZipArchiveReader&);
 	void Copy(CGSHandler*);

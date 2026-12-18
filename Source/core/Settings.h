@@ -50,6 +50,13 @@ namespace Play
 		//default means no path.
 		typedef SETTING<const char*> PATH_SETTING;
 
+		//Values of DISPLAY_ASPECT
+		enum DISPLAY_ASPECT_MODE
+		{
+			DISPLAY_ASPECT_TV = 0,
+			DISPLAY_ASPECT_SQUARE_PIXELS = 1,
+		};
+
 		//Emulation
 		extern const BOOLEAN_SETTING LIMIT_FRAMERATE;
 		extern const INTEGER_SETTING SPU_BLOCK_COUNT;
@@ -63,6 +70,12 @@ namespace Play
 		extern const INTEGER_SETTING PRESENTATION_MODE;
 		extern const BOOLEAN_SETTING GS_RAM_READS_ENABLED;
 		extern const BOOLEAN_SETTING WIDESCREEN;
+		//The shape of the picture: a TV's (4:3, or 16:9 with WIDESCREEN), or
+		//the drawn pixels' (square, so a 640x448 picture is 640:448)
+		extern const INTEGER_SETTING DISPLAY_ASPECT;
+		//Fit the picture at a whole multiple of its height, so every line of
+		//it covers the same number of screen lines
+		extern const BOOLEAN_SETTING INTEGER_SCALING;
 		extern const INTEGER_SETTING RESOLUTION_FACTOR;
 		extern const BOOLEAN_SETTING FORCE_BILINEAR_TEXTURES;
 		extern const BOOLEAN_SETTING VULKAN_BASIC_FEATURES;
