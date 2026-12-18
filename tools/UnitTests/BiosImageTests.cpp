@@ -2,6 +2,7 @@
 #include "StdStream.h"
 #include "TestBiosRom.h"
 #include <doctest/doctest.h>
+#include "TestEnvironment.h"
 
 using namespace Play;
 
@@ -72,7 +73,7 @@ TEST_CASE("Bad BIOS images are refused with a reason")
 
 TEST_CASE("A BIOS directory scan lists usable and unusable dumps")
 {
-	auto directory = fs::temp_directory_path() / "PlayBiosScanTest";
+	auto directory = GetTestDataPath() / "PlayBiosScanTest";
 	fs::remove_all(directory);
 	fs::create_directories(directory);
 

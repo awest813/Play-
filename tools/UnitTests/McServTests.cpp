@@ -10,6 +10,7 @@
 #include "iop/Iop_SubSystem.h"
 //Last: doctest defines short macros (MESSAGE...) that clash with Play's names.
 #include <doctest/doctest.h>
+#include "TestEnvironment.h"
 
 namespace
 {
@@ -25,7 +26,7 @@ namespace
 		CMcServFixture()
 		    : m_subSystem(true)
 		{
-			m_cardPath = fs::temp_directory_path() / "play_mcserv_unittest";
+			m_cardPath = GetTestDataPath() / "play_mcserv_unittest";
 			fs::remove_all(m_cardPath);
 			Framework::PathUtils::EnsurePathExists(m_cardPath);
 			{

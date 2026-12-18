@@ -8,21 +8,39 @@
 
 namespace
 {
-	//From https://stackoverflow.com/a/58237530
+	//Where the file clock converts to and from the system clock itself (C++20),
+	//that's exact. Otherwise both clocks are read to find the offset between
+	//them, from https://stackoverflow.com/a/58237530: the two reads are
+	//microseconds apart, so a time on a second boundary can land just before it.
 	template <typename TP>
 	std::time_t to_time_t(TP tp)
 	{
 		using namespace std::chrono;
-		auto sctp = time_point_cast<system_clock::duration>(tp - TP::clock::now() + system_clock::now());
-		return system_clock::to_time_t(sctp);
+		if constexpr(requires { TP::clock::to_sys(tp); })
+		{
+			return system_clock::to_time_t(time_point_cast<system_clock::duration>(TP::clock::to_sys(tp)));
+		}
+		else
+		{
+			auto sctp = time_point_cast<system_clock::duration>(tp - TP::clock::now() + system_clock::now());
+			return system_clock::to_time_t(sctp);
+		}
 	}
 
 	template <typename TP>
 	TP from_time_t(std::time_t time)
 	{
 		using namespace std::chrono;
-		auto offset = system_clock::from_time_t(time) - system_clock::now();
-		return TP::clock::now() + duration_cast<typename TP::duration>(offset);
+		auto systemTime = system_clock::from_time_t(time);
+		if constexpr(requires { TP::clock::from_sys(systemTime); })
+		{
+			return time_point_cast<typename TP::duration>(TP::clock::from_sys(systemTime));
+		}
+		else
+		{
+			auto offset = systemTime - system_clock::now();
+			return TP::clock::now() + duration_cast<typename TP::duration>(offset);
+		}
 	}
 }
 
