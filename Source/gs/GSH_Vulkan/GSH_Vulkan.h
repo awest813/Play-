@@ -47,6 +47,7 @@ public:
 	uint8* GetRam() const override;
 
 	Framework::CBitmap GetScreenshot() override;
+	Framework::CBitmap GetPresentedImage() override;
 
 	//Debugger Interface
 	bool GetDepthTestingEnabled() const override;

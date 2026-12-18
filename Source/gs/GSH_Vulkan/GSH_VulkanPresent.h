@@ -6,6 +6,8 @@
 #include "GSH_VulkanPipelineCache.h"
 #include "vulkan/ShaderModule.h"
 #include "vulkan/Buffer.h"
+#include "vulkan/Image.h"
+#include "bitmap/Bitmap.h"
 
 namespace GSH_Vulkan
 {
@@ -26,6 +28,10 @@ namespace GSH_Vulkan
 		};
 
 		void DoPresent(const CGSHandler::DISPLAY_INFO&, const LAYER_SOURCE* = nullptr);
+		//Without a surface, presentation draws into an image the size of the
+		//window given in the presentation parameters. This reads what the last
+		//presentation drew (empty with a surface, or before any presentation).
+		Framework::CBitmap ReadOffscreenImage();
 		//Drops what refers to an image view about to be destroyed
 		void ForgetImageView(VkImageView);
 
@@ -80,7 +86,7 @@ namespace GSH_Vulkan
 			VkSemaphore renderCompleteSemaphore = VK_NULL_HANDLE;
 		};
 
-		void UpdateBackbuffer(uint32, const SWAPCHAIN_SEMAPHORES&, const CGSHandler::DISPLAY_INFO&, const LAYER_SOURCE*);
+		void UpdateBackbuffer(VkImage, VkFramebuffer, const SWAPCHAIN_SEMAPHORES*, const CGSHandler::DISPLAY_INFO&, const LAYER_SOURCE*);
 		PRESENT_COMMANDBUFFER PrepareCommandBuffer();
 		VkDescriptorSet PrepareDescriptorSet(VkDescriptorSetLayout, uint32);
 		VkDescriptorSet PrepareImageDescriptorSet(VkDescriptorSetLayout, VkImageView);
@@ -89,6 +95,9 @@ namespace GSH_Vulkan
 		void CreateSwapChainImageViews();
 		void CreateSwapChainFramebuffers();
 		void DestroySwapChain();
+
+		void CreateOffscreenTarget();
+		void DestroyOffscreenTarget();
 
 		void CreateRenderPass();
 		void CreateVertexBuffer();
@@ -101,7 +110,12 @@ namespace GSH_Vulkan
 
 		ContextPtr m_context;
 
-		VkExtent2D m_surfaceExtents;
+		VkExtent2D m_surfaceExtents = {};
+		bool m_offscreen = false;
+		Framework::Vulkan::CImage m_offscreenImage;
+		VkImageView m_offscreenImageView = VK_NULL_HANDLE;
+		VkFramebuffer m_offscreenFramebuffer = VK_NULL_HANDLE;
+		bool m_offscreenDrawn = false;
 		VkSwapchainKHR m_swapChain = VK_NULL_HANDLE;
 		std::vector<VkImage> m_swapChainImages;
 		std::vector<VkImageView> m_swapChainImageViews;

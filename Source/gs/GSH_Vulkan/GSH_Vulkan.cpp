@@ -168,6 +168,11 @@ void CGSH_Vulkan::InitializeImpl()
 		}
 		m_context->surfaceFormat = surfaceFormats[surfaceFormatIndex];
 	}
+	else
+	{
+		//Off screen, presentation draws into an image of this format
+		m_context->surfaceFormat = {VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+	}
 
 	CreateDevice(m_context->physicalDevice);
 	m_context->device.vkGetDeviceQueue(m_context->device, renderQueueFamily, 0, &m_context->queue);
@@ -223,10 +228,7 @@ void CGSH_Vulkan::InitializeImpl()
 	{
 		m_draw = std::make_shared<CDrawMobile>(m_context, m_frameCommandBuffer);
 	}
-	if(m_context->surface)
-	{
-		m_present = std::make_shared<CPresent>(m_context);
-	}
+	m_present = std::make_shared<CPresent>(m_context);
 	m_transferHost = std::make_shared<CTransferHost>(m_context, m_frameCommandBuffer);
 	m_transferLocal = std::make_shared<CTransferLocal>(m_context, m_frameCommandBuffer);
 
@@ -1846,6 +1848,11 @@ void CGSH_Vulkan::SyncCLUT(const TEX0& tex0)
 uint8* CGSH_Vulkan::GetRam() const
 {
 	return m_memoryCache;
+}
+
+Framework::CBitmap CGSH_Vulkan::GetPresentedImage()
+{
+	return m_present ? m_present->ReadOffscreenImage() : Framework::CBitmap();
 }
 
 Framework::CBitmap CGSH_Vulkan::GetScreenshot()

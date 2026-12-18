@@ -22,6 +22,9 @@
 #include "gs/GSH_Vulkan/GSH_VulkanOffscreen.h"
 #include "gs/GSH_Vulkan/GSH_VulkanDeviceInfo.h"
 #endif
+#ifdef HAS_GSH_OPENGL
+#include "GSH_OpenGLOffscreen.h"
+#endif
 #include "StdStream.h"
 #include "bitmap/BMP.h"
 #include "xxhash.h"
@@ -58,6 +61,10 @@ namespace
 		uint32 gsRamHashFrame = 0; //0: no hash
 		fs::path gsRamDumpPath;
 		fs::path screenshotPath;
+		uint32 presentWidth = 0; //0: no presentation
+		uint32 presentHeight = 0;
+		CGSHandler::PRESENTATION_MODE presentMode = CGSHandler::PRESENTATION_MODE_FIT;
+		fs::path presentCapturePath;
 	};
 
 	//Exit code when the renderer asked for can't run here (no Vulkan device).
@@ -288,12 +295,16 @@ namespace
 		printf("\t--json <path>\t\tAlso writes the results to <path> as JSON.\n");
 		printf("\t--setting <key=value>\tChanges a boolean or integer setting for this run (repeatable),\n");
 		printf("\t\t\t\tfor example --setting ps2.ee.fpuaccurate=true.\n");
-		printf("\t--gs <null|vulkan>\tRenderer (default null). vulkan draws off screen.\n");
+		printf("\t--gs <null|vulkan|opengl>\tRenderer (default null). vulkan and opengl draw off screen.\n");
 		printf("\t--gs-ram-hash <frame>\tPrints a hash of GS memory as drawn at the start of that frame,\n");
 		printf("\t\t\t\tto compare renderers (frame 1 is the first).\n");
 		printf("\t--gs-ram-dump <path>\tAlso writes GS memory at that frame to <path>.\n");
 		printf("\t--screenshot <path>\tAlso writes the image shown by that flip, as the renderer\n");
 		printf("\t\t\t\tdraws it (upscaled, if it upscales), to <path> as a BMP.\n");
+		printf("\t--present <WxH>\t\tPresents every flip into an off-screen window of that size.\n");
+		printf("\t--present-mode <fit|fill|original>\tHow the image is placed in it (default fit).\n");
+		printf("\t--present-capture <path>\tAlso writes the window as presented at that flip,\n");
+		printf("\t\t\t\twith post-processing, to <path> as a BMP. Needs --present.\n");
 	}
 
 	bool ParseUint(const char* text, uint32& value)
@@ -351,6 +362,30 @@ namespace
 			{
 				options.screenshotPath = argv[++i];
 			}
+			else if(arg == "--present" && hasValue)
+			{
+				std::string size = argv[++i];
+				auto x = size.find('x');
+				if(x == std::string::npos) return false;
+				if(!ParseUint(size.substr(0, x).c_str(), options.presentWidth) || (options.presentWidth == 0)) return false;
+				if(!ParseUint(size.substr(x + 1).c_str(), options.presentHeight) || (options.presentHeight == 0)) return false;
+			}
+			else if(arg == "--present-mode" && hasValue)
+			{
+				std::string mode = argv[++i];
+				if(mode == "fit")
+					options.presentMode = CGSHandler::PRESENTATION_MODE_FIT;
+				else if(mode == "fill")
+					options.presentMode = CGSHandler::PRESENTATION_MODE_FILL;
+				else if(mode == "original")
+					options.presentMode = CGSHandler::PRESENTATION_MODE_ORIGINAL;
+				else
+					return false;
+			}
+			else if(arg == "--present-capture" && hasValue)
+			{
+				options.presentCapturePath = argv[++i];
+			}
 			else if(arg == "--gs-ram-dump" && hasValue)
 			{
 				options.gsRamDumpPath = argv[++i];
@@ -371,6 +406,7 @@ namespace
 		if(options.programPath.empty()) return false;
 		if(!options.gsRamDumpPath.empty() && (options.gsRamHashFrame == 0)) return false;
 		if(!options.screenshotPath.empty() && (options.gsRamHashFrame == 0)) return false;
+		if(!options.presentCapturePath.empty() && ((options.gsRamHashFrame == 0) || (options.presentWidth == 0))) return false;
 		auto extension = options.programPath.extension().string();
 		for(auto& c : extension)
 			c = static_cast<char>(tolower(c));
@@ -427,10 +463,22 @@ namespace
 			core.SetVideoHandler([]() { return new CGSH_VulkanOffscreen(); });
 		}
 #endif
+#ifdef HAS_GSH_OPENGL
+		else if(options.gsHandler == "opengl")
+		{
+			if(!CGSH_OpenGLOffscreen::IsAvailable())
+			{
+				printf("No OpenGL context: can't use the OpenGL renderer here.\n");
+				return EXIT_RENDERER_UNAVAILABLE;
+			}
+			core.SetVideoHandler([]() { return new CGSH_OpenGLOffscreen(); });
+		}
+#endif
 		else
 		{
 			printf("Error: renderer '%s' isn't available in this build.\n", options.gsHandler.c_str());
-			return (options.gsHandler == "vulkan") ? EXIT_RENDERER_UNAVAILABLE : 2;
+			bool knownRenderer = (options.gsHandler == "vulkan") || (options.gsHandler == "opengl");
+			return knownRenderer ? EXIT_RENDERER_UNAVAILABLE : 2;
 		}
 		core.SetAudioHandler([]() { return new CNullSoundHandler(); });
 
@@ -459,7 +507,16 @@ namespace
 		std::atomic<bool> screenshotTaken = false;
 		std::string screenshotError;
 		CGSHandler::FlipCompleteEvent::Connection flipConnection;
-		if(!options.screenshotPath.empty())
+		if(options.presentWidth != 0)
+		{
+			auto gsHandler = core.GetVideoHandler();
+			CGSHandler::PRESENTATION_PARAMS presentationParams = {};
+			presentationParams.windowWidth = options.presentWidth;
+			presentationParams.windowHeight = options.presentHeight;
+			presentationParams.mode = options.presentMode;
+			gsHandler->SendGSCall([&]() { gsHandler->SetPresentationParams(presentationParams); }, true);
+		}
+		if(!options.screenshotPath.empty() || !options.presentCapturePath.empty())
 		{
 			auto gsHandler = core.GetVideoHandler();
 			flipConnection = gsHandler->OnFlipComplete.Connect([&, gsHandler]() {
@@ -467,10 +524,20 @@ namespace
 				if(flipNumber != options.gsRamHashFrame) return;
 				try
 				{
-					auto bitmap = gsHandler->GetScreenshot();
-					if(bitmap.IsEmpty()) throw std::runtime_error("nothing was displayed");
-					Framework::CStdStream output(options.screenshotPath.string().c_str(), "wb");
-					Framework::CBMP::WriteBitmap(bitmap, output);
+					if(!options.screenshotPath.empty())
+					{
+						auto bitmap = gsHandler->GetScreenshot();
+						if(bitmap.IsEmpty()) throw std::runtime_error("nothing was displayed");
+						Framework::CStdStream output(options.screenshotPath.string().c_str(), "wb");
+						Framework::CBMP::WriteBitmap(bitmap, output);
+					}
+					if(!options.presentCapturePath.empty())
+					{
+						auto bitmap = gsHandler->GetPresentedImage();
+						if(bitmap.IsEmpty()) throw std::runtime_error("this renderer can't present off screen");
+						Framework::CStdStream output(options.presentCapturePath.string().c_str(), "wb");
+						Framework::CBMP::WriteBitmap(bitmap, output);
+					}
 				}
 				catch(const std::exception& exception)
 				{
@@ -521,7 +588,7 @@ namespace
 			}
 			printf("gs_ram_hash frame %u: %016llx\n", options.gsRamHashFrame, static_cast<unsigned long long>(*gsRamHash));
 		}
-		if(!options.screenshotPath.empty())
+		if(!options.screenshotPath.empty() || !options.presentCapturePath.empty())
 		{
 			if(!screenshotTaken)
 			{

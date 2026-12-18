@@ -27,16 +27,27 @@ const CPresent::PRESENT_VERTEX CPresent::g_vertexBufferContents[4] =
 CPresent::CPresent(const ContextPtr& context)
     : m_context(context)
     , m_pipelineCache(context->device)
+    , m_offscreen(context->surface == VK_NULL_HANDLE)
 {
 	CreateRenderPass();
 	CreateVertexBuffer();
 
-	CreateSwapChain();
+	if(!m_offscreen)
+	{
+		CreateSwapChain();
+	}
 }
 
 CPresent::~CPresent()
 {
-	DestroySwapChain();
+	if(m_offscreen)
+	{
+		DestroyOffscreenTarget();
+	}
+	else
+	{
+		DestroySwapChain();
+	}
 	for(const auto& presentCommandBuffer : m_presentCommandBuffers)
 	{
 		m_context->device.vkDestroyFence(m_context->device, presentCommandBuffer.execCompleteFence, nullptr);
@@ -46,6 +57,17 @@ CPresent::~CPresent()
 
 void CPresent::ValidateSwapChain(const CGSHandler::PRESENTATION_PARAMS& presentationParams)
 {
+	if(m_offscreen)
+	{
+		if((presentationParams.windowWidth != m_surfaceExtents.width) ||
+		   (presentationParams.windowHeight != m_surfaceExtents.height))
+		{
+			DestroyOffscreenTarget();
+			m_surfaceExtents.width = presentationParams.windowWidth;
+			m_surfaceExtents.height = presentationParams.windowHeight;
+		}
+		return;
+	}
 	m_swapChainValid =
 	    (presentationParams.windowWidth == m_surfaceExtents.width) &&
 	    (presentationParams.windowHeight == m_surfaceExtents.height);
@@ -59,6 +81,18 @@ void CPresent::SetPresentationViewport(const CGSHandler::PRESENTATION_VIEWPORT& 
 void CPresent::DoPresent(const CGSHandler::DISPLAY_INFO& dispInfo, const LAYER_SOURCE* layerSources)
 {
 	auto result = VK_SUCCESS;
+
+	if(m_offscreen)
+	{
+		if((m_surfaceExtents.width == 0) || (m_surfaceExtents.height == 0)) return;
+		if(m_offscreenFramebuffer == VK_NULL_HANDLE)
+		{
+			CreateOffscreenTarget();
+		}
+		UpdateBackbuffer(m_offscreenImage, m_offscreenFramebuffer, nullptr, dispInfo, layerSources);
+		m_offscreenDrawn = true;
+		return;
+	}
 
 	if(!m_swapChainValid && (m_swapChain != VK_NULL_HANDLE))
 	{
@@ -88,7 +122,7 @@ void CPresent::DoPresent(const CGSHandler::DISPLAY_INFO& dispInfo, const LAYER_S
 	}
 	if(result != VK_SUBOPTIMAL_KHR) CHECKVULKANERROR(result);
 
-	UpdateBackbuffer(imageIndex, swapChainSemaphores, dispInfo, layerSources);
+	UpdateBackbuffer(m_swapChainImages[imageIndex], m_swapChainFramebuffers[imageIndex], &swapChainSemaphores, dispInfo, layerSources);
 
 	//Queue present
 	{
@@ -109,13 +143,10 @@ void CPresent::DoPresent(const CGSHandler::DISPLAY_INFO& dispInfo, const LAYER_S
 	}
 }
 
-void CPresent::UpdateBackbuffer(uint32 imageIndex, const SWAPCHAIN_SEMAPHORES& swapChainSemaphores, const CGSHandler::DISPLAY_INFO& dispInfo,
-                                const LAYER_SOURCE* layerSources)
+void CPresent::UpdateBackbuffer(VkImage swapChainImage, VkFramebuffer framebuffer, const SWAPCHAIN_SEMAPHORES* swapChainSemaphores,
+                                const CGSHandler::DISPLAY_INFO& dispInfo, const LAYER_SOURCE* layerSources)
 {
 	auto result = VK_SUCCESS;
-
-	auto swapChainImage = m_swapChainImages[imageIndex];
-	auto framebuffer = m_swapChainFramebuffers[imageIndex];
 
 	auto frameCommandBuffer = PrepareCommandBuffer();
 	auto commandBuffer = frameCommandBuffer.commandBuffer;
@@ -243,13 +274,16 @@ void CPresent::UpdateBackbuffer(uint32 imageIndex, const SWAPCHAIN_SEMAPHORES& s
 	{
 		VkPipelineStageFlags pipelineStageFlags = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 		auto submitInfo = Framework::Vulkan::SubmitInfo();
-		submitInfo.waitSemaphoreCount = 1;
-		submitInfo.pWaitSemaphores = &swapChainSemaphores.imageAcquireSemaphore;
-		submitInfo.pWaitDstStageMask = &pipelineStageFlags;
+		if(swapChainSemaphores)
+		{
+			submitInfo.waitSemaphoreCount = 1;
+			submitInfo.pWaitSemaphores = &swapChainSemaphores->imageAcquireSemaphore;
+			submitInfo.pWaitDstStageMask = &pipelineStageFlags;
+			submitInfo.signalSemaphoreCount = 1;
+			submitInfo.pSignalSemaphores = &swapChainSemaphores->renderCompleteSemaphore;
+		}
 		submitInfo.commandBufferCount = 1;
 		submitInfo.pCommandBuffers = &commandBuffer;
-		submitInfo.signalSemaphoreCount = 1;
-		submitInfo.pSignalSemaphores = &swapChainSemaphores.renderCompleteSemaphore;
 		result = m_context->device.vkQueueSubmit(m_context->queue, 1, &submitInfo, frameCommandBuffer.execCompleteFence);
 		CHECKVULKANERROR(result);
 	}
@@ -541,6 +575,115 @@ void CPresent::DestroySwapChain()
 	m_swapChain = VK_NULL_HANDLE;
 }
 
+void CPresent::CreateOffscreenTarget()
+{
+	assert(m_offscreen);
+	assert(m_offscreenFramebuffer == VK_NULL_HANDLE);
+
+	m_offscreenImage = Framework::Vulkan::CImage(m_context->device, m_context->physicalDeviceMemoryProperties,
+	                                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+	                                             m_context->surfaceFormat.format, m_surfaceExtents.width, m_surfaceExtents.height);
+	m_offscreenImageView = m_offscreenImage.CreateImageView();
+
+	auto frameBufferCreateInfo = Framework::Vulkan::FramebufferCreateInfo();
+	frameBufferCreateInfo.renderPass = m_renderPass;
+	frameBufferCreateInfo.attachmentCount = 1;
+	frameBufferCreateInfo.pAttachments = &m_offscreenImageView;
+	frameBufferCreateInfo.width = m_surfaceExtents.width;
+	frameBufferCreateInfo.height = m_surfaceExtents.height;
+	frameBufferCreateInfo.layers = 1;
+
+	auto result = m_context->device.vkCreateFramebuffer(m_context->device, &frameBufferCreateInfo, nullptr, &m_offscreenFramebuffer);
+	CHECKVULKANERROR(result);
+}
+
+void CPresent::DestroyOffscreenTarget()
+{
+	if(m_offscreenFramebuffer == VK_NULL_HANDLE) return;
+	m_context->device.vkQueueWaitIdle(m_context->queue);
+	m_context->device.vkDestroyFramebuffer(m_context->device, m_offscreenFramebuffer, nullptr);
+	m_context->device.vkDestroyImageView(m_context->device, m_offscreenImageView, nullptr);
+	m_offscreenImage.Reset();
+	m_offscreenFramebuffer = VK_NULL_HANDLE;
+	m_offscreenImageView = VK_NULL_HANDLE;
+	m_offscreenDrawn = false;
+}
+
+Framework::CBitmap CPresent::ReadOffscreenImage()
+{
+	if(!m_offscreen || !m_offscreenDrawn) return Framework::CBitmap();
+
+	uint32 width = m_surfaceExtents.width;
+	uint32 height = m_surfaceExtents.height;
+	auto stagingBuffer = Framework::Vulkan::CBuffer(m_context->device, m_context->physicalDeviceMemoryProperties,
+	                                                VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+	                                                width * height * 4);
+
+	auto commandBuffer = m_context->commandBufferPool.AllocateBuffer();
+
+	auto commandBufferBeginInfo = Framework::Vulkan::CommandBufferBeginInfo();
+	commandBufferBeginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+	auto result = m_context->device.vkBeginCommandBuffer(commandBuffer, &commandBufferBeginInfo);
+	CHECKVULKANERROR(result);
+
+	{
+		auto memoryBarrier = Framework::Vulkan::MemoryBarrier();
+		memoryBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+		memoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+		m_context->device.vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+		                                       0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
+	}
+
+	VkBufferImageCopy copy = {};
+	copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	copy.imageSubresource.layerCount = 1;
+	copy.imageExtent.width = width;
+	copy.imageExtent.height = height;
+	copy.imageExtent.depth = 1;
+	m_context->device.vkCmdCopyImageToBuffer(commandBuffer, m_offscreenImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stagingBuffer, 1, &copy);
+
+	{
+		auto memoryBarrier = Framework::Vulkan::MemoryBarrier();
+		memoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		memoryBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+		m_context->device.vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+		                                       0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
+	}
+
+	result = m_context->device.vkEndCommandBuffer(commandBuffer);
+	CHECKVULKANERROR(result);
+
+	auto submitInfo = Framework::Vulkan::SubmitInfo();
+	submitInfo.commandBufferCount = 1;
+	submitInfo.pCommandBuffers = &commandBuffer;
+	result = m_context->device.vkQueueSubmit(m_context->queue, 1, &submitInfo, VK_NULL_HANDLE);
+	CHECKVULKANERROR(result);
+	result = m_context->device.vkQueueWaitIdle(m_context->queue);
+	CHECKVULKANERROR(result);
+
+	m_context->commandBufferPool.FreeBuffer(commandBuffer);
+
+	void* bufferPtr = nullptr;
+	result = m_context->device.vkMapMemory(m_context->device, stagingBuffer.GetMemory(), 0, VK_WHOLE_SIZE, 0, &bufferPtr);
+	CHECKVULKANERROR(result);
+
+	//The target is R8G8B8A8, bitmaps hold B8G8R8A8. A window shows the result as opaque.
+	auto bitmap = Framework::CBitmap(width, height, 32);
+	auto srcPixels = reinterpret_cast<const uint32*>(bufferPtr);
+	auto dstPixels = reinterpret_cast<uint32*>(bitmap.GetPixels());
+	for(uint32 i = 0; i < width * height; i++)
+	{
+		uint32 pixel = srcPixels[i];
+		uint32 r = (pixel >> 0) & 0xFF;
+		uint32 g = (pixel >> 8) & 0xFF;
+		uint32 b = (pixel >> 16) & 0xFF;
+		dstPixels[i] = b | (g << 8) | (r << 16) | 0xFF000000;
+	}
+
+	m_context->device.vkUnmapMemory(m_context->device, stagingBuffer.GetMemory());
+	return bitmap;
+}
+
 void CPresent::CreateRenderPass()
 {
 	assert(m_renderPass == VK_NULL_HANDLE);
@@ -553,7 +696,7 @@ void CPresent::CreateRenderPass()
 	colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
 	colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 	colorAttachment.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-	colorAttachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+	colorAttachment.finalLayout = m_offscreen ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 
 	VkAttachmentReference colorRef = {};
 	colorRef.attachment = 0;

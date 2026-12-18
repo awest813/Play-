@@ -960,6 +960,9 @@ public:
 	DISPLAY_INFO GetCurrentDisplayInfo();
 
 	virtual Framework::CBitmap GetScreenshot();
+	//What the last presentation drew into the window, for renderers that can
+	//present off screen (empty otherwise). Call on the GS thread.
+	virtual Framework::CBitmap GetPresentedImage();
 
 	void SendGSCall(CMailBox::FunctionType&&);
 	void SendGSCall(const CMailBox::FunctionType&, bool = false, bool = false);

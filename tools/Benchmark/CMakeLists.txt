@@ -62,6 +62,23 @@ if(Vulkan_FOUND AND NOT EMSCRIPTEN)
 	set_tests_properties(VulkanReadback VulkanReadbackBasic PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
+# The OpenGL renderer, off screen (--gs opengl), through EGL without a
+# surface. Linux only: elsewhere the frontends make the context.
+if(TARGET_PLATFORM_UNIX AND NOT EMSCRIPTEN)
+	find_package(GLEW)
+	if(GLEW_FOUND)
+		if(NOT TARGET gsh_opengl)
+			add_subdirectory(
+				${CMAKE_CURRENT_SOURCE_DIR}/../../Source/gs/GSH_OpenGL
+				${CMAKE_CURRENT_BINARY_DIR}/gs/GSH_OpenGL
+			)
+		endif()
+		target_sources(playbench PRIVATE GSH_OpenGLOffscreen.cpp GSH_OpenGLOffscreen.h)
+		target_link_libraries(playbench gsh_opengl PlayCore ${CMAKE_DL_LIBS})
+		target_compile_definitions(playbench PRIVATE HAS_GSH_OPENGL=1)
+	endif()
+endif()
+
 # Smoke test: every benchmark program boots and runs for a few frames.
 # Real measurements are made with tools/Benchmark/RunBenchmarks.py.
 set(BENCH_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench)
