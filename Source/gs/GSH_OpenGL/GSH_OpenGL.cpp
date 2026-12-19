@@ -587,7 +587,7 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 	if(m_renderState.isValid)
 	{
 		if(m_renderState.isTextureStateValid && m_renderState.isFramebufferStateValid &&
-		   (static_cast<uint32>(m_renderState.shaderCaps) == static_cast<uint32>(shaderCaps)) &&
+		   (static_cast<ShaderCapsInt>(m_renderState.shaderCaps) == static_cast<ShaderCapsInt>(shaderCaps)) &&
 		   (m_renderState.primReg == primReg) &&
 		   (m_renderState.alphaReg == alphaReg) &&
 		   (m_renderState.testReg == testReg) &&
@@ -613,7 +613,7 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 	//--------------------------------------------------------
 	uint64 prevPrimValue = m_renderState.isValid ? m_renderState.primReg : 0;
 	auto prevPrim = make_convertible<PRMODE>(prevPrimValue);
-	bool shaderChanged = !m_renderState.isValid || (static_cast<uint32>(m_renderState.shaderCaps) != static_cast<uint32>(shaderCaps));
+	bool shaderChanged = !m_renderState.isValid || (static_cast<ShaderCapsInt>(m_renderState.shaderCaps) != static_cast<ShaderCapsInt>(shaderCaps));
 	bool primChanged = !m_renderState.isValid || (m_renderState.primReg != primReg);
 	bool blendEnableChanged = primChanged && !m_hasFramebufferFetchExtension && ((!m_renderState.isValid) || (prevPrim.nAlpha != prim.nAlpha));
 	bool alphaChanged = !m_renderState.isValid || (m_renderState.alphaReg != alphaReg);
@@ -1067,7 +1067,9 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	float projWidth = static_cast<float>(framebuffer->m_width);
 	float projHeight = static_cast<float>(framebuffer->m_height);
 
-	MakeLinearZOrtho(m_vertexParams.projMatrix, 0, projWidth, 0, projHeight);
+	//The GS samples coverage and attributes at a pixel's integer position, OpenGL at its
+	//center: shift everything by half a pixel, as the Vulkan renderer does.
+	MakeLinearZOrtho(m_vertexParams.projMatrix, -0.5f, projWidth - 0.5f, -0.5f, projHeight - 0.5f);
 	m_validGlState &= ~GLSTATE_VERTEX_PARAMS;
 
 	m_renderState.scissorX = scissor.scax0;
@@ -2209,17 +2211,49 @@ void CGSH_OpenGL::ProcessLocalToLocalTransfer()
 		const auto& srcFramebuffer = (*srcFramebufferIterator);
 		const auto& dstFramebuffer = (*dstFramebufferIterator);
 
-		glBindFramebuffer(GL_FRAMEBUFFER, dstFramebuffer->m_framebuffer);
-		glBindFramebuffer(GL_READ_FRAMEBUFFER, srcFramebuffer->m_framebuffer);
+		//Copy only the rectangle TRXPOS and TRXREG give. Blits between multisampled buffers
+		//need equal rectangles, but this renderer never multisamples (m_multisampleEnabled).
+		assert(!m_multisampleEnabled);
+		auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
+		auto trxReg = make_convertible<TRXREG>(m_nReg[GS_REG_TRXREG]);
+		int32 srcX = trxPos.nSSAX * m_fbScale;
+		int32 srcY = trxPos.nSSAY * m_fbScale;
+		int32 dstX = trxPos.nDSAX * m_fbScale;
+		int32 dstY = trxPos.nDSAY * m_fbScale;
+		int32 width = trxReg.nRRW * m_fbScale;
+		int32 height = trxReg.nRRH * m_fbScale;
+		bool sameFramebuffer = (srcFramebuffer == dstFramebuffer);
+		bool overlaps = sameFramebuffer &&
+		                (srcX < dstX + width) && (dstX < srcX + width) &&
+		                (srcY < dstY + height) && (dstY < srcY + height);
 
-		//Copy buffers
-		glBlitFramebuffer(
-		    0, 0, srcFramebuffer->m_width * m_fbScale, srcFramebuffer->m_height * m_fbScale,
-		    0, 0, srcFramebuffer->m_width * m_fbScale, srcFramebuffer->m_height * m_fbScale,
-		    GL_COLOR_BUFFER_BIT, GL_NEAREST);
-		CHECKGLERROR();
+		if(overlaps)
+		{
+			//GL leaves a blit within one buffer undefined where the rectangles overlap:
+			//go through a copy of the source
+			Framework::OpenGl::CTexture copyTexture = Framework::OpenGl::CTexture::Create();
+			glBindTexture(GL_TEXTURE_2D, copyTexture);
+			glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
+			Framework::OpenGl::CFramebuffer copyFramebuffer = Framework::OpenGl::CFramebuffer::Create();
+			glBindFramebuffer(GL_FRAMEBUFFER, copyFramebuffer);
+			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, copyTexture, 0);
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, srcFramebuffer->m_framebuffer);
+			glBlitFramebuffer(srcX, srcY, srcX + width, srcY + height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			glBindFramebuffer(GL_FRAMEBUFFER, dstFramebuffer->m_framebuffer);
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, copyFramebuffer);
+			glBlitFramebuffer(0, 0, width, height, dstX, dstY, dstX + width, dstY + height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			CHECKGLERROR();
+		}
+		else
+		{
+			glBindFramebuffer(GL_FRAMEBUFFER, dstFramebuffer->m_framebuffer);
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, srcFramebuffer->m_framebuffer);
+			glBlitFramebuffer(srcX, srcY, srcX + width, srcY + height, dstX, dstY, dstX + width, dstY + height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			CHECKGLERROR();
+		}
 
 		glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+		dstFramebuffer->m_resolveNeeded = true;
 	}
 	else if(foundSrc && !foundDest)
 	{

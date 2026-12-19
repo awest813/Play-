@@ -97,6 +97,14 @@ if(Python3_FOUND)
 	)
 	set_tests_properties(PostProcess PROPERTIES SKIP_RETURN_CODE 77)
 
+	# The Vulkan and OpenGL renderers draw the same picture of gs_scenes,
+	# outside the areas where OpenGL has known gaps (docs/RENDERERS.md).
+	add_test(NAME RendererConformance
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/CheckRendererConformance.py
+			$<TARGET_FILE:playbench> ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_scenes.elf
+	)
+	set_tests_properties(RendererConformance PROPERTIES SKIP_RETURN_CODE 77)
+
 	# Vulkan pipelines kept on disk: a second run prewarms every draw
 	# pipeline the first used and creates none while drawing, on both draw
 	# paths, at 1x and 2x; damaged files are ignored.

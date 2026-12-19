@@ -1,0 +1,68 @@
+# Renderers
+
+Play! has two renderers (GS handlers). The Qt frontend's setting is `video.gshandler`.
+
+- **Vulkan**, the default on desktop and Android, and on Apple platforms
+  through MoltenVK. It draws GS memory as the console does, pixel by pixel
+  in its shaders, so blending, masks, depth and alpha tests follow the GS's
+  rules. Asynchronous readback and the pipeline cache are Vulkan only.
+- **OpenGL** (OpenGL 3.2, or OpenGL ES 3.0 and WebGL 2), for the web build
+  and devices without Vulkan. It draws with the GPU's fixed-function
+  blending, depth test and colour mask, which can't do everything the GS
+  does. The gaps are listed below.
+
+Both use the same presentation: the viewport (`GsViewport`) and the
+post-processing shader (`GsPostProcess`).
+
+## How the renderers are compared
+
+GS memory can't be compared between them: OpenGL keeps what it draws in its
+own frame buffers and doesn't write it back. The displayed picture can.
+
+The `RendererConformance` test (`tools/Benchmark/CheckRendererConformance.py`)
+draws `tests/bench/gs_scenes.elf` with both renderers and compares the
+displayed pictures. Every pixel must match within 3 a channel, except in the
+areas the known gaps below cover. Those areas are named in the test, and it
+reports how many pixels differ in each. The scenes cover these features:
+
+- Gouraud shading, depth test and blending;
+- points and lines;
+- nearest and bilinear texturing, modulate and decal, and repeat;
+- 8 bit textures through a CLUT;
+- the alpha test with each fail method;
+- fog, the frame buffer mask, scissoring, destination alpha and FBA;
+- mipmaps;
+- textures read from the frame buffer;
+- local copies and 24 bit views of a 32 bit buffer.
+
+## Known gaps in OpenGL
+
+| Feature | What OpenGL does | Why |
+|---|---|---|
+| Blending with `COLCLAMP` off | Clamps the result to 0–255 instead of wrapping it. | Fixed-function blending always clamps. |
+| `FBMSK` bits within a channel | Masks the whole channel if any of its bits is masked. | `glColorMask` works per channel. Masking bits needs the destination in the shader, which GLES and WebGL don't have. |
+| Mipmaps (`TEX1` `MXL`, `LCM`, `K`) | Always samples the base level. | Not implemented: textures are uploaded with one level and the shader has no LOD calculation. |
+| Lines | Draws an extra pixel where a line steps across rows. | The GPU's line rule (diamond exit) differs from the GS's. |
+
+### Not compared: no single right answer
+
+A sprite textured from the frame buffer it draws to, where it overlaps its
+own source, gives no one answer on the console. What it reads depends on the
+GS texture cache. Vulkan reads the frame buffer as it was before the sprite.
+OpenGL reads it while drawing it, so the sprite repeats.
+
+## OpenGL fixes found by the comparison
+
+- **Half-pixel offset.** The GS samples coverage and attributes at a pixel's
+  integer position, and OpenGL at its centre. Vulkan shifted its geometry by
+  half a pixel to match, OpenGL didn't. So every textured primitive sampled
+  half a pixel off, and triangle edges differed. OpenGL now applies the same
+  shift in its projection.
+- **Alpha test fail method.** The shader key's fail method sits above bit 31.
+  The comparison that decided whether the shader changed looked only at the
+  low 32 bits. A primitive whose only change was the fail method kept the
+  previous shader.
+- **Local copies.** A copy between two frame buffers the renderer knew copied
+  the whole buffer to the top-left corner, ignoring `TRXPOS` and `TRXREG`. A
+  copy within one buffer changed nothing. Only the given rectangle is copied
+  now, through a temporary texture when source and destination overlap.
