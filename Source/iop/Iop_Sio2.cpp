@@ -60,6 +60,8 @@ void CSio2::Reset()
 	memset(m_ctrl2, 0, sizeof(m_ctrl2));
 	m_stat6C = 0;
 	memset(&m_padState, 0, sizeof(m_padState));
+	for(auto& pressures : m_buttonPressure)
+		pressures.fill(0xFF);
 	for(auto& padInfo : m_padState)
 	{
 		padInfo.buttonState = 0xFFFF;
@@ -130,6 +132,19 @@ void CSio2::SetButtonState(unsigned int padNumber, PS2::CControllerInfo::BUTTON 
 	{
 		padState.buttonState |= buttonMask;
 	}
+	m_buttonPressure[padNumber][button] = 0xFF;
+}
+
+void CSio2::SetButtonPressure(unsigned int padNumber, PS2::CControllerInfo::BUTTON button, uint8 pressure, uint8* ram)
+{
+	if(padNumber >= MAX_PADS) return;
+	m_buttonPressure[padNumber][button] = pressure;
+}
+
+uint8 CSio2::GetReportedPressure(unsigned int padNumber, PS2::CControllerInfo::BUTTON button) const
+{
+	bool pressed = (m_padState[padNumber].buttonState & GetButtonMask(button)) == 0;
+	return pressed ? m_buttonPressure[padNumber][button] : 0x00;
 }
 
 void CSio2::SetAxisState(unsigned int padNumber, PS2::CControllerInfo::BUTTON axis, uint8 axisValue, uint8* ram)
@@ -357,20 +372,20 @@ void CSio2::ProcessController(unsigned int portId, size_t outputOffset, uint32 d
 				if(dstSize == 21)
 				{
 					//Pressure stuff
-					m_outputBuffer[outputOffset + 0x09] = ((padState.buttonState & 0x2000) == 0) ? 0xFF : 0x00; //Left
-					m_outputBuffer[outputOffset + 0x0A] = ((padState.buttonState & 0x8000) == 0) ? 0xFF : 0x00; //Right
-					m_outputBuffer[outputOffset + 0x0B] = ((padState.buttonState & 0x1000) == 0) ? 0xFF : 0x00; //Up
-					m_outputBuffer[outputOffset + 0x0C] = ((padState.buttonState & 0x4000) == 0) ? 0xFF : 0x00; //Down
+					m_outputBuffer[outputOffset + 0x09] = GetReportedPressure(padId, PS2::CControllerInfo::DPAD_RIGHT);
+					m_outputBuffer[outputOffset + 0x0A] = GetReportedPressure(padId, PS2::CControllerInfo::DPAD_LEFT);
+					m_outputBuffer[outputOffset + 0x0B] = GetReportedPressure(padId, PS2::CControllerInfo::DPAD_UP);
+					m_outputBuffer[outputOffset + 0x0C] = GetReportedPressure(padId, PS2::CControllerInfo::DPAD_DOWN);
 
-					m_outputBuffer[outputOffset + 0x0D] = ((padState.buttonState & 0x0010) == 0) ? 0xFF : 0x00; //Triangle
-					m_outputBuffer[outputOffset + 0x0E] = ((padState.buttonState & 0x0020) == 0) ? 0xFF : 0x00; //Circle
-					m_outputBuffer[outputOffset + 0x0F] = ((padState.buttonState & 0x0040) == 0) ? 0xFF : 0x00; //Cross
-					m_outputBuffer[outputOffset + 0x10] = ((padState.buttonState & 0x0080) == 0) ? 0xFF : 0x00; //Square
+					m_outputBuffer[outputOffset + 0x0D] = GetReportedPressure(padId, PS2::CControllerInfo::TRIANGLE);
+					m_outputBuffer[outputOffset + 0x0E] = GetReportedPressure(padId, PS2::CControllerInfo::CIRCLE);
+					m_outputBuffer[outputOffset + 0x0F] = GetReportedPressure(padId, PS2::CControllerInfo::CROSS);
+					m_outputBuffer[outputOffset + 0x10] = GetReportedPressure(padId, PS2::CControllerInfo::SQUARE);
 
-					m_outputBuffer[outputOffset + 0x11] = ((padState.buttonState & 0x0004) == 0) ? 0xFF : 0x00; //L1
-					m_outputBuffer[outputOffset + 0x12] = ((padState.buttonState & 0x0008) == 0) ? 0xFF : 0x00; //R1
-					m_outputBuffer[outputOffset + 0x13] = ((padState.buttonState & 0x0001) == 0) ? 0xFF : 0x00; //L2
-					m_outputBuffer[outputOffset + 0x14] = ((padState.buttonState & 0x0002) == 0) ? 0xFF : 0x00; //R2
+					m_outputBuffer[outputOffset + 0x11] = GetReportedPressure(padId, PS2::CControllerInfo::L1);
+					m_outputBuffer[outputOffset + 0x12] = GetReportedPressure(padId, PS2::CControllerInfo::R1);
+					m_outputBuffer[outputOffset + 0x13] = GetReportedPressure(padId, PS2::CControllerInfo::L2);
+					m_outputBuffer[outputOffset + 0x14] = GetReportedPressure(padId, PS2::CControllerInfo::R2);
 				}
 			}
 			CLog::GetInstance().Print(LOG_NAME, "Pad %d: ReadData();\r\n", padId);

@@ -8,7 +8,7 @@ jobs:
     - name: Install Dependencies
       run: |
         sudo apt update
-        sudo apt install libcurl4-openssl-dev libgl1-mesa-dev libglu1-mesa-dev libalut-dev libevdev-dev qt6-base-dev
+        sudo apt install libcurl4-openssl-dev libgl1-mesa-dev libglu1-mesa-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev qt6-base-dev
     - name: Checkout
       uses: actions/checkout@v7
       with:

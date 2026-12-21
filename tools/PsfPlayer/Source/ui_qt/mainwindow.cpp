@@ -5,11 +5,7 @@
 #include "AppConfig.h"
 #include "../../../../Source/ui_qt/QStringUtils.h"
 
-#ifdef WIN32
-#include "sound/SH_WaveOut/SH_WaveOut.h"
-#else
-#include "sound/SH_OpenAL/SH_OpenAL.h"
-#endif
+#include "sound/SH_SDL3/SH_SDL3.h"
 
 #ifdef DEBUGGER_INCLUDED
 #include "ui_debugmenu.h"
@@ -31,11 +27,7 @@ MainWindow::MainWindow(QWidget* parent)
 	ui->setupUi(this);
 
 	m_virtualMachine = new CPsfVm();
-#ifdef WIN32
-	m_virtualMachine->SetSpuHandler(&CSH_WaveOut::HandlerFactory);
-#else
-	m_virtualMachine->SetSpuHandler(&CSH_OpenAL::HandlerFactory);
-#endif
+	m_virtualMachine->SetSpuHandler(&CSH_SDL3::HandlerFactory);
 	m_OnNewFrameConnection = m_virtualMachine->OnNewFrame.Connect([&]() { OnNewFrame(); });
 
 	model.setHeaderData(0, Qt::Orientation::Horizontal, QVariant("Title"), Qt::DisplayRole);

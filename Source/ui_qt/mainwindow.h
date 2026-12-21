@@ -13,6 +13,7 @@
 
 #include "InputProviderQtKey.h"
 #include "InputProviderQtMouse.h"
+#include "input/InputProviderSDL3/InputProviderSDL3.h"
 #include "ScreenShotUtils.h"
 
 namespace Ui
@@ -113,6 +114,17 @@ private:
 	bool m_pauseFocusLost = true;
 	std::shared_ptr<CInputProviderQtKey> m_qtKeyInputProvider;
 	std::shared_ptr<CInputProviderQtMouse> m_qtMouseInputProvider;
+
+	enum
+	{
+		GAMEPAD_POLL_INTERVAL_MS = 4,
+		GAMEPAD_IDLE_INTERVAL_MS = 500, //With no controller connected
+	};
+	void SetupGamepads();
+	void PollGamepads();
+	std::shared_ptr<CInputProviderSDL3> m_gamepadInputProvider;
+	QTimer* m_gamepadTimer = nullptr;
+	size_t m_gamepadCount = 0;
 	LastOpenCommand m_lastOpenCommand;
 	fs::path m_lastPath;
 

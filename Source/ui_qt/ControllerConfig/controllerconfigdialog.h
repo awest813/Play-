@@ -16,13 +16,15 @@ class QLabel;
 class QComboBox;
 class CInputProviderQtKey;
 class CInputProviderQtMouse;
+class CInputProviderSDL3;
+struct DEVICEINFO;
 
 class ControllerConfigDialog : public QDialog
 {
 	Q_OBJECT
 
 public:
-	explicit ControllerConfigDialog(CInputBindingManager*, CInputProviderQtKey*, CInputProviderQtMouse*, QWidget* parent = 0);
+	explicit ControllerConfigDialog(CInputBindingManager*, CInputProviderQtKey*, CInputProviderQtMouse*, CInputProviderSDL3*, QWidget* parent = 0);
 	~ControllerConfigDialog();
 
 	static void AutoConfigureKeyboard(uint32 padIndex, CInputBindingManager*);
@@ -50,6 +52,7 @@ private:
 
 	void PrepareBindingsView(uint32 padIndex);
 	void PrepareProfiles();
+	void UseGamepad(const DEVICEINFO&);
 	int OpenBindConfigDialog(uint32 padIndex, uint32 buttonIndex);
 	void UpdateAnalogSensitivityValueLabel(uint32 padIndex);
 
@@ -57,5 +60,6 @@ private:
 	CInputBindingManager* m_inputManager = nullptr;
 	CInputProviderQtKey* m_qtKeyInputProvider = nullptr;
 	CInputProviderQtMouse* m_qtMouseInputProvider = nullptr;
+	CInputProviderSDL3* m_gamepadInputProvider = nullptr;
 	std::vector<PadUiElements> m_padUiElements;
 };

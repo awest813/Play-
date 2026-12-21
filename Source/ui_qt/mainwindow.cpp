@@ -35,11 +35,7 @@
 #include "StdStreamUtils.h"
 #include "string_format.h"
 
-#ifdef _WIN32
-#include "sound/SH_WaveOut/SH_WaveOut.h"
-#else
-#include "sound/SH_OpenAL/SH_OpenAL.h"
-#endif
+#include "sound/SH_SDL3/SH_SDL3.h"
 #ifdef DEBUGGER_INCLUDED
 #include "DebugSupport/DebugSupportSettings.h"
 #include "DebugSupport/QtDebugger.h"
@@ -62,17 +58,6 @@
 #include "vfsmanagerdialog.h"
 #include "ControllerConfig/controllerconfigdialog.h"
 #include "QBootablesView.h"
-
-#ifdef __APPLE__
-#include "macos/InputProviderMacOsHid.h"
-#endif
-#ifdef HAS_LIBEVDEV
-#include "unix/InputProviderEvDev.h"
-#endif
-#ifdef WIN32
-#include "win32/InputProviderDirectInput.h"
-#include "win32/InputProviderXInput.h"
-#endif
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
@@ -152,6 +137,7 @@ MainWindow::~MainWindow()
 		m_qtKeyInputProvider.reset();
 		m_qtMouseInputProvider.reset();
 		m_core.reset();
+		m_gamepadInputProvider.reset();
 	}
 	delete ui;
 #ifdef DEBUGGER_INCLUDED
@@ -160,12 +146,56 @@ MainWindow::~MainWindow()
 #endif
 }
 
+void MainWindow::SetupGamepads()
+{
+	try
+	{
+		m_gamepadInputProvider = std::make_shared<CInputProviderSDL3>();
+	}
+	catch(const std::exception& ex)
+	{
+		m_msgLabel->setText(QString::fromUtf8(ex.what()));
+		return;
+	}
+	m_gamepadInputProvider->LoadMappings(CAppConfig::GetInstance().GetBasePath() / "gamecontrollerdb.txt");
+	m_gamepadTimer = new QTimer(this);
+	m_gamepadTimer->setTimerType(Qt::PreciseTimer);
+	connect(m_gamepadTimer, &QTimer::timeout, this, &MainWindow::PollGamepads);
+	m_gamepadTimer->start(GAMEPAD_IDLE_INTERVAL_MS);
+}
+
+void MainWindow::PollGamepads()
+{
+	if(!m_core || !m_gamepadInputProvider) return;
+	m_gamepadInputProvider->Poll();
+	auto count = m_gamepadInputProvider->GetDevices().size();
+	if(count == m_gamepadCount) return;
+	bool added = (count > m_gamepadCount);
+	m_gamepadCount = count;
+	m_gamepadTimer->setInterval((count != 0) ? GAMEPAD_POLL_INTERVAL_MS : GAMEPAD_IDLE_INTERVAL_MS);
+	if(added)
+	{
+		//Profiles made before SDL was used for game controllers
+		auto padHandler = static_cast<CPH_GenericInput*>(m_core->GetInputHandler());
+		if(!padHandler) return;
+		bool wasRunning = m_core->IsRunning();
+		m_core->Pause();
+		if(m_gamepadInputProvider->ReplaceOldBindings(padHandler->GetBindingManager()))
+		{
+			padHandler->GetBindingManager().Save();
+		}
+		if(wasRunning) m_core->Resume();
+	}
+}
+
 void MainWindow::InitVirtualMachine()
 {
 	assert(!m_core);
 
 	m_core = std::make_unique<Play::CCore>();
 
+	//First of what uses SDL, as this is the main thread
+	SetupGamepads();
 	SetupSoundHandler();
 
 	{
@@ -181,16 +211,10 @@ void MainWindow::InitVirtualMachine()
 		m_qtMouseInputProvider = std::make_shared<CInputProviderQtMouse>();
 		bindingManager.RegisterInputProvider(m_qtKeyInputProvider);
 		bindingManager.RegisterInputProvider(m_qtMouseInputProvider);
-#ifdef __APPLE__
-		bindingManager.RegisterInputProvider(std::make_shared<CInputProviderMacOsHid>());
-#endif
-#ifdef HAS_LIBEVDEV
-		bindingManager.RegisterInputProvider(std::make_shared<CInputProviderEvDev>());
-#endif
-#ifdef WIN32
-		bindingManager.RegisterInputProvider(std::make_shared<CInputProviderDirectInput>());
-		bindingManager.RegisterInputProvider(std::make_shared<CInputProviderXInput>());
-#endif
+		if(m_gamepadInputProvider)
+		{
+			bindingManager.RegisterInputProvider(m_gamepadInputProvider);
+		}
 		if(!bindingManager.HasBindings())
 		{
 			ControllerConfigDialog::AutoConfigureKeyboard(0, &bindingManager);
@@ -275,11 +299,7 @@ void MainWindow::SetupSoundHandler()
 	{
 		try
 		{
-#ifdef _WIN32
-			m_core->SetAudioHandler(&CSH_WaveOut::HandlerFactory);
-#else
-			m_core->SetAudioHandler(&CSH_OpenAL::HandlerFactory);
-#endif
+			m_core->SetAudioHandler(&CSH_SDL3::HandlerFactory);
 		}
 		catch(const std::exception& ex)
 		{
@@ -1197,7 +1217,7 @@ void MainWindow::on_actionController_Manager_triggered()
 	auto padHandler = static_cast<CPH_GenericInput*>(m_core->GetInputHandler());
 	if(!padHandler) return;
 
-	ControllerConfigDialog ccd(&padHandler->GetBindingManager(), m_qtKeyInputProvider.get(), m_qtMouseInputProvider.get(), this);
+	ControllerConfigDialog ccd(&padHandler->GetBindingManager(), m_qtKeyInputProvider.get(), m_qtMouseInputProvider.get(), m_gamepadInputProvider.get(), this);
 	ccd.exec();
 }
 

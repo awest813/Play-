@@ -22,7 +22,9 @@ void CPH_GenericInput::Update(uint8* ram)
 				}
 				else
 				{
-					interface->SetButtonState(pad, button, value != 0, ram);
+					uint8 pressure = binding->GetPressure();
+					interface->SetButtonState(pad, button, pressure != 0, ram);
+					interface->SetButtonPressure(pad, button, pressure, ram);
 				}
 			}
 			// Only Sio2 currently provides vibration information

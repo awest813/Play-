@@ -207,8 +207,8 @@ On iOS, you will need to add this to your CMake command line:
  ```
 
 ### Building for UNIX ###
-if you don't have Cmake or OpenAL lib installed, you'll also require Qt. (preferably version 5.6)
-You can install it using your OS packaging tool, e.g Ubuntu: `apt install cmake libalut-dev qt5-default libevdev-dev libqt5x11extras5-dev libsqlite3-dev`
+You'll need CMake, Qt (preferably version 5.6), and the headers of the sound systems and udev that SDL uses for audio and game controllers (SDL itself is in `deps/SDL3`).
+You can install it using your OS packaging tool, e.g Ubuntu: `apt install cmake qt5-default libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev libqt5x11extras5-dev libsqlite3-dev`
 
 On UNIX systems there are 3 ways to setup a build. Using Qt creator, makefile or Ninja:
  - Qt Creator

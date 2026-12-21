@@ -19,6 +19,8 @@ using namespace Play::Settings;
 // clang-format off
 const BOOLEAN_SETTING Play::Settings::LIMIT_FRAMERATE          = {PREF_PS2_LIMIT_FRAMERATE, true, SCOPE::GAME};
 const INTEGER_SETTING Play::Settings::SPU_BLOCK_COUNT          = {PREF_AUDIO_SPUBLOCKCOUNT, 100, SCOPE::GAME};
+const INTEGER_SETTING Play::Settings::AUDIO_LATENCY            = {"audio.latency", 80, SCOPE::GAME};
+const BOOLEAN_SETTING Play::Settings::AUDIO_TIME_STRETCH       = {"audio.timestretch", true, SCOPE::GAME};
 const INTEGER_SETTING Play::Settings::SYSTEM_LANGUAGE          = {PREF_SYSTEM_LANGUAGE, 0 /* CPS2OS::OSD_LANGUAGE::JAPANESE */, SCOPE::GAME};
 const BOOLEAN_SETTING Play::Settings::EXACT_EVENT_TIMING       = {"ps2.timing.exactevents", true, SCOPE::GAME};
 const BOOLEAN_SETTING Play::Settings::REALISTIC_DISC_TIMING    = {"ps2.cdvd.realistictiming", false, SCOPE::GAME};
@@ -173,6 +175,8 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	    {
 	        Describe(LIMIT_FRAMERATE, TYPE::BOOLEAN, "Cap frame rate to video refresh rate"),
 	        Describe(SPU_BLOCK_COUNT, TYPE::INTEGER, "Audio buffer size", {}, 10, 400, 10),
+	        Describe(AUDIO_LATENCY, TYPE::INTEGER, "Audio latency (milliseconds)", {}, 40, 500, 10),
+	        Describe(AUDIO_TIME_STRETCH, TYPE::BOOLEAN, "Stretch audio when running below full speed"),
 	        Describe(SYSTEM_LANGUAGE, TYPE::INTEGER, "System language",
 	                 {
 	                     {0, "Japanese"},
@@ -258,11 +262,11 @@ const DESCRIPTION* Play::Settings::Find(const char* key)
 void Play::Settings::RegisterAll()
 {
 	auto& config = CAppConfig::GetInstance();
-	for(const auto* setting : {&LIMIT_FRAMERATE, &EXACT_EVENT_TIMING, &REALISTIC_DISC_TIMING, &FPU_ACCURATE, &FPU_EXACT_COMPARES, &VU_ACCURATE_ADD, &GS_RAM_READS_ENABLED, &WIDESCREEN, &INTEGER_SCALING, &PRESENTATION_BILINEAR, &FORCE_BILINEAR_TEXTURES, &VULKAN_BASIC_FEATURES, &PIPELINE_CACHE, &ARCADE_IO_SERVER_ENABLED})
+	for(const auto* setting : {&LIMIT_FRAMERATE, &AUDIO_TIME_STRETCH, &EXACT_EVENT_TIMING, &REALISTIC_DISC_TIMING, &FPU_ACCURATE, &FPU_EXACT_COMPARES, &VU_ACCURATE_ADD, &GS_RAM_READS_ENABLED, &WIDESCREEN, &INTEGER_SCALING, &PRESENTATION_BILINEAR, &FORCE_BILINEAR_TEXTURES, &VULKAN_BASIC_FEATURES, &PIPELINE_CACHE, &ARCADE_IO_SERVER_ENABLED})
 	{
 		config.RegisterPreferenceBoolean(setting->key, setting->defaultValue);
 	}
-	for(const auto* setting : {&SPU_BLOCK_COUNT, &SYSTEM_LANGUAGE, &PRESENTATION_MODE, &DISPLAY_ASPECT, &DEINTERLACE, &SCANLINES, &RESOLUTION_FACTOR, &ARCADE_IO_SERVER_PORT, &BIOS_MODE})
+	for(const auto* setting : {&SPU_BLOCK_COUNT, &AUDIO_LATENCY, &SYSTEM_LANGUAGE, &PRESENTATION_MODE, &DISPLAY_ASPECT, &DEINTERLACE, &SCANLINES, &RESOLUTION_FACTOR, &ARCADE_IO_SERVER_PORT, &BIOS_MODE})
 	{
 		config.RegisterPreferenceInteger(setting->key, setting->defaultValue);
 	}

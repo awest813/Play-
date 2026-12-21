@@ -18,7 +18,9 @@ those keys edit the same global values.
 | Setting | Key | Default | Scope |
 |---|---|---|---|
 | `LIMIT_FRAMERATE` | `ps2.limitframerate` | true | game |
-| `SPU_BLOCK_COUNT` | `audio.spublockcount` | 100 | game |
+| `SPU_BLOCK_COUNT` | `audio.spublockcount` | 100: audio updates handed over at once, about 1 ms each (all platforms but desktop) | game |
+| `AUDIO_LATENCY` | `audio.latency` | 80: milliseconds of audio kept queued, from 40 to 500 (desktop). Lower reacts faster, higher avoids gaps on slow machines | game |
+| `AUDIO_TIME_STRETCH` | `audio.timestretch` | true: below or above full speed, play audio slower or faster at the same pitch; false: leave gaps or skip audio (desktop) | game |
 | `SYSTEM_LANGUAGE` | `system.language` | 0 (Japanese) | game |
 | `EXACT_EVENT_TIMING` | `ps2.timing.exactevents` | true | game |
 | `REALISTIC_DISC_TIMING` | `ps2.cdvd.realistictiming` | false | game |

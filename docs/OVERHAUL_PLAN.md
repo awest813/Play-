@@ -216,9 +216,9 @@ The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in:
 
 | # | Work |
 |---|---|
-| 6.1 | Replace OpenAL, WaveOut and XAudio2 with **SDL3 audio** on desktop. SDL3 is already needed for input (6.3), so one dependency covers both, and SDL3 also handles device hot-swap. Keep libretro, web and the mobile platforms as host-provided sinks. |
-| 6.2 | Add a resampler and **time-stretching** so audio stays clean below full speed. Make latency a setting. |
-| 6.3 | Replace evdev, macOS HID, DirectInput and XInput with **SDL3 gamepad** on desktop. This gives hot-plug, a controller database, rumble, gyro, and pressure-sensitive buttons where the hardware supports them. |
+| 6.1 ✅ | Replace OpenAL, WaveOut and XAudio2 with **SDL3 audio** on desktop. SDL3 is already needed for input (6.3), so one dependency covers both, and SDL3 also handles device hot-swap. Keep libretro, web and the mobile platforms as host-provided sinks. |
+| 6.2 ✅ | Add a resampler and **time-stretching** so audio stays clean below full speed. Make latency a setting. |
+| 6.3 ✅ | Replace evdev, macOS HID, DirectInput and XInput with **SDL3 gamepad** on desktop. This gives hot-plug, a controller database, rumble, gyro, and pressure-sensitive buttons where the hardware supports them. |
 | 6.4 | Audit the SPU2 TODOs (`Iop_SpuBase.cpp:818`) and extend `SpuTest` |
 
 ### Phase 7: Frontends and UX (6–10 weeks, can start after Phase 1)

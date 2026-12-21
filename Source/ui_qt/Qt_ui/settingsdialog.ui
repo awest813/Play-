@@ -514,23 +514,36 @@
        <item>
         <widget class="QLabel" name="label_4">
          <property name="text">
-          <string>Buffer Size:</string>
+          <string>Latency:</string>
          </property>
         </widget>
        </item>
        <item>
-        <widget class="QSpinBox" name="spinBox_spuBlockCount">
+        <widget class="QSpinBox" name="spinBox_audio_latency">
+         <property name="suffix">
+          <string> ms</string>
+         </property>
          <property name="minimum">
-          <number>10</number>
+          <number>40</number>
          </property>
          <property name="maximum">
-          <number>400</number>
+          <number>500</number>
          </property>
          <property name="singleStep">
           <number>10</number>
          </property>
          <property name="value">
-          <number>400</number>
+          <number>80</number>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QCheckBox" name="checkBox_audio_timestretch">
+         <property name="toolTip">
+          <string>When the game runs slower or faster than it should, play its sound slower or faster without changing the pitch, instead of leaving gaps in it.</string>
+         </property>
+         <property name="text">
+          <string>Stretch audio to follow the game's speed</string>
          </property>
         </widget>
        </item>

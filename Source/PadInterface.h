@@ -8,6 +8,9 @@ class CPadInterface
 public:
 	virtual ~CPadInterface() = default;
 	virtual void SetButtonState(unsigned int, PS2::CControllerInfo::BUTTON, bool, uint8*) = 0;
+	//How hard a button is pressed, up to 0xFF. Comes after the button's state,
+	//which means pressed all the way when nothing else is said.
+	virtual void SetButtonPressure(unsigned int, PS2::CControllerInfo::BUTTON, uint8, uint8*){};
 	virtual void SetAxisState(unsigned int, PS2::CControllerInfo::BUTTON, uint8, uint8*) = 0;
 	virtual void GetVibration(unsigned int, uint8& largeMotor, uint8& smallMotor) = 0;
 	static uint32 GetButtonMask(PS2::CControllerInfo::BUTTON);

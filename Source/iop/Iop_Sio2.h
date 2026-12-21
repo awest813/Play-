@@ -32,6 +32,7 @@ namespace Iop
 		uint32 ReceiveDmaOut(uint8*, uint32, uint32, uint32);
 
 		void SetButtonState(unsigned int, PS2::CControllerInfo::BUTTON, bool, uint8*) override;
+		void SetButtonPressure(unsigned int, PS2::CControllerInfo::BUTTON, uint8, uint8*) override;
 		void SetAxisState(unsigned int, PS2::CControllerInfo::BUTTON, uint8, uint8*) override;
 		void GetVibration(unsigned int padId, uint8& largeMotor, uint8& smallMotor) override;
 
@@ -98,6 +99,10 @@ namespace Iop
 		ByteBufferType m_inputBuffer;
 		ByteBufferType m_outputBuffer;
 
+		uint8 GetReportedPressure(unsigned int, PS2::CControllerInfo::BUTTON) const;
+
 		std::array<PADSTATE, MAX_PADS> m_padState;
+		//Not in save states: the host's pads update it all the time
+		std::array<std::array<uint8, PS2::CControllerInfo::MAX_BUTTONS>, MAX_PADS> m_buttonPressure;
 	};
 }

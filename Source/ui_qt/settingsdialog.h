@@ -56,7 +56,8 @@ private slots:
 
 	//Audio Page
 	void on_checkBox_enable_audio_clicked(bool checked);
-	void on_spinBox_spuBlockCount_valueChanged(int value);
+	void on_spinBox_audio_latency_valueChanged(int value);
+	void on_checkBox_audio_timestretch_clicked(bool checked);
 
 private:
 	Ui::SettingsDialog* ui;

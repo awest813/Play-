@@ -66,7 +66,14 @@ namespace Play
 
 		//Emulation
 		extern const BOOLEAN_SETTING LIMIT_FRAMERATE;
+		//How much audio is handed over at once, to platforms that don't
+		//queue it by time (all but desktop)
 		extern const INTEGER_SETTING SPU_BLOCK_COUNT;
+		//Milliseconds of audio to keep queued (desktop)
+		extern const INTEGER_SETTING AUDIO_LATENCY;
+		//Slow audio down, at the same pitch, when the machine is below full
+		//speed, rather than leave gaps in it (desktop)
+		extern const BOOLEAN_SETTING AUDIO_TIME_STRETCH;
 		extern const INTEGER_SETTING SYSTEM_LANGUAGE;
 		extern const BOOLEAN_SETTING EXACT_EVENT_TIMING;
 		extern const BOOLEAN_SETTING REALISTIC_DISC_TIMING;

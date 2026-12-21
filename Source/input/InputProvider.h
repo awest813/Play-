@@ -4,6 +4,7 @@
 #include "signal/Signal.h"
 #include <array>
 #include <functional>
+#include <vector>
 #include <string>
 #include <cstring>
 
@@ -19,6 +20,8 @@ struct DEVICEINFO
 
 struct BINDINGTARGET
 {
+	//BUTTON is released, pressed, or pressed with a known pressure (from
+	//BUTTON_PRESSURE_MIN to 0xFF)
 	//AXIS has a value from 0x00 to 0xFF (0x7F is neutral)
 	//POVHAT has a value from 0 to 7 (POVHAT_MAX is neutral)
 	enum class KEYTYPE
@@ -31,6 +34,9 @@ struct BINDINGTARGET
 
 	enum
 	{
+		BUTTON_RELEASED = 0,
+		BUTTON_PRESSED = 1,
+		BUTTON_PRESSURE_MIN = 2,
 		AXIS_MIN = 0,
 		AXIS_NEUTRAL = 0x7F,
 		AXIS_MAX = 0xFF,
@@ -51,7 +57,7 @@ struct BINDINGTARGET
 		return (providerId == target.providerId) &&
 		       (keyId == target.keyId) &&
 		       (keyType == target.keyType) &&
-		       (memcmp(deviceId.data(), target.deviceId.data(), deviceId.size()) == 0);
+		       (deviceId == target.deviceId);
 	}
 
 	bool operator==(const BINDINGTARGET& target) const

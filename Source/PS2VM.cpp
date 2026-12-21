@@ -866,6 +866,7 @@ void CPS2VM::DestroyPadHandlerImpl()
 void CPS2VM::CreateSoundHandlerImpl(const CSoundHandler::FactoryFunction& factoryFunction)
 {
 	m_soundHandler = factoryFunction();
+	ReloadSpuBlockCountImpl();
 }
 
 void CPS2VM::ReloadSpuBlockCountImpl()
@@ -874,8 +875,18 @@ void CPS2VM::ReloadSpuBlockCountImpl()
 	m_currentSpuBlock = 0;
 	auto spuBlockCount = Play::Settings::Get(Play::Settings::SPU_BLOCK_COUNT);
 	assert(spuBlockCount <= MAX_BLOCK_COUNT);
-	spuBlockCount = std::min<int>(spuBlockCount, MAX_BLOCK_COUNT);
-	m_spuBlockCount = spuBlockCount;
+	if(m_soundHandler)
+	{
+		CSoundHandler::OPTIONS options;
+		options.latencyMs = std::max<int32>(Play::Settings::Get(Play::Settings::AUDIO_LATENCY), 0);
+		options.timeStretch = Play::Settings::Get(Play::Settings::AUDIO_TIME_STRETCH);
+		m_soundHandler->SetOptions(options);
+		if(uint32 writeMs = m_soundHandler->GetWriteMs(); writeMs != 0)
+		{
+			spuBlockCount = (writeMs * DST_SAMPLE_RATE) / (1000 * SAMPLES_PER_UPDATE);
+		}
+	}
+	m_spuBlockCount = std::clamp<int>(spuBlockCount, 1, MAX_BLOCK_COUNT);
 }
 
 void CPS2VM::DestroySoundHandlerImpl()

@@ -124,6 +124,20 @@ bool CInputBindingManager::HasBindings() const
 	return false;
 }
 
+bool CInputBindingManager::HasUnknownProvider(uint32 pad) const
+{
+	assert(pad < MAX_PADS);
+	for(const auto& binding : m_bindings[pad])
+	{
+		if(!binding) continue;
+		for(const auto& target : binding->GetTargets())
+		{
+			if((target.providerId != 0) && (m_providers.find(target.providerId) == std::end(m_providers))) return true;
+		}
+	}
+	return false;
+}
+
 void CInputBindingManager::RegisterInputProvider(const ProviderPtr& provider)
 {
 	auto connection = provider->OnInput.Connect([this](auto target, auto value) { this->OnInputEventReceived(target, value); });
@@ -396,6 +410,11 @@ void CInputBindingManager::ResetBinding(uint32 pad, PS2::CControllerInfo::BUTTON
 	m_bindings[pad][button].reset();
 }
 
+uint8 CInputBindingManager::CBinding::GetPressure() const
+{
+	return (GetValue() != 0) ? 0xFF : 0;
+}
+
 ////////////////////////////////////////////////
 // SimpleBinding
 ////////////////////////////////////////////////
@@ -424,6 +443,22 @@ const char* CInputBindingManager::CSimpleBinding::GetBindingTypeName() const
 uint32 CInputBindingManager::CSimpleBinding::GetValue() const
 {
 	return m_value;
+}
+
+uint8 CInputBindingManager::CSimpleBinding::GetPressure() const
+{
+	if(m_binding.keyType == BINDINGTARGET::KEYTYPE::AXIS)
+	{
+		//A stick used as a button: pressed when pushed most of the way
+		return (m_value >= 0xC0) ? static_cast<uint8>(m_value) : 0;
+	}
+	if(m_value == BINDINGTARGET::BUTTON_PRESSED) return 0xFF;
+	return static_cast<uint8>(std::min<uint32>(m_value, 0xFF));
+}
+
+std::vector<BINDINGTARGET> CInputBindingManager::CSimpleBinding::GetTargets() const
+{
+	return {m_binding};
 }
 
 void CInputBindingManager::CSimpleBinding::SetValue(uint32 value)
@@ -491,6 +526,11 @@ void CInputBindingManager::CPovHatBinding::Load(Framework::CConfig& config, cons
 	m_refValue = config.GetPreferenceInteger(Framework::CConfig::MakePreferenceName(buttonBase, CONFIG_POVHATBINDING_REFVALUE).c_str());
 }
 
+std::vector<BINDINGTARGET> CInputBindingManager::CPovHatBinding::GetTargets() const
+{
+	return {m_binding};
+}
+
 void CInputBindingManager::CPovHatBinding::ProcessEvent(const BINDINGTARGET& target, uint32 value)
 {
 	if(m_binding != target) return;
@@ -554,6 +594,11 @@ CInputBindingManager::CSimulatedAxisBinding::CSimulatedAxisBinding(const BINDING
     : m_key1Binding(binding1)
     , m_key2Binding(binding2)
 {
+}
+
+std::vector<BINDINGTARGET> CInputBindingManager::CSimulatedAxisBinding::GetTargets() const
+{
+	return {m_key1Binding, m_key2Binding};
 }
 
 void CInputBindingManager::CSimulatedAxisBinding::ProcessEvent(const BINDINGTARGET& target, uint32 state)

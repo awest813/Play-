@@ -9,6 +9,8 @@
 #include <QInputDialog>
 #include <QShortcut>
 #include <QMessageBox>
+#include <QMenu>
+#include <QSignalBlocker>
 
 #include "AppConfig.h"
 #include "PreferenceDefs.h"
@@ -16,6 +18,7 @@
 #include "inputbindingmodel.h"
 #include "ControllerInfo.h"
 #include "inputeventselectiondialog.h"
+#include "input/InputProviderSDL3/InputProviderSDL3.h"
 #include "QStringUtils.h"
 
 #include "filesystem_def.h"
@@ -26,12 +29,13 @@
 #define ANALOG_SENSITIVITY_MAX (1.25f)
 #define ANALOG_SENSITIVITY_SCALE (1000.f)
 
-ControllerConfigDialog::ControllerConfigDialog(CInputBindingManager* inputBindingManager, CInputProviderQtKey* qtKeyInputProvider, CInputProviderQtMouse* qtMouseInputProvider, QWidget* parent)
+ControllerConfigDialog::ControllerConfigDialog(CInputBindingManager* inputBindingManager, CInputProviderQtKey* qtKeyInputProvider, CInputProviderQtMouse* qtMouseInputProvider, CInputProviderSDL3* gamepadInputProvider, QWidget* parent)
     : QDialog(parent)
     , ui(new Ui::ControllerConfigDialog)
     , m_inputManager(inputBindingManager)
     , m_qtKeyInputProvider(qtKeyInputProvider)
     , m_qtMouseInputProvider(qtMouseInputProvider)
+    , m_gamepadInputProvider(gamepadInputProvider)
 {
 	ui->setupUi(this);
 
@@ -90,6 +94,35 @@ ControllerConfigDialog::ControllerConfigDialog(CInputBindingManager* inputBindin
 		                 });
 	}
 	PrepareProfiles();
+
+	//Lists the gamepads connected by then each time it opens
+	auto gamepadMenu = new QMenu(this);
+	ui->gamepadButton->setMenu(gamepadMenu);
+	connect(gamepadMenu, &QMenu::aboutToShow, this, [this, gamepadMenu]() {
+		gamepadMenu->clear();
+		auto gamepads = m_gamepadInputProvider ? m_gamepadInputProvider->GetGamepads() : std::vector<DEVICEINFO>();
+		for(const auto& gamepad : gamepads)
+		{
+			gamepadMenu->addAction(QString::fromStdString(gamepad.name), this, [this, gamepad]() { UseGamepad(gamepad); });
+		}
+		if(gamepads.empty())
+		{
+			gamepadMenu->addAction(tr("No gamepad connected"))->setEnabled(false);
+		}
+	});
+}
+
+void ControllerConfigDialog::UseGamepad(const DEVICEINFO& gamepad)
+{
+	uint32 padIndex = ui->tabWidget->currentIndex();
+	assert(padIndex < CInputBindingManager::MAX_PADS);
+	CInputProviderSDL3::AutoConfigure(*m_inputManager, padIndex, gamepad.deviceId);
+	const auto& uiElements = m_padUiElements[padIndex];
+	static_cast<CInputBindingModel*>(uiElements.bindingsView->model())->Refresh();
+
+	auto comboBox = uiElements.hapticFeedbackComboBox;
+	QSignalBlocker blocker(comboBox);
+	comboBox->setCurrentIndex(std::max(comboBox->findText(QString::fromStdString(gamepad.name)), 0));
 }
 
 ControllerConfigDialog::~ControllerConfigDialog()

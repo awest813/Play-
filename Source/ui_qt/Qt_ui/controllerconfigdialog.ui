@@ -318,6 +318,16 @@ QGroupBox::title {
        </widget>
       </item>
       <item>
+       <widget class="QPushButton" name="gamepadButton">
+        <property name="toolTip">
+         <string>Sets up the pad shown for a connected gamepad</string>
+        </property>
+        <property name="text">
+         <string>Use Gamepad</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QPushButton" name="delProfileButton">
         <property name="text">
          <string>Remove</string>

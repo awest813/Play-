@@ -48,6 +48,9 @@ public:
 		virtual const char* GetBindingTypeName() const = 0;
 		virtual uint32 GetValue() const = 0;
 		virtual void SetValue(uint32) = 0;
+		//For a button: 0 when released, up to 0xFF for how hard it's pressed
+		virtual uint8 GetPressure() const;
+		virtual std::vector<BINDINGTARGET> GetTargets() const = 0;
 		virtual std::string GetDescription(CInputBindingManager*) const = 0;
 
 		virtual void Save(Framework::CConfig&, const char*) const = 0;
@@ -87,6 +90,8 @@ public:
 	virtual ~CInputBindingManager() = default;
 
 	bool HasBindings() const;
+	//True if a pad has a binding to a provider that isn't registered
+	bool HasUnknownProvider(uint32) const;
 
 	void RegisterInputProvider(const ProviderPtr&);
 	ProviderConnectionMap OverrideInputEventHandler(const InputEventFunction&);
@@ -120,6 +125,9 @@ private:
 		CSimpleBinding() = default;
 		CSimpleBinding(const BINDINGTARGET&);
 
+		uint8 GetPressure() const override;
+		std::vector<BINDINGTARGET> GetTargets() const override;
+
 		void ProcessEvent(const BINDINGTARGET&, uint32) override;
 
 		BINDINGTYPE GetBindingType() const override;
@@ -142,6 +150,8 @@ private:
 	public:
 		CPovHatBinding() = default;
 		CPovHatBinding(const BINDINGTARGET&, uint32 = -1);
+
+		std::vector<BINDINGTARGET> GetTargets() const override;
 
 		void ProcessEvent(const BINDINGTARGET&, uint32) override;
 
@@ -169,6 +179,8 @@ private:
 	public:
 		CSimulatedAxisBinding() = default;
 		CSimulatedAxisBinding(const BINDINGTARGET&, const BINDINGTARGET&);
+
+		std::vector<BINDINGTARGET> GetTargets() const override;
 
 		void ProcessEvent(const BINDINGTARGET&, uint32) override;
 

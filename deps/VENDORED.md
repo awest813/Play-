@@ -30,6 +30,14 @@ Added later (overhaul plan phase 1), single-header releases only, with their lic
 
 To update one, copy the single header and licence from the new release and update this table. Each has a small `CMakeLists.txt` that is ours, not upstream's.
 
+Added in phase 6, from the official release archive (https://www.libsdl.org/release/SDL3-3.4.22.tar.gz, SHA-256 `60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427`):
+
+| Path | Upstream | Revision | Licence | Used for |
+|---|---|---|---|---|
+| `deps/SDL3/SDL` | https://github.com/libsdl-org/SDL | `release-3.4.22-0-g4efb4a0d9` | zlib | audio output and game controllers on desktop |
+
+Only `src`, `include`, `cmake`, `CMakeLists.txt`, `LICENSE.txt` and `REVISION.txt` are kept, unchanged. To update, replace those with the new release's, using `git add -f`, as our `.gitignore` matches a few of the sources. `deps/SDL3/CMakeLists.txt` is ours and picks what gets built.
+
 ## Local changes
 
 - `deps/libchdr/deps/zlib-1.3.1/CMakeLists.txt`: removed the configure step that renamed the in-tree `zconf.h`, so building no longer changes tracked files. zlib's sources then get the stock `zconf.h`, so `Z_HAVE_UNISTD_H` is passed as a compile definition when `unistd.h` exists. Without it, Apple Clang fails on implicit declarations of `write` and `close`.

@@ -104,7 +104,8 @@ void SettingsDialog::LoadPreferences()
 	ui->comboBox_gs_selection->setCurrentIndex(CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER));
 
 	ui->checkBox_enable_audio->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREFERENCE_AUDIO_ENABLEOUTPUT));
-	ui->spinBox_spuBlockCount->setValue(CAppConfig::GetInstance().GetPreferenceInteger(PREF_AUDIO_SPUBLOCKCOUNT));
+	ui->spinBox_audio_latency->setValue(CAppConfig::GetInstance().GetPreferenceInteger(Play::Settings::AUDIO_LATENCY.key));
+	ui->checkBox_audio_timestretch->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(Play::Settings::AUDIO_TIME_STRETCH.key));
 	ui->comboBox_presentation_mode->setCurrentIndex(CAppConfig::GetInstance().GetPreferenceInteger(PREF_CGSHANDLER_PRESENTATION_MODE));
 }
 
@@ -230,7 +231,12 @@ void SettingsDialog::on_checkBox_enable_audio_clicked(bool checked)
 	CAppConfig::GetInstance().SetPreferenceBoolean(PREFERENCE_AUDIO_ENABLEOUTPUT, checked);
 }
 
-void SettingsDialog::on_spinBox_spuBlockCount_valueChanged(int value)
+void SettingsDialog::on_spinBox_audio_latency_valueChanged(int value)
 {
-	CAppConfig::GetInstance().SetPreferenceInteger(PREF_AUDIO_SPUBLOCKCOUNT, value);
+	CAppConfig::GetInstance().SetPreferenceInteger(Play::Settings::AUDIO_LATENCY.key, value);
+}
+
+void SettingsDialog::on_checkBox_audio_timestretch_clicked(bool checked)
+{
+	CAppConfig::GetInstance().SetPreferenceBoolean(Play::Settings::AUDIO_TIME_STRETCH.key, checked);
 }

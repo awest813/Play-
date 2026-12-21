@@ -60,25 +60,13 @@ if(DEBUGGER_INCLUDED)
 	list(APPEND PSFPLAYER_PROJECT_LIBS PlayDebugSupport)
 endif()
 
-if(TARGET_PLATFORM_WIN32)
-	if(NOT TARGET sh_waveout)
-		add_subdirectory(
-			${CMAKE_CURRENT_SOURCE_DIR}/../sound/SH_WaveOut
-			${CMAKE_CURRENT_BINARY_DIR}/SH_WaveOut
-		)
-	endif()
-	list(INSERT PSFPLAYER_PROJECT_LIBS 0 sh_waveout)
+if(NOT TARGET sh_sdl3)
+	add_subdirectory(
+		${CMAKE_CURRENT_SOURCE_DIR}/../../../../Source/sound/SH_SDL3
+		${CMAKE_CURRENT_BINARY_DIR}/SH_SDL3
+	)
 endif()
-
-if(TARGET_PLATFORM_MACOS OR TARGET_PLATFORM_UNIX)
-	if(NOT TARGET sh_openal)
-		add_subdirectory(
-			${CMAKE_CURRENT_SOURCE_DIR}/../sound/SH_OpenAL
-			${CMAKE_CURRENT_BINARY_DIR}/SH_OpenAL
-		)
-	endif()
-	list(INSERT PSFPLAYER_PROJECT_LIBS 0 sh_openal)
-endif()
+list(INSERT PSFPLAYER_PROJECT_LIBS 0 sh_sdl3)
 
 set(QT_COMPONENTS Widgets Core)
 find_package(Qt6 COMPONENTS ${QT_COMPONENTS})

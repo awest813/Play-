@@ -56,40 +56,25 @@ if(USE_GSH_VULKAN)
 endif()
 
 if(TARGET_PLATFORM_UNIX)
-	find_package(LIBEVDEV)
-	if(LIBEVDEV_FOUND)
-		list(APPEND UI_QT_PROJECT_LIBS ${LIBEVDEV_LIBRARY})
-		list(APPEND UI_QT_DEFINITIONS_LIST HAS_LIBEVDEV=1)
-	endif()
-
 	list(APPEND UI_QT_PROJECT_LIBS "-static-libgcc")
 	list(APPEND UI_QT_PROJECT_LIBS "-static-libstdc++")
-
-	if(${CMAKE_SYSTEM_NAME} MATCHES "FreeBSD")
-		# most unix system seem to implicitly link to libinotify, but not FreeBSD
-		list(APPEND UI_QT_PROJECT_LIBS "libinotify.so")
-	endif()
 endif()
 
-if(TARGET_PLATFORM_WIN32)
-	if(NOT TARGET sh_waveout)
-		add_subdirectory(
-			${CMAKE_CURRENT_SOURCE_DIR}/../sound/SH_WaveOut
-			${CMAKE_CURRENT_BINARY_DIR}/SH_WaveOut
-		)
-	endif()
-	list(APPEND UI_QT_PROJECT_LIBS sh_waveout)
+if(NOT TARGET sh_sdl3)
+	add_subdirectory(
+		${CMAKE_CURRENT_SOURCE_DIR}/../sound/SH_SDL3
+		${CMAKE_CURRENT_BINARY_DIR}/SH_SDL3
+	)
 endif()
+list(APPEND UI_QT_PROJECT_LIBS sh_sdl3)
 
-if(TARGET_PLATFORM_MACOS OR TARGET_PLATFORM_UNIX)
-	if(NOT TARGET sh_openal)
-		add_subdirectory(
-			${CMAKE_CURRENT_SOURCE_DIR}/../sound/SH_OpenAL
-			${CMAKE_CURRENT_BINARY_DIR}/SH_OpenAL
-		)
-	endif()
-	list(APPEND UI_QT_PROJECT_LIBS sh_openal)
+if(NOT TARGET input_sdl3)
+	add_subdirectory(
+		${CMAKE_CURRENT_SOURCE_DIR}/../input/InputProviderSDL3
+		${CMAKE_CURRENT_BINARY_DIR}/InputProviderSDL3
+	)
 endif()
+list(INSERT UI_QT_PROJECT_LIBS 0 input_sdl3)
 
 if(NOT TARGET ui_shared)
 	add_subdirectory(
@@ -162,19 +147,6 @@ if(ENABLE_AMAZON_S3)
 		S3FileBrowser.h
 	)
 endif()
-if(LIBEVDEV_FOUND)
-	set(QT_SOURCES
-		${QT_SOURCES}
-		unix/GamePadDeviceListener.cpp
-		unix/GamePadDeviceListener.h
-		unix/GamePadInputEventListener.cpp
-		unix/GamePadInputEventListener.h
-		unix/GamePadUtils.cpp
-		unix/GamePadUtils.h
-		unix/InputProviderEvDev.cpp
-		unix/InputProviderEvDev.h
-	)
-endif()
 if(TARGET_PLATFORM_WIN32)
 	if(NOT TARGET Framework_Win32)
 		add_subdirectory(
@@ -198,9 +170,6 @@ if(TARGET_PLATFORM_WIN32)
 		${RESOURCE_FILE}
 		${MANIFEST}
 	)
-	
-	list(APPEND UI_QT_PROJECT_LIBS dinput8)
-	list(APPEND UI_QT_PROJECT_LIBS xinput9_1_0)
 endif()
 	
 if(DEBUGGER_INCLUDED)
@@ -278,8 +247,6 @@ QT_WRAP_CPP(QT_MOC_SRCS ${QT_MOC_HEADERS})
 if(TARGET_PLATFORM_MACOS)
 	set(QT_SOURCES
 		${QT_SOURCES}
-		macos/InputProviderMacOsHid.cpp
-		macos/InputProviderMacOsHid.h
 		macos/LayerFromView.mm
 		macos/LayerFromView.h
 	)
@@ -318,13 +285,6 @@ if(TARGET_PLATFORM_MACOS)
 	SET_SOURCE_FILES_PROPERTIES(${ARCADE_DEFS} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/arcadedefs")
 	list(APPEND UI_QT_PROJECT_LIBS "-framework IOKit -framework CoreFoundation")
 elseif(TARGET_PLATFORM_WIN32)
-	set(QT_SOURCES
-		${QT_SOURCES}
-		win32/InputProviderDirectInput.cpp
-		win32/InputProviderDirectInput.h
-		win32/InputProviderXInput.cpp
-		win32/InputProviderXInput.h
-	)
 	add_executable(Play WIN32 ${QT_SOURCES} ${QT_MOC_SRCS} ${QT_RES_SOURCES} ${QT_UI_HEADERS})
 elseif(TARGET_PLATFORM_UNIX)
 	add_executable(Play ${QT_SOURCES} ${QT_MOC_SRCS} ${QT_RES_SOURCES} ${QT_UI_HEADERS})
@@ -370,10 +330,6 @@ target_include_directories(Play PRIVATE
 	../../
 	${CMAKE_CURRENT_BINARY_DIR}
 )
-
-if(LIBEVDEV_FOUND)
-	target_include_directories(Play PRIVATE ${LIBEVDEV_INCLUDE_DIR})
-endif()
 
 if(TARGET_PLATFORM_WIN32)
 	find_program(WINDEPLOYQT_EXE windeployqt HINTS "${QT_BINARY_DIRECTORY}")

@@ -19,14 +19,34 @@ if(NOT TARGET doctest)
 		${CMAKE_CURRENT_BINARY_DIR}/doctest
 	)
 endif()
+if(NOT TARGET audio_queue)
+	add_subdirectory(
+		${CMAKE_CURRENT_SOURCE_DIR}/../../Source/sound/AudioQueue
+		${CMAKE_CURRENT_BINARY_DIR}/AudioQueue
+	)
+endif()
+if(NOT TARGET sh_sdl3)
+	add_subdirectory(
+		${CMAKE_CURRENT_SOURCE_DIR}/../../Source/sound/SH_SDL3
+		${CMAKE_CURRENT_BINARY_DIR}/SH_SDL3
+	)
+endif()
+if(NOT TARGET input_sdl3)
+	add_subdirectory(
+		${CMAKE_CURRENT_SOURCE_DIR}/../../Source/input/InputProviderSDL3
+		${CMAKE_CURRENT_BINARY_DIR}/InputProviderSDL3
+	)
+endif()
 
 # Unit tests for core code, written with doctest. Add a .cpp file per area.
 add_executable(PlayUnitTests
 	ArcadeDefinitionTests.cpp
+	AudioQueueTests.cpp
 	CdvdDriveModelTests.cpp
 	CoreTests.cpp
 	EventSchedulerTests.cpp
 	FpuCompareInputsTests.cpp
+	GamepadTests.cpp
 	GifTests.cpp
 	IopKernelTests.cpp
 	IpuTests.cpp
@@ -35,6 +55,7 @@ add_executable(PlayUnitTests
 	McServTests.cpp
 	BiosImageTests.cpp
 	LleBiosTests.cpp
+	SdlAudioTests.cpp
 	SettingsTests.cpp
 	SmcTests.cpp
 	Main.cpp
@@ -45,7 +66,7 @@ add_executable(PlayUnitTests
 	StringFormatTests.cpp
 	TestEnvironment.h
 )
-target_link_libraries(PlayUnitTests PlayCore doctest)
+target_link_libraries(PlayUnitTests input_sdl3 sh_sdl3 PlayCore audio_queue doctest)
 target_include_directories(PlayUnitTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../deps/Framework/include)
 target_compile_definitions(PlayUnitTests PRIVATE PLAY_TEST_BENCH_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench"
 	PLAY_TEST_STATES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/states"
