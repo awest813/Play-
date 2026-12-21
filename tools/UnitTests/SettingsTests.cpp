@@ -175,7 +175,9 @@ TEST_CASE("Every setting describes itself for settings screens")
 	{
 		CAPTURE(setting.key);
 		CHECK(setting.label != nullptr);
+		CHECK(setting.help != nullptr);
 		CHECK(Settings::Find(setting.key) == &setting);
+		CHECK(Settings::GetPageLabel(setting.page) != nullptr);
 		if(setting.type != Settings::TYPE::INTEGER) continue;
 		//An integer offers either choices or a range.
 		CHECK((!setting.choices.empty() || (setting.minimum < setting.maximum)));
@@ -214,4 +216,72 @@ TEST_CASE("Settings can be overridden by key")
 	Settings::ClearGameOverride(Settings::SPU_BLOCK_COUNT.key);
 	CHECK_FALSE(Settings::GetGameOverrideInteger(Settings::SPU_BLOCK_COUNT.key).has_value());
 	fs::remove(Settings::GetGameSettingsPath(gameId));
+}
+
+TEST_CASE("Settings screens find every setting on a page")
+{
+	std::set<Settings::PAGE> pages(Settings::GetPages().begin(), Settings::GetPages().end());
+	std::set<Settings::PAGE> usedPages;
+	for(const auto& setting : Settings::GetAll())
+	{
+		CAPTURE(setting.key);
+		//The frontends set the disc image when they boot one.
+		bool hidden = (std::string(setting.key) == Settings::DISC_IMAGE_PATH.key);
+		CHECK(hidden == (setting.page == Settings::PAGE::NONE));
+		CHECK(hidden == (pages.count(setting.page) == 0));
+		usedPages.insert(setting.page);
+	}
+	for(auto page : pages)
+	{
+		CHECK(usedPages.count(page) == 1);
+		CHECK(*Settings::GetPageLabel(page) != 0);
+	}
+}
+
+TEST_CASE("The overrides of a game that isn't running can be edited")
+{
+	CSettingsFixture fixture;
+	const std::string gameId = "SLUS_999.97";
+	const auto path = Settings::GetGameSettingsPath(gameId);
+	fs::remove(path);
+	Settings::SetCurrentGame("");
+
+	{
+		//Nothing to save: no file
+		Settings::CGameOverrides overrides(gameId);
+		CHECK(overrides.IsEmpty());
+		overrides.Save();
+		CHECK_FALSE(fs::exists(path));
+	}
+	{
+		Settings::CGameOverrides overrides(gameId);
+		overrides.SetBoolean(Settings::LIMIT_FRAMERATE.key, !fixture.GetLimitFrameRate());
+		overrides.SetInteger(Settings::SPU_BLOCK_COUNT.key, 44);
+		CHECK_THROWS(overrides.SetInteger(Settings::PRESENTATION_MODE.key, 1)); //Global
+		CHECK_THROWS(overrides.SetInteger(Settings::LIMIT_FRAMERATE.key, 1));   //Boolean
+		CHECK_THROWS(overrides.GetInteger("no.such.setting"));
+		CHECK_FALSE(fs::exists(path));
+		overrides.Save();
+		CHECK(fs::exists(path));
+	}
+	//It isn't the current game: nothing changes yet
+	CHECK(Settings::Get(Settings::LIMIT_FRAMERATE) == fixture.GetLimitFrameRate());
+	Settings::SetCurrentGame(gameId);
+	CHECK(Settings::Get(Settings::LIMIT_FRAMERATE) == !fixture.GetLimitFrameRate());
+	CHECK(Settings::Get(Settings::SPU_BLOCK_COUNT) == 44);
+
+	//The current game: applies when saved
+	{
+		Settings::CGameOverrides overrides(gameId);
+		CHECK(overrides.GetInteger(Settings::SPU_BLOCK_COUNT.key) == 44);
+		overrides.Clear(Settings::LIMIT_FRAMERATE.key);
+		overrides.SetInteger(Settings::SPU_BLOCK_COUNT.key, 55);
+		CHECK(Settings::Get(Settings::SPU_BLOCK_COUNT) == 44);
+		overrides.Save();
+	}
+	CHECK(Settings::Get(Settings::LIMIT_FRAMERATE) == fixture.GetLimitFrameRate());
+	CHECK(Settings::Get(Settings::SPU_BLOCK_COUNT) == 55);
+
+	CHECK_THROWS(Settings::CGameOverrides(""));
+	fs::remove(path);
 }

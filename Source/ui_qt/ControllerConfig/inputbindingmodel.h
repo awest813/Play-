@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vector>
 #include <QAbstractTableModel>
 #include "Types.h"
 
@@ -18,6 +19,10 @@ public:
 	bool setHeaderData(int section, Qt::Orientation orientation, const QVariant& value, int role = Qt::EditRole) Q_DECL_OVERRIDE;
 	void Refresh();
 	void RefreshRow(const QModelIndex&);
+	//Highlights the buttons that are pressed, and the axes away from their
+	//centre, as the bindings have them now.
+	void UpdateActiveRows();
+	bool IsRowActive(int) const;
 
 protected:
 	QVariant headerData(int section, Qt::Orientation orientation, int role) const Q_DECL_OVERRIDE;
@@ -26,4 +31,5 @@ private:
 	CInputBindingManager* m_inputManager = nullptr;
 	uint32 m_padIndex = 0;
 	QVariantList m_h_header;
+	std::vector<bool> m_activeRows;
 };

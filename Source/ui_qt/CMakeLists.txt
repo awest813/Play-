@@ -84,6 +84,11 @@ if(NOT TARGET ui_shared)
 endif()
 list(APPEND UI_QT_PROJECT_LIBS ui_shared)
 
+# The frontend is a library, so that its tests can use it. The program adds
+# main.cpp and what must be linked into it directly.
+set(PLAY_SOURCES
+	main.cpp
+)
 set(QT_SOURCES
 	BootableModel.cpp
 	BootableModel.h
@@ -97,7 +102,6 @@ set(QT_SOURCES
 	ControllerConfig/inputeventselectiondialog.h
 	CoverUtils.cpp
 	CoverUtils.h
-	main.cpp
 	mainwindow.cpp
 	mainwindow.h
 	ContinuationChecker.cpp
@@ -110,6 +114,12 @@ set(QT_SOURCES
 	InputProviderQtKey.h
 	InputProviderQtMouse.cpp
 	InputProviderQtMouse.h
+	savestatemanagerdialog.cpp
+	savestatemanagerdialog.h
+	SessionController.cpp
+	SessionController.h
+	SettingEditor.cpp
+	SettingEditor.h
 	settingsdialog.cpp
 	settingsdialog.h
 	gamesettingsdialog.cpp
@@ -165,8 +175,8 @@ if(TARGET_PLATFORM_WIN32)
 	set(RESOURCE_FILE win32/Resources/Res.rc)
 	set(CMAKE_RC_FLAGS "/d PLAY_VERSION=${PROJECT_Version}")
 
-	set(QT_SOURCES
-		${QT_SOURCES}
+	set(PLAY_SOURCES
+		${PLAY_SOURCES}
 		${RESOURCE_FILE}
 		${MANIFEST}
 	)
@@ -191,6 +201,9 @@ set(QT_MOC_HEADERS
 	mainwindow.h
 	ContinuationChecker.h
 	ElidedLabel.h
+	savestatemanagerdialog.h
+	SessionController.h
+	SettingEditor.h
 	settingsdialog.h
 	gamesettingsdialog.h
 	openglwindow.h
@@ -213,7 +226,6 @@ set(QT_UIS
 	Qt_ui/mainwindow.ui
 	Qt_ui/memorycardmanager.ui
 	Qt_ui/s3filebrowser.ui
-	Qt_ui/settingsdialog.ui
 	Qt_ui/vfsmanagerdialog.ui
 	Qt_ui/vfsdiscselectordialog.ui
 )
@@ -244,9 +256,10 @@ QT_ADD_RESOURCES(QT_RES_SOURCES ${QT_RESOURCES})
 QT_WRAP_UI(QT_UI_HEADERS ${QT_UIS})
 QT_WRAP_CPP(QT_MOC_SRCS ${QT_MOC_HEADERS})
 
+add_library(play_qt STATIC ${QT_SOURCES} ${QT_MOC_SRCS} ${QT_UI_HEADERS})
+
 if(TARGET_PLATFORM_MACOS)
-	set(QT_SOURCES
-		${QT_SOURCES}
+	target_sources(play_qt PRIVATE
 		macos/LayerFromView.mm
 		macos/LayerFromView.h
 	)
@@ -263,7 +276,7 @@ if(TARGET_PLATFORM_MACOS)
 		list(APPEND OSX_RES ${VULKAN_LIB_DIR}/libMoltenVK.dylib)
 		list(APPEND UI_QT_PROJECT_LIBS "-framework QuartzCore")
 	endif()
-	add_executable(Play MACOSX_BUNDLE ${QT_SOURCES} ${QT_MOC_SRCS} ${QT_RES_SOURCES} ${QT_UI_HEADERS} ${OSX_RES} ${ARCADE_DEFS})
+	add_executable(Play MACOSX_BUNDLE ${PLAY_SOURCES} ${QT_RES_SOURCES} ${OSX_RES} ${ARCADE_DEFS})
 	# Set a custom plist file for the app bundle
 	# NOTE: for these values to be used Info.plist has to be edited
 	# NOTE: from cmake 3.7.0 you can use %b for month name abbreviations
@@ -285,9 +298,9 @@ if(TARGET_PLATFORM_MACOS)
 	SET_SOURCE_FILES_PROPERTIES(${ARCADE_DEFS} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/arcadedefs")
 	list(APPEND UI_QT_PROJECT_LIBS "-framework IOKit -framework CoreFoundation")
 elseif(TARGET_PLATFORM_WIN32)
-	add_executable(Play WIN32 ${QT_SOURCES} ${QT_MOC_SRCS} ${QT_RES_SOURCES} ${QT_UI_HEADERS})
+	add_executable(Play WIN32 ${PLAY_SOURCES} ${QT_RES_SOURCES})
 elseif(TARGET_PLATFORM_UNIX)
-	add_executable(Play ${QT_SOURCES} ${QT_MOC_SRCS} ${QT_RES_SOURCES} ${QT_UI_HEADERS})
+	add_executable(Play ${PLAY_SOURCES} ${QT_RES_SOURCES})
 
 	install(TARGETS Play DESTINATION ${CMAKE_INSTALL_BINDIR}
 		PERMISSIONS OWNER_EXECUTE OWNER_WRITE OWNER_READ GROUP_EXECUTE GROUP_READ WORLD_EXECUTE WORLD_READ
@@ -319,17 +332,22 @@ elseif(TARGET_PLATFORM_UNIX)
 		message(WARNING "didn't find states.db")
 	endif()
 else()
-	add_executable(Play ${QT_SOURCES} ${QT_MOC_SRCS} ${QT_RES_SOURCES} ${QT_UI_HEADERS})
+	add_executable(Play ${PLAY_SOURCES} ${QT_RES_SOURCES})
 endif()
 
-target_link_libraries(Play ${UI_QT_PROJECT_LIBS})
-target_compile_definitions(Play PRIVATE ${UI_QT_DEFINITIONS_LIST})
-
-target_include_directories(Play PRIVATE
+target_link_libraries(play_qt PUBLIC ${UI_QT_PROJECT_LIBS})
+target_compile_definitions(play_qt PUBLIC ${UI_QT_DEFINITIONS_LIST})
+target_include_directories(play_qt PUBLIC
 	./
 	../../
 	${CMAKE_CURRENT_BINARY_DIR}
 )
+target_link_libraries(Play play_qt)
+
+# Only tried on Linux so far
+if(BUILD_TESTS AND UNIX AND NOT APPLE)
+	add_subdirectory(Tests)
+endif()
 
 if(TARGET_PLATFORM_WIN32)
 	find_program(WINDEPLOYQT_EXE windeployqt HINTS "${QT_BINARY_DIRECTORY}")

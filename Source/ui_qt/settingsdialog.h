@@ -1,64 +1,30 @@
 #pragma once
 
 #include <QDialog>
-#include <QtWidgets/QListWidget>
+#include "core/Settings.h"
 
-#include "AppConfig.h"
+class QFormLayout;
+class QListWidget;
+class QStackedWidget;
 
-namespace Ui
-{
-	class SettingsDialog;
-}
-
+//The global settings. The pages are built from the settings registry
+//(Play::Settings::GetAll()), so a new setting shows up without changes here.
+//The few preferences only this frontend has are added to them by hand.
+//Changes are written at once; the caller applies them once the dialog closes.
 class SettingsDialog : public QDialog
 {
 	Q_OBJECT
 
 public:
-	enum GS_HANDLERS
-	{
-		OPENGL,
-#ifdef HAS_GSH_VULKAN
-		VULKAN,
-#endif
-		MAX_HANDLER
-	};
-
-	explicit SettingsDialog(QWidget* parent = 0);
+	explicit SettingsDialog(QWidget* parent = nullptr);
 	~SettingsDialog();
-	void LoadPreferences();
-
-private slots:
-	void changePage(QListWidgetItem* current, QListWidgetItem* previous);
-
-	//General Page
-	void on_comboBox_system_language_currentIndexChanged(int index);
-	void on_checkBox_limitFrameRate_clicked(bool checked);
-	void on_checkBox_showEECPUUsage_clicked(bool checked);
-	void on_button_browseArcadeRomsDir_clicked();
-	void on_checkBox_enableArcadeIOServer_clicked(bool checked);
-	void on_lineEdit_arcadeIOServerPort_textChanged(const QString& value);
-
-	//Video Page
-	void on_checkBox_widescreenOutput_clicked(bool checked);
-	void on_comboBox_aspect_ratio_currentIndexChanged(int index);
-	void on_checkBox_integer_scaling_clicked(bool checked);
-	void on_checkBox_presentation_bilinear_clicked(bool checked);
-	void on_comboBox_deinterlace_currentIndexChanged(int index);
-	void on_spinBox_scanlines_valueChanged(int value);
-	void on_checkBox_enable_gs_ram_reads_clicked(bool checked);
-	void on_checkBox_force_bilinear_filtering_clicked(bool checked);
-	void on_comboBox_gs_selection_currentIndexChanged(int index);
-	void on_comboBox_vulkan_device_currentIndexChanged(int index);
-	void on_button_vulkanDeviceInfo_clicked();
-	void on_comboBox_presentation_mode_currentIndexChanged(int index);
-	void on_comboBox_res_multiplyer_currentIndexChanged(int index);
-
-	//Audio Page
-	void on_checkBox_enable_audio_clicked(bool checked);
-	void on_spinBox_audio_latency_valueChanged(int value);
-	void on_checkBox_audio_timestretch_clicked(bool checked);
 
 private:
-	Ui::SettingsDialog* ui;
+	QFormLayout* AddPage(Play::Settings::PAGE);
+	void AddSetting(QFormLayout*, const Play::Settings::DESCRIPTION&);
+	void AddPreferenceCheckBox(QFormLayout*, const char* preference, const QString& text);
+	void AddRendererRows(QFormLayout*);
+
+	QListWidget* m_pageList = nullptr;
+	QStackedWidget* m_pages = nullptr;
 };

@@ -1,242 +1,191 @@
 #include "settingsdialog.h"
-#include <cassert>
-#include <cmath>
-#include <QFileDialog>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QGridLayout>
+#include <QListWidget>
 #include <QMessageBox>
-#include "ui_settingsdialog.h"
-#include "PS2VM_Preferences.h"
-#include "core/Settings.h"
+#include <QPainter>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QStackedWidget>
+#include <QStyle>
+#include "AppConfig.h"
 #include "PreferenceDefs.h"
-#include "../gs/GSH_OpenGL/GSH_OpenGL.h"
-#include "QStringUtils.h"
+#include "SettingEditor.h"
 
 #ifdef HAS_GSH_VULKAN
 #include "gs/GSH_Vulkan/GSH_VulkanDeviceInfo.h"
-Q_DECLARE_METATYPE(GSH_Vulkan::VULKAN_DEVICE);
 #endif
+
+using namespace Play;
+
+static const int g_pageIconSize = 32;
+
+//Styles may not have their icons in this size: centre what they have
+static QIcon GetStandardIcon(const QWidget* widget, QStyle::StandardPixmap standardPixmap)
+{
+	auto source = widget->style()->standardIcon(standardPixmap).pixmap(g_pageIconSize, g_pageIconSize);
+	QPixmap pixmap(g_pageIconSize, g_pageIconSize);
+	pixmap.fill(Qt::transparent);
+	QPainter painter(&pixmap);
+	auto size = source.size() / source.devicePixelRatio();
+	painter.drawPixmap((g_pageIconSize - size.width()) / 2, (g_pageIconSize - size.height()) / 2, source);
+	return QIcon(pixmap);
+}
+
+static QIcon GetPageIcon(const QWidget* widget, Settings::PAGE page)
+{
+	switch(page)
+	{
+	case Settings::PAGE::GENERAL:
+		return QIcon(":/assets/general.png");
+	case Settings::PAGE::VIDEO:
+		return QIcon(":/assets/video.png");
+	case Settings::PAGE::AUDIO:
+		return QIcon(":/assets/music.png");
+	case Settings::PAGE::EMULATION:
+		return GetStandardIcon(widget, QStyle::SP_ComputerIcon);
+	case Settings::PAGE::STORAGE:
+		return GetStandardIcon(widget, QStyle::SP_DriveHDIcon);
+	default:
+		return GetStandardIcon(widget, QStyle::SP_MediaPlay);
+	}
+}
 
 SettingsDialog::SettingsDialog(QWidget* parent)
     : QDialog(parent)
-    , ui(new Ui::SettingsDialog)
 {
-	ui->setupUi(this);
+	setWindowTitle(tr("Settings"));
 
-	//Not needed, as it can be set in the ui editor, but left for ease of ui edit.
-	ui->stackedWidget->setCurrentIndex(0);
+	auto layout = new QGridLayout(this);
+	m_pageList = new QListWidget(this);
+	m_pageList->setObjectName("pages");
+	m_pageList->setIconSize(QSize(g_pageIconSize, g_pageIconSize));
+	m_pageList->setFixedWidth(160);
+	layout->addWidget(m_pageList, 0, 0, 2, 1);
+	m_pages = new QStackedWidget(this);
+	layout->addWidget(m_pages, 0, 1);
+	auto buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+	layout->addWidget(buttons, 1, 1);
+	layout->setColumnStretch(1, 1);
 
-	ui->lineEdit_arcadeIOServerPort->setValidator(new QIntValidator(0, 65535, this));
-
-	// this assert is to ensure no one adds an item to the combobox through qt creator by accident
-	assert(ui->comboBox_gs_selection->count() == 0);
-	assert(ui->comboBox_vulkan_device->count() == 0);
-
-	ui->comboBox_gs_selection->blockSignals(true);
-	ui->comboBox_vulkan_device->blockSignals(true);
-
-	ui->comboBox_gs_selection->insertItem(SettingsDialog::GS_HANDLERS::OPENGL, "OpenGL");
-#ifdef HAS_GSH_VULKAN
-	auto devices = GSH_Vulkan::CDeviceInfo::GetInstance().GetAvailableDevices();
-	if(!devices.empty())
+	for(auto page : Settings::GetPages())
 	{
-		ui->comboBox_gs_selection->insertItem(SettingsDialog::GS_HANDLERS::VULKAN, "Vulkan");
-		auto selectedDevice = GSH_Vulkan::CDeviceInfo::GetInstance().GetSelectedDevice();
-		for(const auto& device : devices)
+		auto form = AddPage(page);
+		if(page == Settings::PAGE::VIDEO) AddRendererRows(form);
+		if(page == Settings::PAGE::AUDIO) AddPreferenceCheckBox(form, PREFERENCE_AUDIO_ENABLEOUTPUT, tr("Enable audio output"));
+		for(const auto& description : Settings::GetAll())
 		{
-			ui->comboBox_vulkan_device->addItem(QString::fromUtf8(device.deviceName.c_str()), QVariant::fromValue(device));
-			if(
-			    (selectedDevice.deviceId == device.deviceId) &&
-			    (selectedDevice.vendorId == device.vendorId))
-			{
-				auto selectedIndex = ui->comboBox_vulkan_device->count() - 1;
-				ui->comboBox_vulkan_device->setCurrentIndex(selectedIndex);
-			}
+			if(description.page != page) continue;
+			if(description.platforms == Settings::PLATFORMS::NOT_DESKTOP) continue;
+			AddSetting(form, description);
 		}
-	}
-#else
-	ui->button_vulkanDeviceInfo->hide();
-#endif
-	if(ui->comboBox_gs_selection->count() <= 1)
-	{
-		ui->gs_option_widget->hide();
+		if(page == Settings::PAGE::GENERAL) AddPreferenceCheckBox(form, PREF_UI_SHOWEECPUUSAGE, tr("Show EE CPU usage"));
 	}
 
-	ui->comboBox_vulkan_device->blockSignals(false);
-	ui->comboBox_gs_selection->blockSignals(false);
-
-	LoadPreferences();
-	connect(ui->listWidget, &QListWidget::currentItemChanged, this, &SettingsDialog::changePage);
+	connect(m_pageList, &QListWidget::currentRowChanged, m_pages, &QStackedWidget::setCurrentIndex);
+	m_pageList->setCurrentRow(0);
+	resize(760, 520);
 }
 
 SettingsDialog::~SettingsDialog()
 {
 	CAppConfig::GetInstance().Save();
-	delete ui;
 }
 
-void SettingsDialog::changePage(QListWidgetItem* current, QListWidgetItem* previous)
+QFormLayout* SettingsDialog::AddPage(Settings::PAGE page)
 {
-	if(!current)
-		current = previous;
+	m_pageList->addItem(new QListWidgetItem(GetPageIcon(this, page), tr(Settings::GetPageLabel(page))));
 
-	ui->stackedWidget->setCurrentIndex(ui->listWidget->row(current));
+	auto scrollArea = new QScrollArea(m_pages);
+	scrollArea->setWidgetResizable(true);
+	auto content = new QWidget(scrollArea);
+	auto form = new QFormLayout(content);
+	form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+	scrollArea->setWidget(content);
+	m_pages->addWidget(scrollArea);
+	return form;
 }
 
-void SettingsDialog::LoadPreferences()
+void SettingsDialog::AddSetting(QFormLayout* form, const Settings::DESCRIPTION& description)
 {
-	ui->comboBox_system_language->setCurrentIndex(CAppConfig::GetInstance().GetPreferenceInteger(PREF_SYSTEM_LANGUAGE));
-	ui->checkBox_limitFrameRate->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE));
-	ui->checkBox_showEECPUUsage->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_UI_SHOWEECPUUSAGE));
-	ui->edit_arcadeRoms_dir->setText(PathToQString(Play::Settings::Get(Play::Settings::ARCADE_ROMS_DIRECTORY)));
-	ui->checkBox_enableArcadeIOServer->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_PS2_ARCADE_IO_SERVER_ENABLED));
-	ui->lineEdit_arcadeIOServerPort->setText(QString::number(CAppConfig::GetInstance().GetPreferenceInteger(PREF_PS2_ARCADE_IO_SERVER_PORT)));
-
-	int factor = CAppConfig::GetInstance().GetPreferenceInteger(PREF_CGSH_OPENGL_RESOLUTION_FACTOR);
-	int factor_index = std::log2(factor);
-	ui->comboBox_res_multiplyer->setCurrentIndex(factor_index);
-	ui->checkBox_widescreenOutput->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_CGSHANDLER_WIDESCREEN));
-	ui->comboBox_aspect_ratio->setCurrentIndex(CAppConfig::GetInstance().GetPreferenceInteger(Play::Settings::DISPLAY_ASPECT.key));
-	ui->checkBox_integer_scaling->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(Play::Settings::INTEGER_SCALING.key));
-	ui->checkBox_presentation_bilinear->setChecked(Play::Settings::Get(Play::Settings::PRESENTATION_BILINEAR));
-	ui->comboBox_deinterlace->setCurrentIndex(Play::Settings::Get(Play::Settings::DEINTERLACE));
-	ui->spinBox_scanlines->setValue(Play::Settings::Get(Play::Settings::SCANLINES));
-	ui->checkBox_enable_gs_ram_reads->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_CGSHANDLER_GS_RAM_READS_ENABLED));
-	ui->checkBox_force_bilinear_filtering->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREF_CGSH_OPENGL_FORCEBILINEARTEXTURES));
-	ui->comboBox_gs_selection->setCurrentIndex(CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER));
-
-	ui->checkBox_enable_audio->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(PREFERENCE_AUDIO_ENABLEOUTPUT));
-	ui->spinBox_audio_latency->setValue(CAppConfig::GetInstance().GetPreferenceInteger(Play::Settings::AUDIO_LATENCY.key));
-	ui->checkBox_audio_timestretch->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(Play::Settings::AUDIO_TIME_STRETCH.key));
-	ui->comboBox_presentation_mode->setCurrentIndex(CAppConfig::GetInstance().GetPreferenceInteger(PREF_CGSHANDLER_PRESENTATION_MODE));
-}
-
-//General Page ---------------------------------
-
-void SettingsDialog::on_comboBox_system_language_currentIndexChanged(int index)
-{
-	CAppConfig::GetInstance().SetPreferenceInteger(PREF_SYSTEM_LANGUAGE, index);
-}
-
-void SettingsDialog::on_checkBox_limitFrameRate_clicked(bool checked)
-{
-	CAppConfig::GetInstance().SetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE, checked);
-}
-
-void SettingsDialog::on_checkBox_showEECPUUsage_clicked(bool checked)
-{
-	CAppConfig::GetInstance().SetPreferenceBoolean(PREF_UI_SHOWEECPUUSAGE, checked);
-}
-
-void SettingsDialog::on_button_browseArcadeRomsDir_clicked()
-{
-	auto prevDir = PathToQString(Play::Settings::Get(Play::Settings::ARCADE_ROMS_DIRECTORY));
-	auto newDir = QFileDialog::getExistingDirectory(this, tr("Select Arcade ROMs Directory"), prevDir,
-	                                                QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
-	if(newDir.isEmpty())
+	const char* key = description.key;
+	auto editor = new SettingEditor(description, tr(description.label), this);
+	switch(description.type)
 	{
+	case Settings::TYPE::BOOLEAN:
+		editor->SetValue(Settings::GetGlobalBoolean(key) ? 1 : 0);
+		connect(editor, &SettingEditor::edited, this, [editor, key]() { Settings::SetGlobalBoolean(key, editor->GetValue() != 0); });
+		form->addRow(editor);
 		return;
+	case Settings::TYPE::INTEGER:
+		editor->SetValue(Settings::GetGlobalInteger(key));
+		connect(editor, &SettingEditor::edited, this, [editor, key]() { Settings::SetGlobalInteger(key, editor->GetValue()); });
+		break;
+	case Settings::TYPE::PATH:
+		editor->SetPath(Settings::GetGlobalPath(key));
+		connect(editor, &SettingEditor::edited, this, [editor, key]() { Settings::SetGlobalPath(key, editor->GetPath()); });
+		break;
 	}
-	Play::Settings::Set(Play::Settings::ARCADE_ROMS_DIRECTORY, QStringToPath(newDir));
-	ui->edit_arcadeRoms_dir->setText(newDir);
+	form->addRow(tr(description.label), editor);
+	form->labelForField(editor)->setToolTip(editor->toolTip());
 }
 
-void SettingsDialog::on_checkBox_enableArcadeIOServer_clicked(bool checked)
+void SettingsDialog::AddPreferenceCheckBox(QFormLayout* form, const char* preference, const QString& text)
 {
-	CAppConfig::GetInstance().SetPreferenceBoolean(PREF_PS2_ARCADE_IO_SERVER_ENABLED, checked);
+	auto checkBox = new QCheckBox(text, this);
+	checkBox->setObjectName(preference);
+	checkBox->setChecked(CAppConfig::GetInstance().GetPreferenceBoolean(preference));
+	connect(checkBox, &QCheckBox::toggled, this, [preference](bool checked) {
+		CAppConfig::GetInstance().SetPreferenceBoolean(preference, checked);
+	});
+	form->addRow(checkBox);
 }
 
-void SettingsDialog::on_lineEdit_arcadeIOServerPort_textChanged(const QString& value)
+void SettingsDialog::AddRendererRows(QFormLayout* form)
 {
-	CAppConfig::GetInstance().SetPreferenceInteger(PREF_PS2_ARCADE_IO_SERVER_PORT, value.toInt());
-}
+#ifdef HAS_GSH_VULKAN
+	//Without a Vulkan device, OpenGL is used whatever the preference says
+	auto devices = GSH_Vulkan::CDeviceInfo::GetInstance().GetAvailableDevices();
+	if(devices.empty()) return;
 
-//Video Page ---------------------------------
+	auto rendererComboBox = new QComboBox(this);
+	rendererComboBox->setObjectName(PREF_VIDEO_GS_HANDLER);
+	rendererComboBox->addItem("OpenGL", GS_HANDLER_OPENGL);
+	rendererComboBox->addItem("Vulkan", GS_HANDLER_VULKAN);
+	rendererComboBox->setCurrentIndex(rendererComboBox->findData(CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER)));
+	connect(rendererComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [rendererComboBox](int index) {
+		CAppConfig::GetInstance().SetPreferenceInteger(PREF_VIDEO_GS_HANDLER, rendererComboBox->itemData(index).toInt());
+	});
+	form->addRow(tr("Renderer"), rendererComboBox);
 
-void SettingsDialog::on_checkBox_widescreenOutput_clicked(bool checked)
-{
-	CAppConfig::GetInstance().SetPreferenceBoolean(PREF_CGSHANDLER_WIDESCREEN, checked);
-}
-
-void SettingsDialog::on_comboBox_aspect_ratio_currentIndexChanged(int index)
-{
-	CAppConfig::GetInstance().SetPreferenceInteger(Play::Settings::DISPLAY_ASPECT.key, index);
-}
-
-void SettingsDialog::on_checkBox_integer_scaling_clicked(bool checked)
-{
-	CAppConfig::GetInstance().SetPreferenceBoolean(Play::Settings::INTEGER_SCALING.key, checked);
-}
-
-void SettingsDialog::on_checkBox_presentation_bilinear_clicked(bool checked)
-{
-	Play::Settings::Set(Play::Settings::PRESENTATION_BILINEAR, checked);
-}
-
-void SettingsDialog::on_comboBox_deinterlace_currentIndexChanged(int index)
-{
-	Play::Settings::Set(Play::Settings::DEINTERLACE, index);
-}
-
-void SettingsDialog::on_spinBox_scanlines_valueChanged(int value)
-{
-	Play::Settings::Set(Play::Settings::SCANLINES, value);
-}
-
-void SettingsDialog::on_checkBox_enable_gs_ram_reads_clicked(bool checked)
-{
-	CAppConfig::GetInstance().SetPreferenceBoolean(PREF_CGSHANDLER_GS_RAM_READS_ENABLED, checked);
-}
-
-void SettingsDialog::on_checkBox_force_bilinear_filtering_clicked(bool checked)
-{
-	CAppConfig::GetInstance().SetPreferenceBoolean(PREF_CGSH_OPENGL_FORCEBILINEARTEXTURES, checked);
-}
-
-void SettingsDialog::on_comboBox_gs_selection_currentIndexChanged(int index)
-{
-	CAppConfig::GetInstance().SetPreferenceInteger(PREF_VIDEO_GS_HANDLER, index);
-}
-
-void SettingsDialog::on_comboBox_vulkan_device_currentIndexChanged(int index)
-{
-#if HAS_GSH_VULKAN
-	auto deviceVariant = ui->comboBox_vulkan_device->itemData(index);
-	auto device = deviceVariant.value<GSH_Vulkan::VULKAN_DEVICE>();
-	GSH_Vulkan::CDeviceInfo::GetInstance().SetSelectedDevice(device);
+	auto deviceRow = new QWidget(this);
+	auto deviceLayout = new QHBoxLayout(deviceRow);
+	deviceLayout->setContentsMargins(0, 0, 0, 0);
+	auto deviceComboBox = new QComboBox(deviceRow);
+	auto selectedDevice = GSH_Vulkan::CDeviceInfo::GetInstance().GetSelectedDevice();
+	for(const auto& device : devices)
+	{
+		deviceComboBox->addItem(QString::fromStdString(device.deviceName));
+		if((selectedDevice.deviceId == device.deviceId) && (selectedDevice.vendorId == device.vendorId))
+		{
+			deviceComboBox->setCurrentIndex(deviceComboBox->count() - 1);
+		}
+	}
+	connect(deviceComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [devices](int index) {
+		if(index >= 0) GSH_Vulkan::CDeviceInfo::GetInstance().SetSelectedDevice(devices[index]);
+	});
+	deviceLayout->addWidget(deviceComboBox, 1);
+	auto infoButton = new QPushButton(tr("Info..."), deviceRow);
+	infoButton->setAutoDefault(false);
+	connect(infoButton, &QPushButton::clicked, this, [this]() {
+		QMessageBox::information(this, tr("Vulkan Device Info"), QString::fromStdString(GSH_Vulkan::CDeviceInfo::GetInstance().GetLog()));
+	});
+	deviceLayout->addWidget(infoButton);
+	form->addRow(tr("Vulkan device"), deviceRow);
 #endif
-}
-
-void SettingsDialog::on_button_vulkanDeviceInfo_clicked()
-{
-#if HAS_GSH_VULKAN
-	auto log = GSH_Vulkan::CDeviceInfo::GetInstance().GetLog();
-	QMessageBox::information(this, "Vulkan Device Info", log.c_str());
-#endif
-}
-
-void SettingsDialog::on_comboBox_presentation_mode_currentIndexChanged(int index)
-{
-	CAppConfig::GetInstance().SetPreferenceInteger(PREF_CGSHANDLER_PRESENTATION_MODE, index);
-}
-
-void SettingsDialog::on_comboBox_res_multiplyer_currentIndexChanged(int index)
-{
-	int factor = pow(2, index);
-	CAppConfig::GetInstance().SetPreferenceInteger(PREF_CGSH_OPENGL_RESOLUTION_FACTOR, factor);
-}
-
-//Audio Page ---------------------------------
-
-void SettingsDialog::on_checkBox_enable_audio_clicked(bool checked)
-{
-	CAppConfig::GetInstance().SetPreferenceBoolean(PREFERENCE_AUDIO_ENABLEOUTPUT, checked);
-}
-
-void SettingsDialog::on_spinBox_audio_latency_valueChanged(int value)
-{
-	CAppConfig::GetInstance().SetPreferenceInteger(Play::Settings::AUDIO_LATENCY.key, value);
-}
-
-void SettingsDialog::on_checkBox_audio_timestretch_clicked(bool checked)
-{
-	CAppConfig::GetInstance().SetPreferenceBoolean(Play::Settings::AUDIO_TIME_STRETCH.key, checked);
 }

@@ -1,4 +1,8 @@
 #include "inputbindingmodel.h"
+#include <algorithm>
+#include <cstdlib>
+#include <QGuiApplication>
+#include <QPalette>
 #include "ControllerInfo.h"
 #include "../input/InputBindingManager.h"
 
@@ -9,6 +13,7 @@ CInputBindingModel::CInputBindingModel(QObject* parent, CInputBindingManager* in
     : QAbstractTableModel(parent)
     , m_inputManager(inputManager)
     , m_padIndex(padIndex)
+    , m_activeRows(PS2::CControllerInfo::MAX_BUTTONS, false)
 {
 }
 
@@ -43,6 +48,14 @@ QVariant CInputBindingModel::data(const QModelIndex& index, int role) const
 			return binding ? QVariant(binding->GetDescription(m_inputManager).c_str()) : QVariant();
 			break;
 		}
+	}
+	else if((role == Qt::BackgroundRole) && IsRowActive(index.row()))
+	{
+		return QGuiApplication::palette().brush(QPalette::Highlight);
+	}
+	else if((role == Qt::ForegroundRole) && IsRowActive(index.row()))
+	{
+		return QGuiApplication::palette().brush(QPalette::HighlightedText);
 	}
 	return QVariant();
 }
@@ -81,5 +94,26 @@ void CInputBindingModel::Refresh()
 
 void CInputBindingModel::RefreshRow(const QModelIndex& modelIndex)
 {
-	emit QAbstractTableModel::dataChanged(index(modelIndex.row(), 0), index(modelIndex.row(), columnCount()));
+	emit QAbstractTableModel::dataChanged(index(modelIndex.row(), 0), index(modelIndex.row(), columnCount() - 1));
+}
+
+void CInputBindingModel::UpdateActiveRows()
+{
+	//Sticks don't rest exactly at the centre
+	static const int32 axisCentre = 0x7F;
+	static const int32 axisDeadZone = 0x20;
+	for(int row = 0; row < rowCount(); row++)
+	{
+		auto button = static_cast<PS2::CControllerInfo::BUTTON>(row);
+		int32 value = m_inputManager->GetBindingValue(m_padIndex, button);
+		bool active = PS2::CControllerInfo::IsAxis(button) ? (std::abs(value - axisCentre) > axisDeadZone) : (value != 0);
+		if(active == m_activeRows[row]) continue;
+		m_activeRows[row] = active;
+		emit dataChanged(index(row, 0), index(row, columnCount() - 1));
+	}
+}
+
+bool CInputBindingModel::IsRowActive(int row) const
+{
+	return m_activeRows[row];
 }

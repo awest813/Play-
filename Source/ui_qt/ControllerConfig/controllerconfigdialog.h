@@ -3,7 +3,7 @@
 #include <QDialog>
 #include <QAbstractButton>
 
-#include "../input/InputBindingManager.h"
+#include "input/InputBindingManager.h"
 
 namespace Ui
 {
@@ -17,7 +17,6 @@ class QComboBox;
 class CInputProviderQtKey;
 class CInputProviderQtMouse;
 class CInputProviderSDL3;
-struct DEVICEINFO;
 
 class ControllerConfigDialog : public QDialog
 {
@@ -28,6 +27,9 @@ public:
 	~ControllerConfigDialog();
 
 	static void AutoConfigureKeyboard(uint32 padIndex, CInputBindingManager*);
+
+protected:
+	bool eventFilter(QObject*, QEvent*) override;
 
 private slots:
 	void bindingsViewDoubleClicked(const QModelIndex& index);
@@ -52,6 +54,9 @@ private:
 
 	void PrepareBindingsView(uint32 padIndex);
 	void PrepareProfiles();
+	void UpdateInputs();
+	void ListHapticDevices(uint32 padIndex);
+	void SelectHapticDevice(uint32 padIndex, int index);
 	void UseGamepad(const DEVICEINFO&);
 	int OpenBindConfigDialog(uint32 padIndex, uint32 buttonIndex);
 	void UpdateAnalogSensitivityValueLabel(uint32 padIndex);
@@ -62,4 +67,5 @@ private:
 	CInputProviderQtMouse* m_qtMouseInputProvider = nullptr;
 	CInputProviderSDL3* m_gamepadInputProvider = nullptr;
 	std::vector<PadUiElements> m_padUiElements;
+	std::vector<DEVICEINFO> m_devices;
 };

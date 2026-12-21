@@ -677,11 +677,7 @@ Framework::CBitmap CPresent::ReadOffscreenImage()
 	auto dstPixels = reinterpret_cast<uint32*>(bitmap.GetPixels());
 	for(uint32 i = 0; i < width * height; i++)
 	{
-		uint32 pixel = srcPixels[i];
-		uint32 r = (pixel >> 0) & 0xFF;
-		uint32 g = (pixel >> 8) & 0xFF;
-		uint32 b = (pixel >> 16) & 0xFF;
-		dstPixels[i] = b | (g << 8) | (r << 16) | 0xFF000000;
+		dstPixels[i] = srcPixels[i] | 0xFF000000;
 	}
 
 	m_context->device.vkUnmapMemory(m_context->device, stagingBuffer.GetMemory());

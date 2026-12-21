@@ -11,6 +11,10 @@
 #include <QMessageBox>
 #include <QMenu>
 #include <QSignalBlocker>
+#include <QCoreApplication>
+#include <QKeyEvent>
+#include <QTimer>
+#include <QWindow>
 
 #include "AppConfig.h"
 #include "PreferenceDefs.h"
@@ -18,6 +22,7 @@
 #include "inputbindingmodel.h"
 #include "ControllerInfo.h"
 #include "inputeventselectiondialog.h"
+#include "InputProviderQtKey.h"
 #include "input/InputProviderSDL3/InputProviderSDL3.h"
 #include "QStringUtils.h"
 
@@ -28,6 +33,8 @@
 #define ANALOG_SENSITIVITY_MIN (0.75f)
 #define ANALOG_SENSITIVITY_MAX (1.25f)
 #define ANALOG_SENSITIVITY_SCALE (1000.f)
+
+#define INPUT_UPDATE_INTERVAL_MS (30)
 
 ControllerConfigDialog::ControllerConfigDialog(CInputBindingManager* inputBindingManager, CInputProviderQtKey* qtKeyInputProvider, CInputProviderQtMouse* qtMouseInputProvider, CInputProviderSDL3* gamepadInputProvider, QWidget* parent)
     : QDialog(parent)
@@ -44,7 +51,7 @@ ControllerConfigDialog::ControllerConfigDialog(CInputBindingManager* inputBindin
 	m_padUiElements.push_back({ui->pad3TableView, ui->pad3AnalogSensitivitySlider, ui->pad3AnalogSensitivityValueLabel, ui->pad3hapticFeedbackComboBox});
 	m_padUiElements.push_back({ui->pad4TableView, ui->pad4AnalogSensitivitySlider, ui->pad4AnalogSensitivityValueLabel, ui->pad4hapticFeedbackComboBox});
 
-	auto devices = m_inputManager->GetDevices();
+	m_devices = m_inputManager->GetDevices();
 	for(uint32 padIndex = 0; padIndex < m_padUiElements.size(); padIndex++)
 	{
 		PrepareBindingsView(padIndex);
@@ -63,37 +70,17 @@ ControllerConfigDialog::ControllerConfigDialog(CInputBindingManager* inputBindin
 		QObject::connect(uiElements.analogSensitivitySlider, &QSlider::valueChanged, this, [this, padIndex](int value) { analogSensitivityValueChanged(padIndex, value); });
 		QObject::connect(uiElements.bindingsView, SIGNAL(doubleClicked(const QModelIndex&)), this, SLOT(bindingsViewDoubleClicked(const QModelIndex&)));
 
-		auto motorBinding = inputBindingManager->GetMotorBinding(padIndex);
-		uiElements.hapticFeedbackComboBox->addItem("Disabled");
-
-		for(auto index = 0; index < devices.size(); ++index)
-		{
-			auto devInfo = devices[index];
-			uiElements.hapticFeedbackComboBox->addItem(devInfo.name.c_str());
-			if(!motorBinding)
-				continue;
-
-			auto targetBinding = BINDINGTARGET(devInfo.providerId, devInfo.deviceId, -1, BINDINGTARGET::KEYTYPE::MOTOR);
-			if(motorBinding->GetBindingTarget() == targetBinding)
-			{
-				uiElements.hapticFeedbackComboBox->setCurrentIndex(index + 1);
-			}
-		}
-
-		QObject::connect(uiElements.hapticFeedbackComboBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
-		                 [this, padIndex, inputBindingManager, devices](int index) {
-			                 if(index == 0)
-			                 {
-				                 inputBindingManager->SetMotorBinding(padIndex, {});
-				                 return;
-			                 }
-			                 auto devInfo = devices[index - 1];
-			                 auto targetBinding = BINDINGTARGET(devInfo.providerId, devInfo.deviceId, -1, BINDINGTARGET::KEYTYPE::MOTOR);
-			                 inputBindingManager->SetMotorBinding(padIndex, targetBinding);
-			                 inputBindingManager->GetMotorBinding(padIndex)->ProcessEvent(0, 1);
-		                 });
+		ListHapticDevices(padIndex);
+		connect(uiElements.hapticFeedbackComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+		        [this, padIndex](int index) { SelectHapticDevice(padIndex, index); });
 	}
 	PrepareProfiles();
+
+	//Shows what is pressed, and controllers that come and go
+	auto inputTimer = new QTimer(this);
+	connect(inputTimer, &QTimer::timeout, this, &ControllerConfigDialog::UpdateInputs);
+	inputTimer->start(INPUT_UPDATE_INTERVAL_MS);
+	QCoreApplication::instance()->installEventFilter(this);
 
 	//Lists the gamepads connected by then each time it opens
 	auto gamepadMenu = new QMenu(this);
@@ -120,13 +107,86 @@ void ControllerConfigDialog::UseGamepad(const DEVICEINFO& gamepad)
 	const auto& uiElements = m_padUiElements[padIndex];
 	static_cast<CInputBindingModel*>(uiElements.bindingsView->model())->Refresh();
 
-	auto comboBox = uiElements.hapticFeedbackComboBox;
+	ListHapticDevices(padIndex);
+}
+
+void ControllerConfigDialog::ListHapticDevices(uint32 padIndex)
+{
+	auto comboBox = m_padUiElements[padIndex].hapticFeedbackComboBox;
 	QSignalBlocker blocker(comboBox);
-	comboBox->setCurrentIndex(std::max(comboBox->findText(QString::fromStdString(gamepad.name)), 0));
+	comboBox->clear();
+	comboBox->addItem(tr("Disabled"));
+	auto motorBinding = m_inputManager->GetMotorBinding(padIndex);
+	for(const auto& device : m_devices)
+	{
+		comboBox->addItem(QString::fromStdString(device.name));
+		auto target = BINDINGTARGET(device.providerId, device.deviceId, -1, BINDINGTARGET::KEYTYPE::MOTOR);
+		if(motorBinding && (motorBinding->GetBindingTarget() == target))
+		{
+			comboBox->setCurrentIndex(comboBox->count() - 1);
+		}
+	}
+}
+
+void ControllerConfigDialog::SelectHapticDevice(uint32 padIndex, int index)
+{
+	if(index <= 0)
+	{
+		m_inputManager->SetMotorBinding(padIndex, {});
+		return;
+	}
+	const auto& device = m_devices[index - 1];
+	m_inputManager->SetMotorBinding(padIndex, BINDINGTARGET(device.providerId, device.deviceId, -1, BINDINGTARGET::KEYTYPE::MOTOR));
+	//Lets the user feel which one it is
+	m_inputManager->GetMotorBinding(padIndex)->ProcessEvent(0, 1);
+}
+
+void ControllerConfigDialog::UpdateInputs()
+{
+	auto devices = m_inputManager->GetDevices();
+	bool sameDevices = std::equal(devices.begin(), devices.end(), m_devices.begin(), m_devices.end(),
+	                              [](const DEVICEINFO& device1, const DEVICEINFO& device2) {
+		                              return (device1.providerId == device2.providerId) && (device1.deviceId == device2.deviceId);
+	                              });
+	if(!sameDevices)
+	{
+		m_devices = std::move(devices);
+		for(uint32 padIndex = 0; padIndex < m_padUiElements.size(); padIndex++)
+		{
+			ListHapticDevices(padIndex);
+		}
+	}
+	auto bindingsView = m_padUiElements[ui->tabWidget->currentIndex()].bindingsView;
+	static_cast<CInputBindingModel*>(bindingsView->model())->UpdateActiveRows();
+}
+
+bool ControllerConfigDialog::eventFilter(QObject* object, QEvent* event)
+{
+	//Show the keys that are pressed too. They keep working in the dialog. An
+	//event goes to a window first, then to the widget with the focus.
+	bool isKeyEvent = (event->type() == QEvent::KeyPress) || (event->type() == QEvent::KeyRelease);
+	if(isKeyEvent && (object == windowHandle()))
+	{
+		auto keyEvent = static_cast<QKeyEvent*>(event);
+		if(!keyEvent->isAutoRepeat())
+		{
+			if(event->type() == QEvent::KeyPress)
+			{
+				m_qtKeyInputProvider->OnKeyPress(keyEvent->key());
+			}
+			else
+			{
+				m_qtKeyInputProvider->OnKeyRelease(keyEvent->key());
+			}
+		}
+	}
+	return QDialog::eventFilter(object, event);
 }
 
 ControllerConfigDialog::~ControllerConfigDialog()
 {
+	//A key still down (Enter closes the dialog) is released elsewhere
+	m_inputManager->ResetBindingValues();
 	delete ui;
 }
 

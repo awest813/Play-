@@ -41,6 +41,16 @@ vm_timing = 1
 - `sections` holds one version number per section, for the layout of that
   section's files.
 
+## Thumbnail
+
+A state saved to a file also holds `thumbnail.bmp`, the picture on screen when
+it was saved, 320x240 (426x240 in widescreen). It is optional and isn't a
+section: loading ignores it. States saved to a stream (libretro) and states
+made without a renderer that can capture the picture have none.
+`StateInfo::Read` gets it for a frontend, with the build and game that made the
+state and the reason it can't be loaded, if any, without a running machine.
+Qt's **Virtual Machine > Save State Manager...** shows them.
+
 ## Loading
 
 The loader reads the manifest and checks it before it changes anything:

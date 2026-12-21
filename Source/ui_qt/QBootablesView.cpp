@@ -98,7 +98,7 @@ void QBootablesView::AddMsgLabel(ElidedLabel* msgLabel)
 	m_msgLabel = msgLabel;
 }
 
-void QBootablesView::SetupActions(BootCallback bootCallback)
+void QBootablesView::SetupActions(BootCallback bootCallback, BootCallback settingsCallback)
 {
 	auto bootAction = new QAction("Boot", this);
 	auto listViewBoundCallback = [this, listView = ui->listView]() {
@@ -108,6 +108,15 @@ void QBootablesView::SetupActions(BootCallback bootCallback)
 	connect(bootAction, &QAction::triggered, listViewBoundCallback);
 	ui->listView->addAction(bootAction);
 	m_bootCallback = bootCallback;
+
+	auto settingsAction = new QAction(tr("Settings for This Game..."), this);
+	connect(settingsAction, &QAction::triggered, this, [this, settingsCallback]() {
+		auto indexes = ui->listView->selectionModel()->selectedIndexes();
+		if(indexes.empty()) return;
+		auto sourceIndex = m_proxyModel->mapToSource(indexes.at(0));
+		settingsCallback(static_cast<BootableModel*>(m_proxyModel->sourceModel())->GetBootable(sourceIndex));
+	});
+	ui->listView->addAction(settingsAction);
 
 	auto removeAction = new QAction("Remove", this);
 	auto removeGameCallback = [listView = ui->listView, proxyModel = m_proxyModel](bool) {

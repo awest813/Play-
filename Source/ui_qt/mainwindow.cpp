@@ -2,12 +2,15 @@
 #include "QStringUtils.h"
 #include "settingsdialog.h"
 #include "gamesettingsdialog.h"
+#include "savestatemanagerdialog.h"
+#include "InputProviderQtKey.h"
+#include "InputProviderQtMouse.h"
+#include "SessionController.h"
 #include "memorycardmanagerdialog.h"
 #ifdef HAS_AMAZON_S3
 #include "S3FileBrowser.h"
 #endif
 #include "ui_shared/ArcadeUtils.h"
-#include "ui_shared/BootablesProcesses.h"
 #include "ui_shared/StatsManager.h"
 #include "QtUtils.h"
 
@@ -26,6 +29,7 @@
 #include <QFileDialog>
 #include <QTimer>
 #include <QWindow>
+#include <QLabel>
 #include <QMessageBox>
 #include <QStorageInfo>
 #include <QtGlobal>
@@ -35,7 +39,6 @@
 #include "StdStreamUtils.h"
 #include "string_format.h"
 
-#include "sound/SH_SDL3/SH_SDL3.h"
 #ifdef DEBUGGER_INCLUDED
 #include "DebugSupport/DebugSupportSettings.h"
 #include "DebugSupport/QtDebugger.h"
@@ -43,7 +46,6 @@
 #include "ui_debugdockmenu.h"
 #include "ui_debugmenu.h"
 #endif
-#include "input/PH_GenericInput.h"
 #include "ui_shared/BootableUtils.h"
 #include "PathUtils.h"
 #include <zstd_zlibwrapper.h>
@@ -70,8 +72,6 @@ MainWindow::MainWindow(QWidget* parent)
 
 	RegisterPreferences();
 
-	m_continuationChecker = new CContinuationChecker(this);
-
 #ifdef PROFILE
 	{
 		m_profileStatsLabel = new QLabel(this);
@@ -95,6 +95,7 @@ MainWindow::MainWindow(QWidget* parent)
 	}
 
 	CreateStatusBar();
+	SetupSaveLoadStateSlots();
 	UpdateUI();
 	SetupBootableView();
 
@@ -110,14 +111,17 @@ MainWindow::MainWindow(QWidget* parent)
 	ui->actionBoot_DiscImage_S3->setVisible(S3FileBrowser::IsAvailable());
 #endif
 
-	InitVirtualMachine();
+	m_session = new SessionController(this);
+	m_core = &m_session->GetCore();
+	connect(m_session, &SessionController::Message, m_msgLabel, &ElidedLabel::setText);
+	connect(m_session, &SessionController::ExecutableChanged, this, &MainWindow::HandleOnExecutableChange);
+	connect(m_session, &SessionController::StateSlotChanged, this, &MainWindow::UpdateStateSlot);
+	connect(m_session, &SessionController::RunningChanged, this, [this](bool running) {
+		if(running) ui->stackedWidget->setCurrentIndex(1);
+	});
+
 	SetupGsHandler();
 	SetupDebugger();
-
-	m_onRunningStateChangeConnection = m_core->OnRunningStateChange.Connect([&] {
-		if(m_core->IsRunning())
-			ui->stackedWidget->setCurrentIndex(1);
-	});
 }
 
 MainWindow::~MainWindow()
@@ -127,103 +131,17 @@ MainWindow::~MainWindow()
 	m_frameDebugger.reset();
 #endif
 	CAppConfig::GetInstance().Save();
-	if(m_core)
-	{
-		m_core->Pause();
-		m_onRunningStateChangeConnection.reset();
-		m_OnExecutableChangeConnection.reset();
-		m_OnNewFrameConnection.reset();
-		m_OnGsNewFrameConnection.reset();
-		m_qtKeyInputProvider.reset();
-		m_qtMouseInputProvider.reset();
-		m_core.reset();
-		m_gamepadInputProvider.reset();
-	}
+	m_core->Pause();
+	m_screenShotCompleteConnection.reset();
+	m_OnGsNewFrameConnection.reset();
+	//Before the output window, which the video handler draws to
+	m_core = nullptr;
+	delete m_session;
 	delete ui;
 #ifdef DEBUGGER_INCLUDED
 	delete debugDockMenuUi;
 	delete debugMenuUi;
 #endif
-}
-
-void MainWindow::SetupGamepads()
-{
-	try
-	{
-		m_gamepadInputProvider = std::make_shared<CInputProviderSDL3>();
-	}
-	catch(const std::exception& ex)
-	{
-		m_msgLabel->setText(QString::fromUtf8(ex.what()));
-		return;
-	}
-	m_gamepadInputProvider->LoadMappings(CAppConfig::GetInstance().GetBasePath() / "gamecontrollerdb.txt");
-	m_gamepadTimer = new QTimer(this);
-	m_gamepadTimer->setTimerType(Qt::PreciseTimer);
-	connect(m_gamepadTimer, &QTimer::timeout, this, &MainWindow::PollGamepads);
-	m_gamepadTimer->start(GAMEPAD_IDLE_INTERVAL_MS);
-}
-
-void MainWindow::PollGamepads()
-{
-	if(!m_core || !m_gamepadInputProvider) return;
-	m_gamepadInputProvider->Poll();
-	auto count = m_gamepadInputProvider->GetDevices().size();
-	if(count == m_gamepadCount) return;
-	bool added = (count > m_gamepadCount);
-	m_gamepadCount = count;
-	m_gamepadTimer->setInterval((count != 0) ? GAMEPAD_POLL_INTERVAL_MS : GAMEPAD_IDLE_INTERVAL_MS);
-	if(added)
-	{
-		//Profiles made before SDL was used for game controllers
-		auto padHandler = static_cast<CPH_GenericInput*>(m_core->GetInputHandler());
-		if(!padHandler) return;
-		bool wasRunning = m_core->IsRunning();
-		m_core->Pause();
-		if(m_gamepadInputProvider->ReplaceOldBindings(padHandler->GetBindingManager()))
-		{
-			padHandler->GetBindingManager().Save();
-		}
-		if(wasRunning) m_core->Resume();
-	}
-}
-
-void MainWindow::InitVirtualMachine()
-{
-	assert(!m_core);
-
-	m_core = std::make_unique<Play::CCore>();
-
-	//First of what uses SDL, as this is the main thread
-	SetupGamepads();
-	SetupSoundHandler();
-
-	{
-		m_core->SetInputHandler(CPH_GenericInput::GetFactoryFunction());
-		auto padHandler = static_cast<CPH_GenericInput*>(m_core->GetInputHandler());
-		auto profile = CAppConfig::GetInstance().GetPreferenceString(PREF_INPUT_PAD1_PROFILE);
-
-		auto& bindingManager = padHandler->GetBindingManager();
-		bindingManager.Load(profile);
-
-		//Create QtKeyInputProvider
-		m_qtKeyInputProvider = std::make_shared<CInputProviderQtKey>();
-		m_qtMouseInputProvider = std::make_shared<CInputProviderQtMouse>();
-		bindingManager.RegisterInputProvider(m_qtKeyInputProvider);
-		bindingManager.RegisterInputProvider(m_qtMouseInputProvider);
-		if(m_gamepadInputProvider)
-		{
-			bindingManager.RegisterInputProvider(m_gamepadInputProvider);
-		}
-		if(!bindingManager.HasBindings())
-		{
-			ControllerConfigDialog::AutoConfigureKeyboard(0, &bindingManager);
-		}
-	}
-
-	//OnExecutableChange might be called from another thread, we need to wrap it around a Qt signal
-	m_OnExecutableChangeConnection = m_core->OnExecutableChange.Connect(std::bind(&MainWindow::EmitOnExecutableChange, this));
-	connect(this, SIGNAL(onExecutableChange()), this, SLOT(HandleOnExecutableChange()));
 }
 
 void MainWindow::SetOutputWindowSize()
@@ -238,15 +156,15 @@ void MainWindow::SetupGsHandler()
 #ifdef HAS_GSH_VULKAN
 	//A machine with no Vulkan device (or no driver) falls back to OpenGL
 	//rather than failing to start.
-	if((gsHandlerId == SettingsDialog::GS_HANDLERS::VULKAN) && !GSH_Vulkan::CDeviceInfo::GetInstance().HasAvailableDevices())
+	if((gsHandlerId == GS_HANDLER_VULKAN) && !GSH_Vulkan::CDeviceInfo::GetInstance().HasAvailableDevices())
 	{
-		gsHandlerId = SettingsDialog::GS_HANDLERS::OPENGL;
+		gsHandlerId = GS_HANDLER_OPENGL;
 	}
 #endif
 	switch(gsHandlerId)
 	{
 #ifdef HAS_GSH_VULKAN
-	case SettingsDialog::GS_HANDLERS::VULKAN:
+	case GS_HANDLER_VULKAN:
 	{
 		m_outputwindow = new VulkanWindow;
 		QWidget* container = QWidget::createWindowContainer(m_outputwindow);
@@ -255,7 +173,7 @@ void MainWindow::SetupGsHandler()
 		m_core->SetVideoHandler(CGSH_VulkanQt::GetFactoryFunction(m_outputwindow));
 	}
 	break;
-	case SettingsDialog::GS_HANDLERS::OPENGL:
+	case GS_HANDLER_OPENGL:
 #endif
 	default:
 	{
@@ -287,29 +205,7 @@ void MainWindow::SetupGsHandler()
 	connect(m_outputwindow, SIGNAL(mousePress(QMouseEvent*)), this, SLOT(outputWindow_mousePressEvent(QMouseEvent*)));
 	connect(m_outputwindow, SIGNAL(mouseRelease(QMouseEvent*)), this, SLOT(outputWindow_mouseReleaseEvent(QMouseEvent*)));
 
-	m_OnNewFrameConnection = m_core->OnNewFrame.Connect([this]() { CStatsManager::GetInstance().OnNewFrame(m_core->GetCpuUtilisation()); });
 	m_OnGsNewFrameConnection = m_core->GetVideoHandler()->OnNewFrame.Connect(std::bind(&CStatsManager::OnGsNewFrame, &CStatsManager::GetInstance(), std::placeholders::_1));
-}
-
-void MainWindow::SetupSoundHandler()
-{
-	assert(m_core);
-	bool audioEnabled = CAppConfig::GetInstance().GetPreferenceBoolean(PREFERENCE_AUDIO_ENABLEOUTPUT);
-	if(audioEnabled && !m_core->GetAudioHandler())
-	{
-		try
-		{
-			m_core->SetAudioHandler(&CSH_SDL3::HandlerFactory);
-		}
-		catch(const std::exception& ex)
-		{
-			m_msgLabel->setText(QString("Failed to create sound handler: %0").arg(QString::fromUtf8(ex.what())));
-		}
-	}
-	else if(!audioEnabled)
-	{
-		m_core->SetAudioHandler(CSoundHandler::FactoryFunction());
-	}
 }
 
 void MainWindow::outputWindow_resized()
@@ -348,20 +244,7 @@ void MainWindow::on_actionBoot_DiscImage_triggered()
 	if(dialog.exec())
 	{
 		auto filePath = QStringToPath(dialog.selectedFiles().first());
-		if(m_core)
-		{
-			try
-			{
-				LoadCDROM(filePath);
-				BootCDROM();
-			}
-			catch(const std::exception& e)
-			{
-				QMessageBox messageBox;
-				messageBox.critical(nullptr, "Error", e.what());
-				messageBox.show();
-			}
-		}
+		BootDisc(filePath);
 	}
 }
 
@@ -372,36 +255,14 @@ void MainWindow::on_actionBoot_DiscImage_S3_triggered()
 	if(browser.exec())
 	{
 		auto filePath = browser.GetSelectedPath();
-		if(m_core)
-		{
-			try
-			{
-				LoadCDROM(filePath);
-				BootCDROM();
-			}
-			catch(const std::exception& e)
-			{
-				QMessageBox messageBox;
-				messageBox.critical(nullptr, "Error", e.what());
-				messageBox.show();
-			}
-		}
+		BootDisc(filePath);
 	}
 #endif
 }
 
 void MainWindow::on_actionBoot_cdrom0_triggered()
 {
-	try
-	{
-		BootCDROM();
-	}
-	catch(const std::exception& e)
-	{
-		QMessageBox messageBox;
-		messageBox.critical(nullptr, "Error", e.what());
-		messageBox.show();
-	}
+	BootLastDisc();
 }
 
 void MainWindow::on_actionBoot_ELF_triggered()
@@ -414,83 +275,39 @@ void MainWindow::on_actionBoot_ELF_triggered()
 	{
 		auto filePath = QStringToPath(dialog.selectedFiles().first());
 		m_lastPath = filePath.parent_path();
-		if(m_core)
-		{
-			try
-			{
-				BootElf(filePath);
-			}
-			catch(const std::exception& e)
-			{
-				QMessageBox messageBox;
-				messageBox.critical(nullptr, "Error", e.what());
-				messageBox.show();
-			}
-		}
+		BootElf(filePath);
 	}
 }
 
-void MainWindow::BootElf(fs::path filePath)
+bool MainWindow::BootElf(const fs::path& path)
 {
-	auto result = m_core->BootElf(filePath);
-	if(!result) throw std::runtime_error(result.error);
-#ifndef DEBUGGER_INCLUDED
-	m_core->Resume();
-#endif
-	{
-		TryRegisterBootable(filePath);
-		TryUpdateLastBootedTime(filePath);
-		m_lastOpenCommand = LastOpenCommand(BootType::ELF, filePath);
-		UpdateUI();
-	}
-	m_msgLabel->setText(QString("Loaded executable '%1'.")
-	                        .arg(QString::fromStdString(m_core->GetExecutableName())));
+	return FinishBoot(m_session->BootElf(path));
 }
 
-void MainWindow::LoadCDROM(fs::path filePath)
+bool MainWindow::BootDisc(const fs::path& path)
 {
-	m_lastPath = filePath.parent_path();
-	Play::Settings::Set(Play::Settings::DISC_IMAGE_PATH, filePath);
+	m_lastPath = path.parent_path();
+	return FinishBoot(m_session->BootDisc(path));
 }
 
-void MainWindow::BootCDROM()
+bool MainWindow::BootLastDisc()
 {
-	auto filePath = Play::Settings::Get(Play::Settings::DISC_IMAGE_PATH);
-	auto result = m_core->BootDisc(filePath);
-	if(!result) throw std::runtime_error(result.error);
-#ifndef DEBUGGER_INCLUDED
-	m_core->Resume();
-#endif
-	{
-		TryRegisterBootable(filePath);
-		TryUpdateLastBootedTime(filePath);
-		m_lastOpenCommand = LastOpenCommand(BootType::CD, filePath);
-		UpdateUI();
-	}
-	m_msgLabel->setText(QString("Loaded executable '%1' from cdrom0.")
-	                        .arg(QString::fromStdString(m_core->GetExecutableName())));
+	return FinishBoot(m_session->BootLastDisc());
 }
 
-void MainWindow::BootArcadeMachine(fs::path arcadeDefPath)
+bool MainWindow::BootArcadeMachine(const fs::path& arcadeDefPath)
 {
-	try
+	return FinishBoot(m_session->BootArcade(arcadeDefPath));
+}
+
+bool MainWindow::FinishBoot(const Play::CCore::BOOT_RESULT& result)
+{
+	UpdateUI();
+	if(!result)
 	{
-		auto result = m_core->BootArcade(arcadeDefPath);
-		if(!result) throw std::runtime_error(result.error);
-#ifndef DEBUGGER_INCLUDED
-		m_core->Resume();
-#endif
-		TryUpdateLastBootedTime(arcadeDefPath);
-		m_lastOpenCommand = LastOpenCommand(BootType::ARCADE, arcadeDefPath);
-		m_msgLabel->setText(QString("Started arcade machine '%1'.").arg(arcadeDefPath.filename().c_str()));
-		UpdateUI();
+		QMessageBox::critical(this, tr("Error"), QString::fromStdString(result.error));
 	}
-	catch(const std::exception& e)
-	{
-		QMessageBox messageBox;
-		messageBox.critical(nullptr, "Error", e.what());
-		messageBox.show();
-	}
+	return result.succeeded;
 }
 
 void MainWindow::on_actionExit_triggered()
@@ -500,9 +317,9 @@ void MainWindow::on_actionExit_triggered()
 
 void MainWindow::keyPressEvent(QKeyEvent* event)
 {
-	if((event->key() != Qt::Key_Escape) && m_qtKeyInputProvider)
+	if(event->key() != Qt::Key_Escape)
 	{
-		m_qtKeyInputProvider->OnKeyPress(event->key());
+		m_session->GetKeyInputProvider()->OnKeyPress(event->key());
 	}
 }
 
@@ -516,10 +333,7 @@ void MainWindow::keyReleaseEvent(QKeyEvent* event)
 		}
 		return;
 	}
-	if(m_qtKeyInputProvider)
-	{
-		m_qtKeyInputProvider->OnKeyRelease(event->key());
-	}
+	m_session->GetKeyInputProvider()->OnKeyRelease(event->key());
 }
 
 void MainWindow::CreateStatusBar()
@@ -602,7 +416,7 @@ void MainWindow::CreateStatusBar()
 		m_gsLabel->setContextMenuPolicy(Qt::CustomContextMenu);
 		connect(m_gsLabel, &QLabel::customContextMenuRequested, [&]() {
 			auto gs_index = CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER);
-			gs_index = (gs_index + 1) % SettingsDialog::GS_HANDLERS::MAX_HANDLER;
+			gs_index = (gs_index == GS_HANDLER_VULKAN) ? GS_HANDLER_OPENGL : GS_HANDLER_VULKAN;
 			CAppConfig::GetInstance().SetPreferenceInteger(PREF_VIDEO_GS_HANDLER, gs_index);
 			if(m_core)
 			{
@@ -642,44 +456,36 @@ void MainWindow::updateStats()
 
 void MainWindow::on_actionSettings_triggered()
 {
-	auto gs_index = CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER);
-	SettingsDialog sd;
-	sd.exec();
-	SetupSoundHandler();
-	if(m_core)
+	auto oldGsHandler = CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER);
+	SettingsDialog dialog(this);
+	dialog.exec();
+	UpdateCpuUsageLabel();
+	if(CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER) != oldGsHandler)
 	{
-		m_core->ReloadSettings();
-		UpdateCpuUsageLabel();
-		auto new_gs_index = CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER);
-		if(gs_index != new_gs_index)
-		{
-			SetupGsHandler();
-		}
-		else
-		{
-			outputWindow_resized();
-			auto gsHandler = m_core->GetVideoHandler();
-			if(gsHandler)
-			{
-				gsHandler->NotifyPreferencesChanged();
-			}
-		}
+		SetupGsHandler();
 	}
-	else
-	{
-		UpdateGSHandlerLabel();
-	}
+	ApplySettings();
+	UpdateGSHandlerLabel();
 }
 
 void MainWindow::on_actionGame_Settings_triggered()
 {
-	auto gameId = Play::Settings::GetCurrentGame();
-	if(!m_core || gameId.empty()) return;
-	GameSettingsDialog dialog(gameId, this);
+	auto gameId = m_session->GetGameId();
+	if(gameId.empty()) return;
+	EditGameSettings(gameId, QString::fromStdString(gameId));
+}
+
+void MainWindow::EditGameSettings(const std::string& gameId, const QString& title)
+{
+	GameSettingsDialog dialog(gameId, title, this);
 	if(dialog.exec() != QDialog::Accepted) return;
-	//The same as after the global settings change, without touching the
-	//handlers: no setting with game scope selects one.
-	m_core->ReloadSettings();
+	//No setting with game scope selects a handler
+	if(gameId == Play::Settings::GetCurrentGame()) ApplySettings();
+}
+
+void MainWindow::ApplySettings()
+{
+	m_session->ApplySettings();
 	outputWindow_resized();
 	if(auto gsHandler = m_core->GetVideoHandler())
 	{
@@ -687,117 +493,59 @@ void MainWindow::on_actionGame_Settings_triggered()
 	}
 }
 
+void MainWindow::on_actionSave_State_Manager_triggered()
+{
+	SaveStateManagerDialog dialog(m_session, this);
+	dialog.exec();
+}
+
 void MainWindow::SetupSaveLoadStateSlots()
 {
-	auto saveActions = ui->menuSave_States->actions();
-	auto loadActions = ui->menuLoad_States->actions();
-
-	for(const auto& actions : {saveActions, loadActions})
+	for(auto menu : {ui->menuSave_States, ui->menuLoad_States})
 	{
-		for(auto action : actions)
+		for(auto action : menu->actions())
 		{
-			this->removeAction(action);
+			removeAction(action);
 		}
+		menu->clear();
 	}
 
+	for(int slot = 0; slot < SessionController::STATE_SLOT_COUNT; slot++)
+	{
+		auto saveAction = new QAction(this);
+		saveAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | (Qt::Key_0 + slot)));
+		connect(saveAction, &QAction::triggered, this, [this, slot]() { m_session->SaveState(slot); });
+		ui->menuSave_States->addAction(saveAction);
+		addAction(saveAction);
+
+		auto loadAction = new QAction(this);
+		loadAction->setShortcut(QKeySequence(Qt::CTRL | (Qt::Key_0 + slot)));
+		connect(loadAction, &QAction::triggered, this, [this, slot]() { m_session->LoadState(slot); });
+		ui->menuLoad_States->addAction(loadAction);
+		addAction(loadAction);
+	}
+}
+
+void MainWindow::UpdateStateSlot(unsigned int slot)
+{
 	bool enable = IsExecutableLoaded();
-	ui->menuSave_States->clear();
-	ui->menuLoad_States->clear();
-	for(int i = 0; i < 10; i++)
-	{
-		QString info = enable ? GetSaveStateInfo(i) : "Empty";
-
-		QAction* saveaction = new QAction(this);
-		saveaction->setText(QString("Save Slot %1 - %2").arg(i).arg(info));
-		saveaction->setEnabled(enable);
-		saveaction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | (Qt::Key_0 + i)));
-		ui->menuSave_States->addAction(saveaction);
-		this->addAction(saveaction);
-
-		QAction* loadaction = new QAction(this);
-		loadaction->setText(QString("Load Slot %1 - %2").arg(i).arg(info));
-		loadaction->setEnabled(enable);
-		loadaction->setShortcut(QKeySequence(Qt::CTRL | (Qt::Key_0 + i)));
-		ui->menuLoad_States->addAction(loadaction);
-		this->addAction(loadaction);
-
-		if(enable)
-		{
-			connect(saveaction, &QAction::triggered, std::bind(&MainWindow::saveState, this, i));
-			connect(loadaction, &QAction::triggered, std::bind(&MainWindow::loadState, this, i));
-		}
-	}
+	auto description = m_session ? m_session->GetStateSlot(slot).description : tr("Empty");
+	auto saveAction = ui->menuSave_States->actions().at(slot);
+	saveAction->setText(tr("Save Slot %1 - %2").arg(slot).arg(description));
+	saveAction->setEnabled(enable);
+	auto loadAction = ui->menuLoad_States->actions().at(slot);
+	loadAction->setText(tr("Load Slot %1 - %2").arg(slot).arg(description));
+	loadAction->setEnabled(enable);
 }
 
-void MainWindow::saveState(int stateSlot)
+void MainWindow::LoadState(unsigned int slot)
 {
-	auto stateFilePath = m_core->GetStateSlotPath(stateSlot);
-	auto future = m_core->SaveState(stateFilePath);
-	m_continuationChecker->GetContinuationManager().Register(std::move(future),
-	                                                         [this, stateSlot = stateSlot](const bool& succeeded) {
-		                                                         if(succeeded)
-		                                                         {
-			                                                         m_msgLabel->setText(QString("Saved state to slot %1.").arg(stateSlot));
-			                                                         QString datetime = GetSaveStateInfo(stateSlot);
-			                                                         ui->menuSave_States->actions().at(stateSlot)->setText(QString("Save Slot %1 - %2").arg(stateSlot).arg(datetime));
-			                                                         ui->menuLoad_States->actions().at(stateSlot)->setText(QString("Load Slot %1 - %2").arg(stateSlot).arg(datetime));
-		                                                         }
-		                                                         else
-		                                                         {
-			                                                         m_msgLabel->setText(QString("Error saving state to slot %1: %2").arg(stateSlot).arg(QString::fromStdString(m_core->GetLastStateError())));
-		                                                         }
-	                                                         });
-}
-
-void MainWindow::loadState(int stateSlot)
-{
-	auto stateFilePath = m_core->GetStateSlotPath(stateSlot);
-	auto future = m_core->LoadState(stateFilePath);
-	m_continuationChecker->GetContinuationManager().Register(std::move(future),
-	                                                         [this, stateSlot = stateSlot](const bool& succeeded) {
-		                                                         if(succeeded)
-		                                                         {
-			                                                         m_msgLabel->setText(QString("Loaded state from slot %1.").arg(stateSlot));
-#ifndef DEBUGGER_INCLUDED
-			                                                         m_core->Resume();
-#endif
-		                                                         }
-		                                                         else
-		                                                         {
-			                                                         m_msgLabel->setText(QString("Error loading state from slot %1: %2").arg(stateSlot).arg(QString::fromStdString(m_core->GetLastStateError())));
-		                                                         }
-	                                                         });
-}
-
-QString MainWindow::GetSaveStateInfo(int stateSlot)
-{
-	auto stateFilePath = m_core->GetStateSlotPath(stateSlot);
-	QFileInfo file(PathToQString(stateFilePath));
-	if(file.exists() && file.isFile())
-	{
-		return file.lastModified().toString("hh:mm dd.MM.yyyy");
-	}
-	else
-	{
-		return "Empty";
-	}
+	m_session->LoadState(slot);
 }
 
 void MainWindow::on_actionPause_Resume_triggered()
 {
-	if(m_core)
-	{
-		if(!m_core->IsRunning())
-		{
-			m_msgLabel->setText("Virtual machine resumed.");
-			m_core->Resume();
-		}
-		else
-		{
-			m_msgLabel->setText("Virtual machine paused.");
-			m_core->Pause();
-		}
-	}
+	m_session->TogglePause();
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)
@@ -881,11 +629,6 @@ void MainWindow::on_actionAbout_triggered()
 	QMessageBox::about(this, this->windowTitle(), about);
 }
 
-void MainWindow::EmitOnExecutableChange()
-{
-	emit onExecutableChange();
-}
-
 void MainWindow::HandleOnExecutableChange()
 {
 	UpdateUI();
@@ -896,17 +639,21 @@ void MainWindow::HandleOnExecutableChange()
 
 bool MainWindow::IsExecutableLoaded() const
 {
-	return m_core ? m_core->IsExecutableLoaded() : false;
+	return m_session && m_session->IsExecutableLoaded();
 }
 
 void MainWindow::UpdateUI()
 {
 	ui->actionPause_when_focus_is_lost->setChecked(m_pauseFocusLost);
-	ui->actionReset->setEnabled(!m_lastOpenCommand.path.empty());
+	ui->actionReset->setEnabled(m_session && m_session->CanReset());
 	ui->actionPause_Resume->setEnabled(IsExecutableLoaded());
-	ui->actionGame_Settings->setEnabled(IsExecutableLoaded() && !Play::Settings::GetCurrentGame().empty());
+	ui->actionGame_Settings->setEnabled(m_session && !m_session->GetGameId().empty());
+	ui->actionSave_State_Manager->setEnabled(IsExecutableLoaded());
 	SetOutputWindowSize();
-	SetupSaveLoadStateSlots();
+	for(unsigned int slot = 0; slot < SessionController::STATE_SLOT_COUNT; slot++)
+	{
+		UpdateStateSlot(slot);
+	}
 }
 
 void MainWindow::UpdateCpuUsageLabel()
@@ -917,49 +664,36 @@ void MainWindow::UpdateCpuUsageLabel()
 
 void MainWindow::RegisterPreferences()
 {
+	//The core's too: the status bar shows some before the core exists
+	Play::Settings::RegisterAll();
 	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREFERENCE_AUDIO_ENABLEOUTPUT, true);
 	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREF_UI_PAUSEWHENFOCUSLOST, true);
 	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREF_UI_SHOWEECPUUSAGE, false);
 	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREF_UI_SHOWEXITCONFIRMATION, true);
 #ifdef HAS_GSH_VULKAN
 	//Vulkan by default: SetupGsHandler falls back to OpenGL without a Vulkan device
-	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_VIDEO_GS_HANDLER, SettingsDialog::GS_HANDLERS::VULKAN);
+	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_VIDEO_GS_HANDLER, GS_HANDLER_VULKAN);
 #else
-	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_VIDEO_GS_HANDLER, SettingsDialog::GS_HANDLERS::OPENGL);
+	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_VIDEO_GS_HANDLER, GS_HANDLER_OPENGL);
 #endif
 	CAppConfig::GetInstance().RegisterPreferenceString(PREF_INPUT_PAD1_PROFILE, "default");
 }
 
-void MainWindow::focusOutEvent(QFocusEvent* event)
+void MainWindow::focusOutEvent(QFocusEvent*)
 {
-	if(!m_pauseFocusLost || !m_core || m_outputwindow == nullptr)
-	{
-		return;
-	}
-	if(!m_core->IsRunning())
-	{
-		return;
-	}
+	if(!m_pauseFocusLost || !m_session || !m_outputwindow) return;
 	if(!isActiveWindow() && !m_outputwindow->isActive())
 	{
-		m_core->Pause();
-		m_deactivatePause = true;
+		m_session->PauseForFocusLoss();
 	}
 }
-void MainWindow::focusInEvent(QFocusEvent* event)
+
+void MainWindow::focusInEvent(QFocusEvent*)
 {
-	if(!m_pauseFocusLost || !m_core || m_outputwindow == nullptr)
+	if(!m_pauseFocusLost || !m_session || !m_outputwindow) return;
+	if(isActiveWindow() || m_outputwindow->isActive())
 	{
-		return;
-	}
-	if(m_core->IsRunning())
-	{
-		return;
-	}
-	if(m_deactivatePause && (isActiveWindow() || m_outputwindow->isActive()))
-	{
-		m_core->Resume();
-		m_deactivatePause = false;
+		m_session->ResumeFromFocusLoss();
 	}
 }
 
@@ -1000,7 +734,7 @@ void MainWindow::outputWindow_mouseMoveEvent(QMouseEvent* ev)
 
 void MainWindow::outputWindow_mousePressEvent(QMouseEvent* ev)
 {
-	m_qtMouseInputProvider->OnMousePress(ev->button());
+	m_session->GetMouseInputProvider()->OnMousePress(ev->button());
 	if(m_core->HasTouchListener() && (ev->button() == Qt::LeftButton))
 	{
 		auto gsHandler = m_core->GetVideoHandler();
@@ -1028,7 +762,7 @@ void MainWindow::outputWindow_mousePressEvent(QMouseEvent* ev)
 
 void MainWindow::outputWindow_mouseReleaseEvent(QMouseEvent* ev)
 {
-	m_qtMouseInputProvider->OnMouseRelease(ev->button());
+	m_session->GetMouseInputProvider()->OnMouseRelease(ev->button());
 	if(m_core->HasTouchListener())
 	{
 		m_core->ReleaseScreenPosition();
@@ -1171,33 +905,8 @@ void MainWindow::on_actionPause_when_focus_is_lost_triggered(bool checked)
 
 void MainWindow::on_actionReset_triggered()
 {
-	try
-	{
-		if(!m_lastOpenCommand.path.empty())
-		{
-			switch(m_lastOpenCommand.type)
-			{
-			case BootType::CD:
-				BootCDROM();
-				break;
-			case BootType::ELF:
-				BootElf(m_lastOpenCommand.path);
-				break;
-			case BootType::ARCADE:
-				BootArcadeMachine(m_lastOpenCommand.path);
-				break;
-			default:
-				assert(false);
-				break;
-			}
-		}
-	}
-	catch(const std::exception& e)
-	{
-		QMessageBox messageBox;
-		messageBox.critical(nullptr, "Error", e.what());
-		messageBox.show();
-	}
+	if(!m_session->CanReset()) return;
+	FinishBoot(m_session->Reset());
 }
 
 void MainWindow::on_actionMemory_Card_Manager_triggered()
@@ -1214,10 +923,10 @@ void MainWindow::on_actionVFS_Manager_triggered()
 
 void MainWindow::on_actionController_Manager_triggered()
 {
-	auto padHandler = static_cast<CPH_GenericInput*>(m_core->GetInputHandler());
-	if(!padHandler) return;
+	auto bindingManager = m_session->GetBindingManager();
+	if(!bindingManager) return;
 
-	ControllerConfigDialog ccd(&padHandler->GetBindingManager(), m_qtKeyInputProvider.get(), m_qtMouseInputProvider.get(), m_gamepadInputProvider.get(), this);
+	ControllerConfigDialog ccd(bindingManager, m_session->GetKeyInputProvider(), m_session->GetMouseInputProvider(), m_session->GetGamepadInputProvider(), this);
 	ccd.exec();
 }
 
@@ -1241,10 +950,10 @@ void MainWindow::UpdateGSHandlerLabel()
 	switch(gs_index)
 	{
 	default:
-	case SettingsDialog::GS_HANDLERS::OPENGL:
+	case GS_HANDLER_OPENGL:
 		m_gsLabel->setText("OpenGL");
 		break;
-	case SettingsDialog::GS_HANDLERS::VULKAN:
+	case GS_HANDLER_VULKAN:
 		m_gsLabel->setText("Vulkan");
 		break;
 	}
@@ -1256,43 +965,43 @@ void MainWindow::UpdateGSHandlerLabel()
 
 void MainWindow::SetupBootableView()
 {
-	auto showEmu = std::bind(&QStackedWidget::setCurrentIndex, ui->stackedWidget, 1);
 	QBootablesView* bootablesView = ui->bootablesView;
-
 	bootablesView->AddMsgLabel(m_msgLabel);
+	bootablesView->SetupActions(
+	    [this](const BootablesDb::Bootable& bootable) { BootBootable(bootable); },
+	    [this](const BootablesDb::Bootable& bootable) { EditBootableSettings(bootable); });
+}
 
-	QBootablesView::BootCallback bootGameCallback = [&, showEmu](const BootablesDb::Bootable& bootable) {
-		try
-		{
-			switch(bootable.bootableType)
-			{
-			case BootableUtils::PS2_DISC:
-				LoadCDROM(bootable.path);
-				BootCDROM();
-				break;
-			case BootableUtils::PS2_ELF:
-				BootElf(bootable.path);
-				break;
-			case BootableUtils::PS2_ARCADE:
-				BootArcadeMachine(bootable.path);
-				break;
-			default:
-				QMessageBox messageBox;
-				QString invalid("Invalid File Format.");
-				messageBox.critical(this, this->windowTitle(), invalid);
-				messageBox.show();
-				break;
-			}
-			showEmu();
-		}
-		catch(const std::exception& e)
-		{
-			QMessageBox messageBox;
-			messageBox.critical(nullptr, "Error", e.what());
-			messageBox.show();
-		}
-	};
-	bootablesView->SetupActions(bootGameCallback);
+void MainWindow::BootBootable(const BootablesDb::Bootable& bootable)
+{
+	bool succeeded = false;
+	switch(bootable.bootableType)
+	{
+	case BootableUtils::PS2_DISC:
+		succeeded = BootDisc(bootable.path);
+		break;
+	case BootableUtils::PS2_ELF:
+		succeeded = BootElf(bootable.path);
+		break;
+	case BootableUtils::PS2_ARCADE:
+		succeeded = BootArcadeMachine(bootable.path);
+		break;
+	default:
+		QMessageBox::critical(this, windowTitle(), tr("Invalid File Format."));
+		break;
+	}
+	if(succeeded) ui->stackedWidget->setCurrentIndex(1);
+}
+
+void MainWindow::EditBootableSettings(const BootablesDb::Bootable& bootable)
+{
+	std::string gameId;
+	if(!BootableUtils::TryGetGameId(bootable.path, &gameId))
+	{
+		QMessageBox::warning(this, tr("Game Settings"), tr("Could not find out which game '%1' is.").arg(PathToQString(bootable.path)));
+		return;
+	}
+	EditGameSettings(gameId, QString::fromStdString(bootable.title));
 }
 
 void MainWindow::SetupDebugger()

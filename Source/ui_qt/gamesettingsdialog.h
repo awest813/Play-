@@ -6,32 +6,34 @@
 #include "core/Settings.h"
 
 class QCheckBox;
+class QGridLayout;
+class SettingEditor;
 
-//Edits the running game's overrides of the settings with game scope
-//(overhaul plan step 1.5). Built from Play::Settings::GetAll(), so a new
-//setting with game scope shows up here without changes.
+//Edits a game's overrides of the settings with game scope, whether that game
+//is running or not. Built from Play::Settings::GetAll(), so a new setting
+//with game scope shows up here without changes.
 class GameSettingsDialog : public QDialog
 {
 	Q_OBJECT
 
 public:
-	explicit GameSettingsDialog(const std::string& gameId, QWidget* parent = nullptr);
+	//The id is the game's executable name (such as SLUS_203.12;1); the title
+	//is for the user.
+	GameSettingsDialog(const std::string& gameId, const QString& title, QWidget* parent = nullptr);
 
 	void accept() override;
 
 private:
 	struct ROW
 	{
-		const Play::Settings::DESCRIPTION* description = nullptr;
 		QCheckBox* override = nullptr;
-		QWidget* editor = nullptr;
+		SettingEditor* editor = nullptr;
 	};
 
-	void AddRow(const Play::Settings::DESCRIPTION&);
-	void ShowGlobalValue(ROW&);
-	void ShowValue(ROW&, int32);
-	int32 GetValue(const ROW&) const;
+	void AddRow(QGridLayout*, const Play::Settings::DESCRIPTION&);
+	static void ShowGlobalValue(const ROW&);
 	void ClearOverrides();
 
+	Play::Settings::CGameOverrides m_overrides;
 	std::vector<ROW> m_rows;
 };

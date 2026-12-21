@@ -2469,6 +2469,24 @@ Framework::CBitmap CGSHandler::GetScreenshot()
 	throw std::runtime_error("Screenshot feature is not implemented in current backend.");
 }
 
+Framework::CBitmap CGSHandler::CaptureScreenshot()
+{
+	Framework::CBitmap result;
+	if(!m_gsThreaded) return result;
+	SendGSCall(
+	    [&]() {
+		    try
+		    {
+			    result = GetScreenshot();
+		    }
+		    catch(const std::exception&)
+		    {
+		    }
+	    },
+	    true);
+	return result;
+}
+
 Framework::CBitmap CGSHandler::GetPresentedImage()
 {
 	return Framework::CBitmap();

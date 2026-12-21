@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -133,13 +134,41 @@ namespace Play
 			const char* label;
 		};
 
+		//The pages of a settings screen, in order.
+		enum class PAGE
+		{
+			NONE, //Not for settings screens: set some other way.
+			GENERAL,
+			EMULATION,
+			VIDEO,
+			AUDIO,
+			STORAGE,
+			ARCADE,
+		};
+		const std::vector<PAGE>& GetPages(); //All but NONE
+		const char* GetPageLabel(PAGE);
+
+		//The platforms a setting does something on.
+		enum class PLATFORMS
+		{
+			ALL,
+			DESKTOP,     //Windows, macOS and Linux
+			NOT_DESKTOP, //Android, iOS, the web and libretro
+		};
+
 		//What a settings screen needs to show a setting.
 		struct DESCRIPTION
 		{
 			const char* key;
 			TYPE type;
 			SCOPE scope;
+			PAGE page;
 			const char* label;
+			//A sentence or two on what it does; empty if the label says it all.
+			const char* help;
+			PLATFORMS platforms = PLATFORMS::ALL;
+			//A path to a file rather than a directory. An empty one is valid.
+			bool isFile = false;
 			//An integer that takes one of these values, shown as a list...
 			std::vector<CHOICE> choices;
 			//...or any value in this range, by steps of `step`.
@@ -188,12 +217,45 @@ namespace Play
 		//throw for an unknown key or one of another type.
 		bool GetGlobalBoolean(const char* key);
 		int32 GetGlobalInteger(const char* key);
+		fs::path GetGlobalPath(const char* key);
 		void SetGlobalBoolean(const char* key, bool);
 		void SetGlobalInteger(const char* key, int32);
+		void SetGlobalPath(const char* key, const fs::path&);
 		std::optional<bool> GetGameOverrideBoolean(const char* key);
 		std::optional<int32> GetGameOverrideInteger(const char* key);
 		void SetGameOverrideBoolean(const char* key, bool);
 		void SetGameOverrideInteger(const char* key, int32);
+
+		//The overrides of any game, running or not, for a screen that edits
+		//them. Changes stay in this object until Save(), which writes the
+		//game's file and, if that game is the current one, applies them.
+		//Setters throw as Set*Override do.
+		class CGameOverrides
+		{
+		public:
+			//Reads the game's file. Throws if the id is empty.
+			explicit CGameOverrides(const std::string& gameId);
+			~CGameOverrides();
+
+			CGameOverrides(const CGameOverrides&) = delete;
+			CGameOverrides& operator=(const CGameOverrides&) = delete;
+
+			const std::string& GetGameId() const;
+			bool IsEmpty() const;
+			std::optional<bool> GetBoolean(const char* key) const;
+			std::optional<int32> GetInteger(const char* key) const;
+			void SetBoolean(const char* key, bool);
+			void SetInteger(const char* key, int32);
+			void Clear(const char* key);
+			//Throws if the file can't be written.
+			void Save();
+			//The file's contents, as Save() writes them.
+			std::string GetText() const;
+
+		private:
+			struct STATE;
+			std::unique_ptr<STATE> m_state;
+		};
 
 		fs::path GetGameSettingsPath(const std::string& gameId);
 		//A file name for things kept per game: the id with only safe

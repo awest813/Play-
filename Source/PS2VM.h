@@ -161,7 +161,7 @@ private:
 	void ResetVM();
 	void DestroyVM();
 
-	void SaveVMStateImpl(Framework::CStream&);
+	void SaveVMStateImpl(Framework::CStream&, bool withThumbnail);
 	void LoadVMStateImpl(Framework::CStream&);
 
 	void SaveVmTimingState(Framework::CZipArchiveWriter&);

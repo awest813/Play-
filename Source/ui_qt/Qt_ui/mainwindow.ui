@@ -116,6 +116,7 @@
     </widget>
     <addaction name="menuSave_States"/>
     <addaction name="menuLoad_States"/>
+    <addaction name="actionSave_State_Manager"/>
     <addaction name="separator"/>
     <addaction name="actionPause_Resume"/>
     <addaction name="actionPause_when_focus_is_lost"/>
@@ -179,6 +180,14 @@
   <action name="action_save_Slot_1_Empty">
    <property name="text">
     <string>Save Slot 1 - Empty</string>
+   </property>
+  </action>
+  <action name="actionSave_State_Manager">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Save State Manager...</string>
    </property>
   </action>
   <action name="actionPause_Resume">

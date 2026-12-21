@@ -47,6 +47,11 @@ those keys edit the same global values.
 | `HOST_DIRECTORY` | `ps2.host.directory.v2` | `vfs/host` | global |
 | `MC0_DIRECTORY` | `ps2.mc0.directory.v2` | `vfs/mc0` | global |
 | `MC1_DIRECTORY` | `ps2.mc1.directory.v2` | `vfs/mc1` | global |
+| `HDD_DIRECTORY` | `ps2.hdd.directory` | `vfs/hdd` | global |
+| `DISC_IMAGE_PATH` | `ps2.cdrom0.path.v2` | none | global |
+| `BIOS_MODE` | `ps2.bios.mode` | 0 (built-in) | game |
+| `BIOS_DIRECTORY` | `ps2.bios.directory` | `bios` | global |
+| `BIOS_IMAGE_PATH` | `ps2.bios.image` | none | global |
 
 `RESOLUTION_FACTOR` applies to both the OpenGL and the Vulkan renderers. Its key
 keeps the `opengl` name so existing configuration files still work. The two
@@ -62,11 +67,6 @@ renderers upscale differently:
   elsewhere and then copied or textured into it: those keep the console's
   resolution. Lines stay one pixel wide. Vulkan's factor is also limited by
   the device's largest viewport (8x on most GPUs).
-| `HDD_DIRECTORY` | `ps2.hdd.directory` | `vfs/hdd` | global |
-| `DISC_IMAGE_PATH` | `ps2.cdrom0.path.v2` | none | global |
-| `BIOS_MODE` | `ps2.bios.mode` | 0 (built-in) | game |
-| `BIOS_DIRECTORY` | `ps2.bios.directory` | `bios` | global |
-| `BIOS_IMAGE_PATH` | `ps2.bios.image` | none | global |
 
 A path's default is relative to the app's base path. `RegisterAll()` touches
 no files; `PrepareDirectories()`, which the machine calls when it is
@@ -104,22 +104,30 @@ line). Keys this build does not know are kept when the file is saved.
 
 ## Settings screens
 
-Each setting carries what a screen needs to show it: a label, and for an
-integer either a list of choices (`SYSTEM_LANGUAGE`, `RESOLUTION_FACTOR`) or
-a range and a step (`SPU_BLOCK_COUNT`). `Find(key)` and the key-based
-functions (`GetGlobalBoolean`, `GetGameOverrideInteger`,
-`SetGameOverrideBoolean` and so on) let a screen work from `GetAll()`
-without naming each setting.
+Each setting carries what a screen needs to show it: a label, a longer help
+text, the page it belongs on (`GetPages()` lists them in order), the platforms
+it matters on, and for an integer either a list of choices
+(`SYSTEM_LANGUAGE`, `RESOLUTION_FACTOR`) or a range and a step
+(`SPU_BLOCK_COUNT`). `Find(key)` and the key-based functions
+(`GetGlobalBoolean`, `SetGlobalPath` and so on) let a screen work from
+`GetAll()` without naming each setting. `CGameOverrides` edits the overrides
+of any game, running or not.
 
-Qt's **Options > Settings for This Game...**, enabled while a game runs,
-is built that way: every setting with game scope, each with a box to give
-the game its own value. Unticked rows show the global value. A new setting
-with game scope appears there without changes to the dialog.
+Qt builds both its screens that way, with one control per setting
+(`Source/ui_qt/SettingEditor`):
+
+- **Options > Settings...** has a page for each `PAGE`, editing the global
+  values. The renderer, the Vulkan device and the preferences only Qt has are
+  added by hand.
+- **Settings for This Game...**, in the Options menu while a game runs and in
+  the library's context menu, has every setting with game scope, each with a
+  box to give the game its own value. Unticked rows show the global value.
+
+A new setting appears in them without changes to the dialogs. A setting with
+`PAGE::NONE` appears in neither. `PlayQtTests` checks this.
 
 ## Still to do
 
-- Qt's settings screen still edits the non-path settings through
-  `CAppConfig` with the same keys.
 - Frontend-only preferences (UI, input bindings) stay in each frontend.
 - Android, iOS and the web have no per-game settings screen yet; the
   registry's descriptions are there for one.

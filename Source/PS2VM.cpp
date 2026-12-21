@@ -18,6 +18,7 @@
 #include "StdStream.h"
 #include "StdStreamUtils.h"
 #include "states/MemoryStateFile.h"
+#include "states/StateInfo.h"
 #include "states/StateManifest.h"
 #include "zip/ZipArchiveWriter.h"
 #include "zip/ZipArchiveReader.h"
@@ -644,7 +645,9 @@ bool CPS2VM::SaveStateToStream(Framework::CStream& stream)
 	m_lastStateError.clear();
 	try
 	{
-		SaveVMStateImpl(stream);
+		//No thumbnail: hosts that use streams (libretro) save often, and
+		//expect states of a steady size.
+		SaveVMStateImpl(stream, false);
 		return true;
 	}
 	catch(const std::exception& exception)
@@ -685,7 +688,7 @@ bool CPS2VM::SaveVMState(const fs::path& statePath)
 	try
 	{
 		auto stateStream = Framework::CreateOutputStdStream(statePath.native());
-		SaveVMStateImpl(stateStream);
+		SaveVMStateImpl(stateStream, true);
 	}
 	catch(const std::exception& exception)
 	{
@@ -725,7 +728,7 @@ bool CPS2VM::LoadVMState(const fs::path& statePath)
 	return true;
 }
 
-void CPS2VM::SaveVMStateImpl(Framework::CStream& stream)
+void CPS2VM::SaveVMStateImpl(Framework::CStream& stream, bool withThumbnail)
 {
 	if(!m_ee->m_gs)
 	{
@@ -738,6 +741,12 @@ void CPS2VM::SaveVMStateImpl(Framework::CStream& stream)
 	m_iop->SaveState(archive);
 	m_ee->m_gs->SaveState(archive);
 	SaveVmTimingState(archive);
+	if(withThumbnail)
+	{
+		auto picture = m_ee->m_gs->CaptureScreenshot();
+		auto thumbnail = StateInfo::MakeThumbnail(picture, Play::Settings::Get(Play::Settings::WIDESCREEN));
+		if(!thumbnail.IsEmpty()) StateInfo::WriteThumbnail(archive, thumbnail);
+	}
 	archive.Write(stream);
 }
 

@@ -1972,19 +1972,12 @@ Framework::CBitmap CGSH_Vulkan::GetScreenshot()
 	const auto& layer = m_lastDisplayInfo.layers[layerIndex];
 	if((layer.width == 0) || (layer.height == 0)) return Framework::CBitmap();
 
-	auto toBitmapPixel32 = [](uint32 pixel) {
-		uint32 r = (pixel >> 0) & 0xFF;
-		uint32 g = (pixel >> 8) & 0xFF;
-		uint32 b = (pixel >> 16) & 0xFF;
-		uint32 a = (pixel >> 24) & 0xFF;
-		return b | (g << 8) | (r << 16) | (a << 24);
-	};
-	auto toBitmapPixel16 = [](uint32 pixel) {
+	auto toRgba32 = [](uint32 pixel) {
 		uint32 r = ((pixel >> 0) & 0x1F) << 3;
 		uint32 g = ((pixel >> 5) & 0x1F) << 3;
 		uint32 b = ((pixel >> 10) & 0x1F) << 3;
 		uint32 a = (pixel & 0x8000) ? 0xFF : 0;
-		return b | (g << 8) | (r << 16) | (a << 24);
+		return r | (g << 8) | (b << 16) | (a << 24);
 	};
 	bool is16Bits = (layer.psm == PSMCT16) || (layer.psm == PSMCT16S);
 
@@ -2002,7 +1995,7 @@ Framework::CBitmap CGSH_Vulkan::GetScreenshot()
 			for(uint32 x = 0; x < width; x++)
 			{
 				uint32 pixel = pixels[x + (y * displaySource.width)];
-				*(bitmapPixels++) = is16Bits ? toBitmapPixel16(pixel) : toBitmapPixel32(pixel);
+				*(bitmapPixels++) = is16Bits ? toRgba32(pixel) : pixel;
 			}
 		}
 		return bitmap;
@@ -2015,18 +2008,30 @@ Framework::CBitmap CGSH_Vulkan::GetScreenshot()
 	m_context->memoryBuffer.Read(m_context->queue, m_context->commandBufferPool,
 	                             m_context->physicalDeviceMemoryProperties, ram.data());
 	uint32 bufWidth = std::max<uint32>(layer.bufWidth / 64, 1);
+	Framework::CBitmap bitmap;
 	switch(layer.psm)
 	{
 	case PSMCT32:
 	case PSMCT24:
-		return ReadImage32<CGsPixelFormats::CPixelIndexorPSMCT32>(ram.data(), layer.bufPtr, bufWidth, layer.width, layer.height);
+		bitmap = ReadImage32<CGsPixelFormats::CPixelIndexorPSMCT32>(ram.data(), layer.bufPtr, bufWidth, layer.width, layer.height);
+		break;
 	case PSMCT16:
-		return ReadImage16<CGsPixelFormats::CPixelIndexorPSMCT16>(ram.data(), layer.bufPtr, bufWidth, layer.width, layer.height);
+		bitmap = ReadImage16<CGsPixelFormats::CPixelIndexorPSMCT16>(ram.data(), layer.bufPtr, bufWidth, layer.width, layer.height);
+		break;
 	case PSMCT16S:
-		return ReadImage16<CGsPixelFormats::CPixelIndexorPSMCT16S>(ram.data(), layer.bufPtr, bufWidth, layer.width, layer.height);
+		bitmap = ReadImage16<CGsPixelFormats::CPixelIndexorPSMCT16S>(ram.data(), layer.bufPtr, bufWidth, layer.width, layer.height);
+		break;
 	default:
-		return Framework::CBitmap();
+		return bitmap;
 	}
+	//ReadImage puts blue first, for the debugger's textures
+	auto pixels = reinterpret_cast<uint32*>(bitmap.GetPixels());
+	for(uint32 i = 0; i < layer.width * layer.height; i++)
+	{
+		uint32 pixel = pixels[i];
+		pixels[i] = (pixel & 0xFF00FF00) | ((pixel >> 16) & 0xFF) | ((pixel & 0xFF) << 16);
+	}
+	return bitmap;
 }
 
 bool CGSH_Vulkan::GetDepthTestingEnabled() const

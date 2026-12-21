@@ -24,7 +24,7 @@ public:
 
 	using BootCallback = std::function<void(const BootablesDb::Bootable&)>;
 
-	void SetupActions(BootCallback);
+	void SetupActions(BootCallback bootCallback, BootCallback settingsCallback);
 	void AddMsgLabel(ElidedLabel*);
 	bool IsProcessing();
 

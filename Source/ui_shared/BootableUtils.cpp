@@ -2,6 +2,7 @@
 #include <cstring>
 #include "BootableUtils.h"
 #include "DiskUtils.h"
+#include "PathUtils.h"
 
 bool BootableUtils::IsBootableExecutablePath(const fs::path& filePath)
 {
@@ -56,4 +57,22 @@ BootableUtils::BOOTABLE_TYPE BootableUtils::GetBootableType(const fs::path& file
 		}
 	}
 	return BootableUtils::BOOTABLE_TYPE::UNKNOWN;
+}
+
+bool BootableUtils::TryGetGameId(const fs::path& filePath, std::string* gameId)
+{
+	if(IsBootableExecutablePath(filePath))
+	{
+		(*gameId) = Framework::PathUtils::GetNativeStringFromPath(filePath.filename());
+		return true;
+	}
+	if(!IsBootableDiscImagePath(filePath)) return false;
+	try
+	{
+		return DiskUtils::TryGetBootExecutableName(filePath, gameId);
+	}
+	catch(const std::exception&)
+	{
+		return false;
+	}
 }

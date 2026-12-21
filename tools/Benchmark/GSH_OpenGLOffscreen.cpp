@@ -193,8 +193,8 @@ Framework::CBitmap CGSH_OpenGLOffscreen::GetPresentedImage()
 	glReadPixels(0, 0, m_targetWidth, m_targetHeight, GL_RGBA, GL_UNSIGNED_BYTE, bitmap.GetPixels());
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-	//OpenGL rows go bottom up and pixels are R8G8B8A8; bitmaps go top down in
-	//B8G8R8A8. A window shows the result as opaque.
+	//OpenGL rows go bottom up; bitmaps go top down. A window shows the result
+	//as opaque.
 	auto pixels = reinterpret_cast<uint32*>(bitmap.GetPixels());
 	for(uint32 y = 0; y < m_targetHeight / 2; y++)
 	{
@@ -203,11 +203,7 @@ Framework::CBitmap CGSH_OpenGLOffscreen::GetPresentedImage()
 	}
 	for(uint32 i = 0; i < m_targetWidth * m_targetHeight; i++)
 	{
-		uint32 pixel = pixels[i];
-		uint32 r = (pixel >> 0) & 0xFF;
-		uint32 g = (pixel >> 8) & 0xFF;
-		uint32 b = (pixel >> 16) & 0xFF;
-		pixels[i] = b | (g << 8) | (r << 16) | 0xFF000000;
+		pixels[i] |= 0xFF000000;
 	}
 	return bitmap;
 }

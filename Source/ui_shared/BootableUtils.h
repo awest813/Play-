@@ -20,4 +20,9 @@ namespace BootableUtils
 	bool IsBootableArcadeDefPath(const fs::path&);
 
 	BOOTABLE_TYPE GetBootableType(const fs::path&);
+
+	//The id Play::Settings keeps the program's overrides under: the name its
+	//executable has once it runs. False for arcade machines, and for files
+	//that can't be read.
+	bool TryGetGameId(const fs::path&, std::string*);
 }

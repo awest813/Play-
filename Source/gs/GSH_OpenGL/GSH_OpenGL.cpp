@@ -2322,13 +2322,7 @@ Framework::CBitmap CGSH_OpenGL::GetScreenshot()
 	m_validGlState &= ~GLSTATE_FRAMEBUFFER;
 	CHECKGLERROR();
 
-	//Row 0 is the picture's top line, as in the bitmap. RGBA to BGRA.
-	auto pixels = reinterpret_cast<uint32*>(bitmap.GetPixels());
-	for(uint32 i = 0; i < width * height; i++)
-	{
-		uint32 pixel = pixels[i];
-		pixels[i] = (pixel & 0xFF00FF00) | ((pixel >> 16) & 0xFF) | ((pixel & 0xFF) << 16);
-	}
+	//Row 0 is the picture's top line, as in the bitmap.
 	return bitmap;
 }
 

@@ -966,9 +966,16 @@ public:
 	DISPLAY_RECT GetDisplayRect(uint64) const;
 	DISPLAY_INFO GetCurrentDisplayInfo();
 
+	//The picture shown at the last flip, 32 bits a pixel. Red comes first in
+	//memory, as CBitmap's pixel functions and CBMP have it. Call on the GS
+	//thread.
 	virtual Framework::CBitmap GetScreenshot();
+	//The same, for callers on another thread, which wait for it. Empty if
+	//nothing is displayed, if the renderer can't take one, or if the host
+	//runs the GS (it may be the one waiting).
+	Framework::CBitmap CaptureScreenshot();
 	//What the last presentation drew into the window, for renderers that can
-	//present off screen (empty otherwise). Call on the GS thread.
+	//present off screen (empty otherwise). As GetScreenshot.
 	virtual Framework::CBitmap GetPresentedImage();
 
 	void SendGSCall(CMailBox::FunctionType&&);

@@ -3,6 +3,9 @@
 renderer that can present off screen here: where the picture lands for each
 aspect ratio and scaling option.
 
+Also checks the colours of the presented window and of a screenshot against
+those the program draws.
+
 The program must display a full 640x448 picture with no black at its edges
 (gs_scenes does), so the picture's bounds are those of its non-black pixels.
 
@@ -33,6 +36,20 @@ CASES = [
 	("integer scaling, square pixels", (2000, 1400),
 	 ["renderer.presentation.integerscaling=true", "renderer.presentation.aspect=1"], (40, 28, 1960, 1372)),
 ]
+
+
+# gs_scenes clears its picture to this, and draws nothing in this corner. Red and
+# blue differ, so swapping them shows.
+CORNER = (2, 2)
+CORNER_COLOUR = (20, 20, 40)
+
+
+def check_colour(renderer, name, colour):
+	# Scaling and blending round
+	if all(abs(found - expected) <= 2 for found, expected in zip(colour, CORNER_COLOUR)):
+		return True
+	print("%s, %s: the corner is %s, not %s" % (renderer, name, colour, CORNER_COLOUR))
+	return False
 
 
 def read_bmp(path):
@@ -67,10 +84,11 @@ def bounds(rows):
 	return (min(xs), ys[0], max(xs) + 1, ys[-1] + 1)
 
 
-def present(playbench, program, flip, renderer, window, settings, path):
+def present(playbench, program, flip, renderer, window, settings, path, screenshot):
 	"""The presented window, or None when the renderer can't run here."""
 	command = [playbench, "--warmup", "0", "--frames", str(flip + 2), "--gs", renderer,
-	           "--gs-ram-hash", str(flip), "--present", "%dx%d" % window, "--present-capture", path]
+	           "--gs-ram-hash", str(flip), "--present", "%dx%d" % window, "--present-capture", path,
+	           "--screenshot", screenshot]
 	for setting in settings:
 		command += ["--setting", setting]
 	command.append(program)
@@ -93,7 +111,8 @@ def main():
 		for renderer in RENDERERS:
 			for name, window, settings, expected in CASES:
 				path = os.path.join(tmp, "%s.bmp" % renderer)
-				image = present(playbench, program, flip, renderer, window, settings, path)
+				screenshot = os.path.join(tmp, "%s-screenshot.bmp" % renderer)
+				image = present(playbench, program, flip, renderer, window, settings, path, screenshot)
 				if image is None:
 					print("%s: can't run here, skipped" % renderer)
 					break
@@ -104,6 +123,10 @@ def main():
 					success = False
 				elif found != expected:
 					print("%s, %s: the picture is at %s, not %s" % (renderer, name, found, expected))
+					success = False
+				elif not check_colour(renderer, name, rows[expected[1] + CORNER[1]][expected[0] + CORNER[0]]):
+					success = False
+				if not check_colour(renderer, name + " screenshot", read_bmp(screenshot)[2][CORNER[1]][CORNER[0]]):
 					success = False
 			else:
 				ran.append(renderer)

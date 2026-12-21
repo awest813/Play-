@@ -230,7 +230,7 @@ The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in:
 
 | # | Work |
 |---|---|
-| 7.1 | **Qt:** split `mainwindow.cpp` into a library view, a session controller and settings pages built from the typed settings registry (1.5). Add per-game settings UI, a save-state manager with thumbnails, and a controller-mapping UI on top of SDL3. |
+| 7.1 | ✅ **Done.** **Qt:** split `mainwindow.cpp` into a library view, a session controller and settings pages built from the typed settings registry (1.5). Add per-game settings UI, a save-state manager with thumbnails, and a controller-mapping UI on top of SDL3. Done: `SessionController` owns the machine, input, audio and save states; `mainwindow.cpp` keeps the window and menus. The global and per-game settings screens are built from the registry, and a game's settings can be edited from the library without running it (`docs/SETTINGS.md`). The save-state manager shows each slot's picture (`docs/SAVE_STATES.md`). The controller dialog, on SDL3 since 6.3, now highlights the controls being pressed and follows gamepads as they come and go. The frontend is a library with headless tests (`PlayQtTests`, on Linux). Found on the way: screenshots were saved with red and blue swapped by both renderers; fixed, and `CheckPresentation.py` now checks a colour. |
 | 7.2 | **libretro:** bring core options up to the full settings registry, add a Vulkan hardware-render path, and support save states through v2 |
 | 7.3 | **Web player:** remove its threading special cases (they become the norm after 1.3), and add OPFS-backed save storage |
 | 7.4 | **Android/iOS:** share library scanning and the settings schema through `PlayCore`, and retire `UiDesign.md` in favour of current design notes |

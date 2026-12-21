@@ -611,6 +611,8 @@ set(COMMON_SRC_FILES
 	core/Core.h
 	core/Settings.cpp
 	core/Settings.h
+	states/StateInfo.cpp
+	states/StateInfo.h
 	states/StateManifest.cpp
 	states/StateManifest.h
 	states/XmlStateFile.cpp

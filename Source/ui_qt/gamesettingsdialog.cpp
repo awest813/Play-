@@ -1,20 +1,22 @@
 #include "gamesettingsdialog.h"
 #include <QCheckBox>
-#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QSpinBox>
+#include <QScrollArea>
+#include <QTabWidget>
 #include <QVBoxLayout>
+#include "SettingEditor.h"
 
 using namespace Play;
 
-GameSettingsDialog::GameSettingsDialog(const std::string& gameId, QWidget* parent)
+GameSettingsDialog::GameSettingsDialog(const std::string& gameId, const QString& title, QWidget* parent)
     : QDialog(parent)
+    , m_overrides(gameId)
 {
-	setWindowTitle(tr("Settings for %1").arg(QString::fromStdString(gameId)));
+	setWindowTitle(tr("Settings for %1").arg(title));
 
 	auto layout = new QVBoxLayout(this);
 	auto explanation = new QLabel(tr("Tick a setting to give this game its own value. "
@@ -23,137 +25,103 @@ GameSettingsDialog::GameSettingsDialog(const std::string& gameId, QWidget* paren
 	explanation->setWordWrap(true);
 	layout->addWidget(explanation);
 
-	auto grid = new QGridLayout();
-	layout->addLayout(grid);
-	for(const auto& description : Settings::GetAll())
+	auto tabs = new QTabWidget(this);
+	layout->addWidget(tabs, 1);
+	for(auto page : Settings::GetPages())
 	{
-		if(description.scope != Settings::SCOPE::GAME) continue;
-		//Path settings are global for now (see docs/SETTINGS.md).
-		if(description.type == Settings::TYPE::PATH) continue;
-		AddRow(description);
-	}
-	for(int rowIndex = 0; rowIndex < static_cast<int>(m_rows.size()); rowIndex++)
-	{
-		grid->addWidget(m_rows[rowIndex].override, rowIndex, 0);
-		grid->addWidget(m_rows[rowIndex].editor, rowIndex, 1);
+		auto content = new QWidget();
+		auto grid = new QGridLayout(content);
+		auto firstRow = m_rows.size();
+		for(const auto& description : Settings::GetAll())
+		{
+			if(description.page != page) continue;
+			if(description.scope != Settings::SCOPE::GAME) continue;
+			if(description.platforms == Settings::PLATFORMS::NOT_DESKTOP) continue;
+			//Path settings are global for now (see docs/SETTINGS.md).
+			if(description.type == Settings::TYPE::PATH) continue;
+			AddRow(grid, description);
+		}
+		if(m_rows.size() == firstRow)
+		{
+			delete content;
+			continue;
+		}
+		grid->setRowStretch(grid->rowCount(), 1);
+		grid->setColumnStretch(1, 1);
+		auto scrollArea = new QScrollArea(tabs);
+		scrollArea->setWidgetResizable(true);
+		scrollArea->setWidget(content);
+		tabs->addTab(scrollArea, tr(Settings::GetPageLabel(page)));
 	}
 
 	auto buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults, this);
-	buttons->button(QDialogButtonBox::RestoreDefaults)->setText(tr("Use Global Settings"));
+	auto clearButton = buttons->button(QDialogButtonBox::RestoreDefaults);
+	clearButton->setText(tr("Use Global Settings"));
 	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-	connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this, &GameSettingsDialog::ClearOverrides);
+	connect(clearButton, &QPushButton::clicked, this, &GameSettingsDialog::ClearOverrides);
 	layout->addWidget(buttons);
+	resize(640, 480);
 }
 
-void GameSettingsDialog::AddRow(const Settings::DESCRIPTION& description)
+void GameSettingsDialog::AddRow(QGridLayout* grid, const Settings::DESCRIPTION& description)
 {
-	ROW row;
-	row.description = &description;
-	row.override = new QCheckBox(tr(description.label), this);
-	if(description.type == Settings::TYPE::BOOLEAN)
-	{
-		row.editor = new QCheckBox(tr("On"), this);
-	}
-	else if(!description.choices.empty())
-	{
-		auto comboBox = new QComboBox(this);
-		for(const auto& choice : description.choices)
-		{
-			comboBox->addItem(tr(choice.label), choice.value);
-		}
-		row.editor = comboBox;
-	}
-	else
-	{
-		auto spinBox = new QSpinBox(this);
-		spinBox->setRange(description.minimum, description.maximum);
-		spinBox->setSingleStep(description.step);
-		row.editor = spinBox;
-	}
-
 	const char* key = description.key;
-	std::optional<int32> overrideValue;
+	ROW row;
+	row.override = new QCheckBox(tr(description.label), this);
+	row.override->setObjectName(QString("override.") + key);
+	row.override->setToolTip(tr(description.help));
+	row.editor = new SettingEditor(description, tr("On"), this);
+
+	std::optional<int32> value;
 	if(description.type == Settings::TYPE::BOOLEAN)
 	{
-		if(auto value = Settings::GetGameOverrideBoolean(key)) overrideValue = *value;
+		if(auto booleanValue = m_overrides.GetBoolean(key)) value = *booleanValue ? 1 : 0;
 	}
 	else
 	{
-		overrideValue = Settings::GetGameOverrideInteger(key);
+		value = m_overrides.GetInteger(key);
 	}
-	row.override->setChecked(overrideValue.has_value());
-	row.editor->setEnabled(overrideValue.has_value());
-	if(overrideValue)
+	row.override->setChecked(value.has_value());
+	row.editor->setEnabled(value.has_value());
+	if(value)
 	{
-		ShowValue(row, *overrideValue);
+		row.editor->SetValue(*value);
 	}
 	else
 	{
 		ShowGlobalValue(row);
 	}
 
-	auto rowIndex = m_rows.size();
-	connect(row.override, &QCheckBox::toggled, this, [this, rowIndex](bool checked) {
-		auto& row = m_rows[rowIndex];
+	connect(row.override, &QCheckBox::toggled, this, [row](bool checked) {
 		row.editor->setEnabled(checked);
 		//An override starts from the global value; without one, the global
 		//value is what applies.
 		if(!checked) ShowGlobalValue(row);
 	});
+
+	int rowIndex = grid->rowCount();
+	grid->addWidget(row.override, rowIndex, 0);
+	grid->addWidget(row.editor, rowIndex, 1);
 	m_rows.push_back(row);
 }
 
-void GameSettingsDialog::ShowGlobalValue(ROW& row)
+void GameSettingsDialog::ShowGlobalValue(const ROW& row)
 {
-	const char* key = row.description->key;
-	if(row.description->type == Settings::TYPE::BOOLEAN)
+	const auto& description = row.editor->GetDescription();
+	if(description.type == Settings::TYPE::BOOLEAN)
 	{
-		ShowValue(row, Settings::GetGlobalBoolean(key) ? 1 : 0);
+		row.editor->SetValue(Settings::GetGlobalBoolean(description.key) ? 1 : 0);
 	}
 	else
 	{
-		ShowValue(row, Settings::GetGlobalInteger(key));
+		row.editor->SetValue(Settings::GetGlobalInteger(description.key));
 	}
-}
-
-void GameSettingsDialog::ShowValue(ROW& row, int32 value)
-{
-	if(auto checkBox = qobject_cast<QCheckBox*>(row.editor))
-	{
-		checkBox->setChecked(value != 0);
-	}
-	else if(auto comboBox = qobject_cast<QComboBox*>(row.editor))
-	{
-		//A value that is not among the choices shows as the first one.
-		comboBox->setCurrentIndex(std::max(0, comboBox->findData(value)));
-	}
-	else if(auto spinBox = qobject_cast<QSpinBox*>(row.editor))
-	{
-		spinBox->setValue(value);
-	}
-}
-
-int32 GameSettingsDialog::GetValue(const ROW& row) const
-{
-	if(auto checkBox = qobject_cast<QCheckBox*>(row.editor))
-	{
-		return checkBox->isChecked() ? 1 : 0;
-	}
-	else if(auto comboBox = qobject_cast<QComboBox*>(row.editor))
-	{
-		return comboBox->currentData().toInt();
-	}
-	else if(auto spinBox = qobject_cast<QSpinBox*>(row.editor))
-	{
-		return spinBox->value();
-	}
-	return 0;
 }
 
 void GameSettingsDialog::ClearOverrides()
 {
-	for(auto& row : m_rows)
+	for(const auto& row : m_rows)
 	{
 		row.override->setChecked(false);
 	}
@@ -165,20 +133,21 @@ void GameSettingsDialog::accept()
 	{
 		for(const auto& row : m_rows)
 		{
-			const char* key = row.description->key;
+			const auto& description = row.editor->GetDescription();
 			if(!row.override->isChecked())
 			{
-				Settings::ClearGameOverride(key);
+				m_overrides.Clear(description.key);
 			}
-			else if(row.description->type == Settings::TYPE::BOOLEAN)
+			else if(description.type == Settings::TYPE::BOOLEAN)
 			{
-				Settings::SetGameOverrideBoolean(key, GetValue(row) != 0);
+				m_overrides.SetBoolean(description.key, row.editor->GetValue() != 0);
 			}
 			else
 			{
-				Settings::SetGameOverrideInteger(key, GetValue(row));
+				m_overrides.SetInteger(description.key, row.editor->GetValue());
 			}
 		}
+		m_overrides.Save();
 	}
 	catch(const std::exception& exception)
 	{

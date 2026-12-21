@@ -56,20 +56,12 @@ int main(int argc, char* argv[])
 
 	if(parser.isSet(cdrom_image_option))
 	{
-		try
-		{
-			w.BootCDROM();
-		}
-		catch(const std::exception& e)
-		{
-			printf("Error: %s\r\n", e.what());
-		}
+		w.BootLastDisc();
 	}
 	else if(parser.isSet(disc_image_option))
 	{
 		QString disc_image = parser.value(disc_image_option);
-		w.LoadCDROM(QStringToPath(disc_image));
-		w.BootCDROM();
+		w.BootDisc(QStringToPath(disc_image));
 	}
 	else if(parser.isSet(elf_image_option))
 	{
@@ -90,7 +82,7 @@ int main(int argc, char* argv[])
 	if(parser.isSet(load_state_option))
 	{
 		QString stateIndex = parser.value(load_state_option);
-		w.loadState(stateIndex.toInt());
+		w.LoadState(stateIndex.toUInt());
 	}
 
 #ifdef DEBUGGER_INCLUDED

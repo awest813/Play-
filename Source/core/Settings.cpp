@@ -4,6 +4,7 @@
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
 #include <toml.hpp>
 #include "AppConfig.h"
 #include "Log.h"
@@ -91,10 +92,57 @@ namespace
 	}
 
 	template <typename ValueType>
-	DESCRIPTION Describe(const SETTING<ValueType>& setting, TYPE type, const char* label,
-	                     std::vector<CHOICE> choices = {}, int32 minimum = 0, int32 maximum = 0, int32 step = 1)
+	DESCRIPTION Describe(PAGE page, const SETTING<ValueType>& setting, const char* label, const char* help)
 	{
-		return {setting.key, type, setting.scope, label, std::move(choices), minimum, maximum, step};
+		DESCRIPTION description = {};
+		description.key = setting.key;
+		if constexpr(std::is_same_v<ValueType, bool>)
+		{
+			description.type = TYPE::BOOLEAN;
+		}
+		else if constexpr(std::is_same_v<ValueType, int32>)
+		{
+			description.type = TYPE::INTEGER;
+		}
+		else
+		{
+			description.type = TYPE::PATH;
+		}
+		description.scope = setting.scope;
+		description.page = page;
+		description.label = label;
+		description.help = help;
+		description.step = 1;
+		return description;
+	}
+
+	DESCRIPTION DescribeChoice(PAGE page, const INTEGER_SETTING& setting, const char* label, const char* help, std::vector<CHOICE> choices)
+	{
+		auto description = Describe(page, setting, label, help);
+		description.choices = std::move(choices);
+		return description;
+	}
+
+	DESCRIPTION DescribeRange(PAGE page, const INTEGER_SETTING& setting, const char* label, const char* help, int32 minimum, int32 maximum, int32 step = 1)
+	{
+		auto description = Describe(page, setting, label, help);
+		description.minimum = minimum;
+		description.maximum = maximum;
+		description.step = step;
+		return description;
+	}
+
+	DESCRIPTION DescribeFile(PAGE page, const PATH_SETTING& setting, const char* label, const char* help)
+	{
+		auto description = Describe(page, setting, label, help);
+		description.isFile = true;
+		return description;
+	}
+
+	DESCRIPTION OnlyOn(PLATFORMS platforms, DESCRIPTION description)
+	{
+		description.platforms = platforms;
+		return description;
 	}
 
 	std::string SanitizeGameId(const std::string& gameId)
@@ -111,21 +159,50 @@ namespace
 		return result;
 	}
 
-	//Call with the game state's mutex held.
-	void SaveOverrides(const GAME_STATE& state)
+	std::string SerializeOverrides(const std::string& gameId, const toml::table& overrides)
 	{
-		auto path = GetGameSettingsPath(state.gameId);
+		std::ostringstream output;
+		output << "# Play! settings for " << gameId << "\n";
+		output << "# Each value here overrides the global setting of the same key while this game runs.\n";
+		toml::table root;
+		root.insert("settings", overrides);
+		output << root << "\n";
+		return output.str();
+	}
+
+	void SaveOverrides(const std::string& gameId, const toml::table& overrides)
+	{
+		auto path = GetGameSettingsPath(gameId);
 		Framework::PathUtils::EnsurePathExists(path.parent_path());
 		std::ofstream output(path, std::ios::binary | std::ios::trunc);
 		if(!output)
 		{
 			throw std::runtime_error(string_format("Cannot write '%s'.", path.string().c_str()));
 		}
-		output << "# Play! settings for " << state.gameId << "\n";
-		output << "# Each value here overrides the global setting of the same key while this game runs.\n";
-		toml::table root;
-		root.insert("settings", state.overrides);
-		output << root << "\n";
+		output << SerializeOverrides(gameId, overrides);
+		output.close();
+		if(!output)
+		{
+			throw std::runtime_error(string_format("Cannot write '%s'.", path.string().c_str()));
+		}
+	}
+
+	toml::table LoadOverrides(const std::string& gameId)
+	{
+		auto path = GetGameSettingsPath(gameId);
+		std::ifstream input(path, std::ios::binary);
+		if(!input) return {};
+		std::stringstream text;
+		text << input.rdbuf();
+		auto result = toml::parse(text.str());
+		if(!result)
+		{
+			CLog::GetInstance().Warn(LOG_NAME, "Ignoring '%s': %s.\r\n", path.string().c_str(),
+			                         std::string(result.error().description()).c_str());
+			return {};
+		}
+		auto settings = result.table()["settings"].as_table();
+		return settings ? *settings : toml::table();
 	}
 
 	const DESCRIPTION& FindChecked(const char* key, TYPE type)
@@ -142,14 +219,18 @@ namespace
 		return *description;
 	}
 
-	template <typename TomlValue>
-	void SetOverride(const char* key, TYPE type, TomlValue value)
+	void CheckOverridable(const char* key, TYPE type)
 	{
-		const auto& description = FindChecked(key, type);
-		if(description.scope != SCOPE::GAME)
+		if(FindChecked(key, type).scope != SCOPE::GAME)
 		{
 			throw std::runtime_error(string_format("Setting '%s' cannot be set per game.", key));
 		}
+	}
+
+	template <typename TomlValue>
+	void SetOverride(const char* key, TYPE type, TomlValue value)
+	{
+		CheckOverridable(key, type);
 		auto& state = GetGameState();
 		std::lock_guard lock(state.mutex);
 		if(state.gameId.empty())
@@ -157,7 +238,7 @@ namespace
 			throw std::runtime_error("No game is running.");
 		}
 		state.overrides.insert_or_assign(key, std::move(value));
-		SaveOverrides(state);
+		SaveOverrides(state.gameId, state.overrides);
 	}
 
 	template <typename ValueType>
@@ -169,83 +250,140 @@ namespace
 	}
 }
 
+const std::vector<PAGE>& Play::Settings::GetPages()
+{
+	static const std::vector<PAGE> pages = {PAGE::GENERAL, PAGE::EMULATION, PAGE::VIDEO, PAGE::AUDIO, PAGE::STORAGE, PAGE::ARCADE};
+	return pages;
+}
+
+const char* Play::Settings::GetPageLabel(PAGE page)
+{
+	switch(page)
+	{
+	case PAGE::GENERAL:
+		return "General";
+	case PAGE::EMULATION:
+		return "Emulation";
+	case PAGE::VIDEO:
+		return "Video";
+	case PAGE::AUDIO:
+		return "Audio";
+	case PAGE::STORAGE:
+		return "Storage";
+	case PAGE::ARCADE:
+		return "Arcade";
+	default:
+		return "";
+	}
+}
+
 const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 {
 	static const std::vector<DESCRIPTION> settings =
 	    {
-	        Describe(LIMIT_FRAMERATE, TYPE::BOOLEAN, "Cap frame rate to video refresh rate"),
-	        Describe(SPU_BLOCK_COUNT, TYPE::INTEGER, "Audio buffer size", {}, 10, 400, 10),
-	        Describe(AUDIO_LATENCY, TYPE::INTEGER, "Audio latency (milliseconds)", {}, 40, 500, 10),
-	        Describe(AUDIO_TIME_STRETCH, TYPE::BOOLEAN, "Stretch audio when running below full speed"),
-	        Describe(SYSTEM_LANGUAGE, TYPE::INTEGER, "System language",
-	                 {
-	                     {0, "Japanese"},
-	                     {1, "English"},
-	                     {2, "French"},
-	                     {3, "Spanish"},
-	                     {4, "German"},
-	                     {5, "Italian"},
-	                     {6, "Dutch"},
-	                     {7, "Portuguese"},
-	                     {8, "Russian"},
-	                     {9, "Korean"},
-	                     {10, "Traditional Chinese"},
-	                     {11, "Simplified Chinese"},
-	                 }),
-	        Describe(EXACT_EVENT_TIMING, TYPE::BOOLEAN, "Exact event timing"),
-	        Describe(REALISTIC_DISC_TIMING, TYPE::BOOLEAN, "Realistic disc seek and read times"),
-	        Describe(FPU_ACCURATE, TYPE::BOOLEAN, "Exact EE FPU arithmetic (slower)"),
-	        Describe(VU_ACCURATE_ADD, TYPE::BOOLEAN, "Exact VU addition (slower)"),
-	        Describe(FPU_EXACT_COMPARES, TYPE::BOOLEAN, "Exact EE FPU arithmetic for compared values (slower)"),
-	        Describe(PRESENTATION_MODE, TYPE::INTEGER, "Presentation mode",
-	                 {
-	                     {CGSHandler::PRESENTATION_MODE_FILL, "Fill screen"},
-	                     {CGSHandler::PRESENTATION_MODE_FIT, "Fit to screen"},
-	                     {CGSHandler::PRESENTATION_MODE_ORIGINAL, "Original size"},
-	                 }),
-	        Describe(GS_RAM_READS_ENABLED, TYPE::BOOLEAN, "Enable GS RAM reads"),
-	        Describe(WIDESCREEN, TYPE::BOOLEAN, "Resize output to widescreen (16:9)"),
-	        Describe(DISPLAY_ASPECT, TYPE::INTEGER, "Aspect ratio",
-	                 {
-	                     {DISPLAY_ASPECT_TV, "TV (4:3, or 16:9 in widescreen)"},
-	                     {DISPLAY_ASPECT_SQUARE_PIXELS, "Square pixels"},
-	                 }),
-	        Describe(INTEGER_SCALING, TYPE::BOOLEAN, "Integer scaling"),
-	        Describe(PRESENTATION_BILINEAR, TYPE::BOOLEAN, "Smooth scaling (bilinear)"),
-	        Describe(DEINTERLACE, TYPE::INTEGER, "Deinterlacing",
-	                 {
-	                     {DEINTERLACE_OFF, "Off"},
-	                     {DEINTERLACE_BLEND, "Blend lines"},
-	                 }),
-	        Describe(SCANLINES, TYPE::INTEGER, "Scanlines (strength, %)", {}, 0, 100),
-	        Describe(RESOLUTION_FACTOR, TYPE::INTEGER, "Resolution",
-	                 {
-	                     {1, "1x (~480p)"},
-	                     {2, "2x (~960p)"},
-	                     {4, "4x (~1920p)"},
-	                     {8, "8x (~4320p / 8k)"},
-	                     {16, "16x (~7680p / 16k)"},
-	                 }),
-	        Describe(FORCE_BILINEAR_TEXTURES, TYPE::BOOLEAN, "Force bilinear filtering"),
-	        Describe(VULKAN_BASIC_FEATURES, TYPE::BOOLEAN, "Vulkan: use basic device features only (slower)"),
-	        Describe(PIPELINE_CACHE, TYPE::BOOLEAN, "Keep compiled shaders on disk, and prepare a game's before it needs them"),
-	        Describe(CACHE_DIRECTORY, TYPE::PATH, "Shader cache directory"),
-	        Describe(ARCADE_IO_SERVER_ENABLED, TYPE::BOOLEAN, "Arcade I/O server"),
-	        Describe(ARCADE_IO_SERVER_PORT, TYPE::INTEGER, "Arcade I/O server port", {}, 1, 65535),
-	        Describe(ARCADE_ROMS_DIRECTORY, TYPE::PATH, "Arcade ROMs directory"),
-	        Describe(ROM0_DIRECTORY, TYPE::PATH, "rom0 directory"),
-	        Describe(HOST_DIRECTORY, TYPE::PATH, "host directory"),
-	        Describe(MC0_DIRECTORY, TYPE::PATH, "Memory card 1 directory"),
-	        Describe(MC1_DIRECTORY, TYPE::PATH, "Memory card 2 directory"),
-	        Describe(HDD_DIRECTORY, TYPE::PATH, "Hard disk directory"),
-	        Describe(DISC_IMAGE_PATH, TYPE::PATH, "Disc image"),
-	        Describe(BIOS_MODE, TYPE::INTEGER, "BIOS",
-	                 {
-	                     {BIOS_MODE_HLE, "Built-in (HLE)"},
-	                     {BIOS_MODE_LLE, "Console BIOS (LLE)"},
-	                 }),
-	        Describe(BIOS_DIRECTORY, TYPE::PATH, "BIOS directory"),
-	        Describe(BIOS_IMAGE_PATH, TYPE::PATH, "BIOS dump"),
+	        DescribeChoice(PAGE::GENERAL, SYSTEM_LANGUAGE, "System language",
+	                       "The language the console is set to, which many games follow. Applies the next time a game starts.",
+	                       {
+	                           {0, "Japanese"},
+	                           {1, "English"},
+	                           {2, "French"},
+	                           {3, "Spanish"},
+	                           {4, "German"},
+	                           {5, "Italian"},
+	                           {6, "Dutch"},
+	                           {7, "Portuguese"},
+	                           {8, "Russian"},
+	                           {9, "Korean"},
+	                           {10, "Traditional Chinese"},
+	                           {11, "Simplified Chinese"},
+	                       }),
+	        Describe(PAGE::GENERAL, LIMIT_FRAMERATE, "Cap frame rate to video refresh rate",
+	                 "Run at the console's speed. Without it, games run as fast as this machine can."),
+
+	        DescribeChoice(PAGE::EMULATION, BIOS_MODE, "BIOS",
+	                       "The built-in BIOS needs no files. The console BIOS needs a dump you made of your own console's. Applies the next time a game starts.",
+	                       {
+	                           {BIOS_MODE_HLE, "Built-in (HLE)"},
+	                           {BIOS_MODE_LLE, "Console BIOS (LLE)"},
+	                       }),
+	        Describe(PAGE::EMULATION, EXACT_EVENT_TIMING, "Exact event timing",
+	                 "Stop the processors right when an event is due."),
+	        Describe(PAGE::EMULATION, REALISTIC_DISC_TIMING, "Realistic disc seek and read times",
+	                 "Read the disc as slowly as the console's drive does. Some games need it; loading takes longer."),
+	        Describe(PAGE::EMULATION, FPU_ACCURATE, "Exact EE FPU arithmetic (slower)",
+	                 "Round like the console's processor does. Applies the next time a game starts."),
+	        Describe(PAGE::EMULATION, FPU_EXACT_COMPARES, "Exact EE FPU arithmetic for compared values (slower)",
+	                 "The same, but only for values that code compares. Applies the next time a game starts."),
+	        Describe(PAGE::EMULATION, VU_ACCURATE_ADD, "Exact VU addition (slower)",
+	                 "Add like the console's vector units do. Applies the next time a game starts."),
+
+	        DescribeChoice(PAGE::VIDEO, RESOLUTION_FACTOR, "Resolution",
+	                       "How much finer than the console's the picture is drawn.",
+	                       {
+	                           {1, "1x (~480p)"},
+	                           {2, "2x (~960p)"},
+	                           {4, "4x (~1920p)"},
+	                           {8, "8x (~4320p / 8k)"},
+	                           {16, "16x (~7680p / 16k)"},
+	                       }),
+	        DescribeChoice(PAGE::VIDEO, PRESENTATION_MODE, "Presentation mode", "",
+	                       {
+	                           {CGSHandler::PRESENTATION_MODE_FILL, "Fill screen"},
+	                           {CGSHandler::PRESENTATION_MODE_FIT, "Fit to screen"},
+	                           {CGSHandler::PRESENTATION_MODE_ORIGINAL, "Original size"},
+	                       }),
+	        DescribeChoice(PAGE::VIDEO, DISPLAY_ASPECT, "Aspect ratio", "",
+	                       {
+	                           {DISPLAY_ASPECT_TV, "TV (4:3, or 16:9 in widescreen)"},
+	                           {DISPLAY_ASPECT_SQUARE_PIXELS, "Square pixels"},
+	                       }),
+	        Describe(PAGE::VIDEO, WIDESCREEN, "Resize output to widescreen (16:9)",
+	                 "For games set to widescreen in their own options."),
+	        Describe(PAGE::VIDEO, INTEGER_SCALING, "Integer scaling",
+	                 "Fit the picture at a whole multiple of its height, so all its lines are as thick."),
+	        Describe(PAGE::VIDEO, PRESENTATION_BILINEAR, "Smooth scaling (bilinear)", ""),
+	        DescribeChoice(PAGE::VIDEO, DEINTERLACE, "Deinterlacing",
+	                       "Blending hides the combing of interlaced pictures, but softens them.",
+	                       {
+	                           {DEINTERLACE_OFF, "Off"},
+	                           {DEINTERLACE_BLEND, "Blend lines"},
+	                       }),
+	        DescribeRange(PAGE::VIDEO, SCANLINES, "Scanlines (strength, %)", "", 0, 100),
+	        Describe(PAGE::VIDEO, FORCE_BILINEAR_TEXTURES, "Force bilinear filtering",
+	                 "Smooth every texture, even those the game wants sharp."),
+	        Describe(PAGE::VIDEO, GS_RAM_READS_ENABLED, "Enable GS RAM reads",
+	                 "Let games read back what they drew. Turning it off is faster, but breaks some effects."),
+	        Describe(PAGE::VIDEO, VULKAN_BASIC_FEATURES, "Vulkan: use basic device features only (slower)",
+	                 "For drivers that have trouble with the usual drawing method. Applies the next time Play! starts."),
+	        Describe(PAGE::VIDEO, PIPELINE_CACHE, "Keep compiled shaders on disk",
+	                 "Prepares the shaders a game used before when it starts, to avoid stutters (Vulkan)."),
+
+	        OnlyOn(PLATFORMS::NOT_DESKTOP,
+	               DescribeRange(PAGE::AUDIO, SPU_BLOCK_COUNT, "Audio buffer size",
+	                             "Lower reacts faster; higher avoids gaps on slow machines.", 10, 400, 10)),
+	        OnlyOn(PLATFORMS::DESKTOP,
+	               DescribeRange(PAGE::AUDIO, AUDIO_LATENCY, "Audio latency (milliseconds)",
+	                             "Lower reacts faster; higher avoids gaps on slow machines.", 40, 500, 10)),
+	        OnlyOn(PLATFORMS::DESKTOP,
+	               Describe(PAGE::AUDIO, AUDIO_TIME_STRETCH, "Stretch audio when running below full speed",
+	                        "Slow audio down at the same pitch rather than leave gaps in it.")),
+
+	        Describe(PAGE::STORAGE, MC0_DIRECTORY, "Memory card 1 directory", ""),
+	        Describe(PAGE::STORAGE, MC1_DIRECTORY, "Memory card 2 directory", ""),
+	        Describe(PAGE::STORAGE, HDD_DIRECTORY, "Hard disk directory", ""),
+	        Describe(PAGE::STORAGE, HOST_DIRECTORY, "host directory", "What homebrew programs see as host:."),
+	        Describe(PAGE::STORAGE, ROM0_DIRECTORY, "rom0 directory", "What programs see as rom0: with the built-in BIOS."),
+	        Describe(PAGE::STORAGE, BIOS_DIRECTORY, "BIOS directory", "Where you keep dumps of your console's BIOS."),
+	        DescribeFile(PAGE::STORAGE, BIOS_IMAGE_PATH, "BIOS dump",
+	                     "The dump to run with the console BIOS. Empty: the first valid one in the BIOS directory."),
+	        Describe(PAGE::STORAGE, CACHE_DIRECTORY, "Shader cache directory", ""),
+
+	        Describe(PAGE::ARCADE, ARCADE_ROMS_DIRECTORY, "Arcade ROMs directory", ""),
+	        Describe(PAGE::ARCADE, ARCADE_IO_SERVER_ENABLED, "Arcade I/O server",
+	                 "An HTTP server that gives other programs the I/O of a Namco System 147 machine. Applies the next time one starts."),
+	        DescribeRange(PAGE::ARCADE, ARCADE_IO_SERVER_PORT, "Arcade I/O server port", "", 1, 65535),
+
+	        DescribeFile(PAGE::NONE, DISC_IMAGE_PATH, "Disc image", ""),
 	    };
 	return settings;
 }
@@ -352,30 +490,7 @@ void Play::Settings::Set(const PATH_SETTING& setting, const fs::path& value)
 
 void Play::Settings::SetCurrentGame(const std::string& gameId)
 {
-	toml::table overrides;
-	if(!gameId.empty())
-	{
-		auto path = GetGameSettingsPath(gameId);
-		std::ifstream input(path, std::ios::binary);
-		if(input)
-		{
-			std::stringstream text;
-			text << input.rdbuf();
-			auto result = toml::parse(text.str());
-			if(result)
-			{
-				if(auto settings = result.table()["settings"].as_table())
-				{
-					overrides = *settings;
-				}
-			}
-			else
-			{
-				CLog::GetInstance().Warn(LOG_NAME, "Ignoring '%s': %s.\r\n", path.string().c_str(),
-				                         std::string(result.error().description()).c_str());
-			}
-		}
-	}
+	auto overrides = gameId.empty() ? toml::table() : LoadOverrides(gameId);
 	auto& state = GetGameState();
 	std::lock_guard lock(state.mutex);
 	state.gameId = gameId;
@@ -410,7 +525,7 @@ void Play::Settings::ClearGameOverride(const char* key)
 	std::lock_guard lock(state.mutex);
 	if(state.gameId.empty() || !state.overrides.contains(key)) return;
 	state.overrides.erase(key);
-	SaveOverrides(state);
+	SaveOverrides(state.gameId, state.overrides);
 }
 
 bool Play::Settings::HasGameOverride(const char* key)
@@ -437,6 +552,12 @@ int32 Play::Settings::GetGlobalInteger(const char* key)
 	return CAppConfig::GetInstance().GetPreferenceInteger(key);
 }
 
+fs::path Play::Settings::GetGlobalPath(const char* key)
+{
+	FindChecked(key, TYPE::PATH);
+	return CAppConfig::GetInstance().GetPreferencePath(key);
+}
+
 void Play::Settings::SetGlobalBoolean(const char* key, bool value)
 {
 	FindChecked(key, TYPE::BOOLEAN);
@@ -447,6 +568,12 @@ void Play::Settings::SetGlobalInteger(const char* key, int32 value)
 {
 	FindChecked(key, TYPE::INTEGER);
 	CAppConfig::GetInstance().SetPreferenceInteger(key, value);
+}
+
+void Play::Settings::SetGlobalPath(const char* key, const fs::path& value)
+{
+	FindChecked(key, TYPE::PATH);
+	CAppConfig::GetInstance().SetPreferencePath(key, value);
 }
 
 std::optional<bool> Play::Settings::GetGameOverrideBoolean(const char* key)
@@ -471,6 +598,88 @@ void Play::Settings::SetGameOverrideBoolean(const char* key, bool value)
 void Play::Settings::SetGameOverrideInteger(const char* key, int32 value)
 {
 	SetOverride(key, TYPE::INTEGER, static_cast<int64_t>(value));
+}
+
+struct CGameOverrides::STATE
+{
+	std::string gameId;
+	toml::table overrides;
+};
+
+CGameOverrides::CGameOverrides(const std::string& gameId)
+    : m_state(std::make_unique<STATE>())
+{
+	if(gameId.empty())
+	{
+		throw std::runtime_error("No game to load settings for.");
+	}
+	m_state->gameId = gameId;
+	m_state->overrides = LoadOverrides(gameId);
+}
+
+CGameOverrides::~CGameOverrides() = default;
+
+const std::string& CGameOverrides::GetGameId() const
+{
+	return m_state->gameId;
+}
+
+bool CGameOverrides::IsEmpty() const
+{
+	return m_state->overrides.empty();
+}
+
+std::optional<bool> CGameOverrides::GetBoolean(const char* key) const
+{
+	FindChecked(key, TYPE::BOOLEAN);
+	return m_state->overrides[key].value<bool>();
+}
+
+std::optional<int32> CGameOverrides::GetInteger(const char* key) const
+{
+	FindChecked(key, TYPE::INTEGER);
+	auto value = m_state->overrides[key].value<int64_t>();
+	if(!value) return std::nullopt;
+	return static_cast<int32>(*value);
+}
+
+void CGameOverrides::SetBoolean(const char* key, bool value)
+{
+	CheckOverridable(key, TYPE::BOOLEAN);
+	m_state->overrides.insert_or_assign(key, value);
+}
+
+void CGameOverrides::SetInteger(const char* key, int32 value)
+{
+	CheckOverridable(key, TYPE::INTEGER);
+	m_state->overrides.insert_or_assign(key, static_cast<int64_t>(value));
+}
+
+void CGameOverrides::Clear(const char* key)
+{
+	m_state->overrides.erase(key);
+}
+
+void CGameOverrides::Save()
+{
+	auto path = GetGameSettingsPath(m_state->gameId);
+	std::error_code error;
+	//Don't leave a file for a game that never had overrides
+	if(!m_state->overrides.empty() || fs::exists(path, error))
+	{
+		SaveOverrides(m_state->gameId, m_state->overrides);
+	}
+	auto& state = GetGameState();
+	std::lock_guard lock(state.mutex);
+	if(state.gameId == m_state->gameId)
+	{
+		state.overrides = m_state->overrides;
+	}
+}
+
+std::string CGameOverrides::GetText() const
+{
+	return SerializeOverrides(m_state->gameId, m_state->overrides);
 }
 
 std::string Play::Settings::GetGameFileName(const std::string& gameId, const char* extension)

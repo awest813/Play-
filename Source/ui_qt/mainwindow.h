@@ -9,12 +9,9 @@
 #include "AppConfig.h"
 #include "core/Core.h"
 #include "ElidedLabel.h"
-#include "ContinuationChecker.h"
 
-#include "InputProviderQtKey.h"
-#include "InputProviderQtMouse.h"
-#include "input/InputProviderSDL3/InputProviderSDL3.h"
 #include "ScreenShotUtils.h"
+#include "ui_shared/BootablesDbClient.h"
 
 namespace Ui
 {
@@ -22,6 +19,7 @@ namespace Ui
 }
 
 class OutputWindow;
+class SessionController;
 
 #ifdef DEBUGGER_INCLUDED
 class QtDebugger;
@@ -34,6 +32,8 @@ namespace Ui
 }
 #endif
 
+//The emulator's window: menus, status bar, the library view and the output
+//window. SessionController runs the emulator.
 class MainWindow : public QMainWindow
 {
 	Q_OBJECT
@@ -42,11 +42,12 @@ public:
 	explicit MainWindow(QWidget* parent = nullptr);
 	~MainWindow();
 
-	void BootElf(fs::path);
-	void BootCDROM();
-	void LoadCDROM(fs::path filePath);
-	void BootArcadeMachine(fs::path);
-	void loadState(int);
+	//These show the error if the boot fails, and return false
+	bool BootElf(const fs::path&);
+	bool BootDisc(const fs::path&);
+	bool BootLastDisc();
+	bool BootArcadeMachine(const fs::path& arcadeDefPath);
+	void LoadState(unsigned int slot);
 
 #ifdef DEBUGGER_INCLUDED
 	void ShowMainWindow();
@@ -58,42 +59,24 @@ public:
 #endif
 
 private:
-	enum class BootType
-	{
-		CD,
-		ELF,
-		ARCADE,
-	};
-
-	struct LastOpenCommand
-	{
-		LastOpenCommand() = default;
-		LastOpenCommand(BootType type, fs::path path)
-		    : type(type)
-		    , path(path)
-		{
-		}
-		BootType type = BootType::CD;
-		fs::path path;
-	};
-
+	bool FinishBoot(const Play::CCore::BOOT_RESULT&);
 	void SetOutputWindowSize();
 	void CreateStatusBar();
-	void InitVirtualMachine();
 	void SetupGsHandler();
-	void SetupSoundHandler();
 	void SetupSaveLoadStateSlots();
-	QString GetSaveStateInfo(int);
-	void EmitOnExecutableChange();
+	void UpdateStateSlot(unsigned int);
+	void ApplySettings();
+	void EditGameSettings(const std::string& gameId, const QString& title);
 	bool IsExecutableLoaded() const;
 	void UpdateUI();
 	void UpdateCpuUsageLabel();
 	void RegisterPreferences();
-	void saveState(int);
 	void buildResizeWindowMenu();
 	void resizeWindow(unsigned int, unsigned int);
 	void UpdateGSHandlerLabel();
 	void SetupBootableView();
+	void BootBootable(const BootablesDb::Bootable&);
+	void EditBootableSettings(const BootablesDb::Bootable&);
 	void SetupDebugger();
 
 	Ui::MainWindow* ui = nullptr;
@@ -108,31 +91,13 @@ private:
 #endif
 	ElidedLabel* m_msgLabel = nullptr;
 	QTimer* m_fpsTimer = nullptr;
-	CContinuationChecker* m_continuationChecker = nullptr;
-	std::unique_ptr<Play::CCore> m_core;
-	bool m_deactivatePause = false;
+	SessionController* m_session = nullptr;
+	Play::CCore* m_core = nullptr; //The session's
 	bool m_pauseFocusLost = true;
-	std::shared_ptr<CInputProviderQtKey> m_qtKeyInputProvider;
-	std::shared_ptr<CInputProviderQtMouse> m_qtMouseInputProvider;
-
-	enum
-	{
-		GAMEPAD_POLL_INTERVAL_MS = 4,
-		GAMEPAD_IDLE_INTERVAL_MS = 500, //With no controller connected
-	};
-	void SetupGamepads();
-	void PollGamepads();
-	std::shared_ptr<CInputProviderSDL3> m_gamepadInputProvider;
-	QTimer* m_gamepadTimer = nullptr;
-	size_t m_gamepadCount = 0;
-	LastOpenCommand m_lastOpenCommand;
 	fs::path m_lastPath;
 
-	Play::CCore::Event::Connection m_OnExecutableChangeConnection;
-	Play::CCore::Event::Connection m_OnNewFrameConnection;
 	CGSHandler::NewFrameEvent::Connection m_OnGsNewFrameConnection;
 	CScreenShotUtils::Connection m_screenShotCompleteConnection;
-	Play::CCore::Event::Connection m_onRunningStateChangeConnection;
 
 #ifdef DEBUGGER_INCLUDED
 	std::unique_ptr<QtDebugger> m_debugger;
@@ -144,9 +109,6 @@ private:
 protected:
 	void closeEvent(QCloseEvent*) Q_DECL_OVERRIDE;
 	void changeEvent(QEvent*) Q_DECL_OVERRIDE;
-
-signals:
-	void onExecutableChange();
 
 public slots:
 	void outputWindow_resized();
@@ -162,6 +124,7 @@ private slots:
 	void keyReleaseEvent(QKeyEvent*) Q_DECL_OVERRIDE;
 	void on_actionSettings_triggered();
 	void on_actionGame_Settings_triggered();
+	void on_actionSave_State_Manager_triggered();
 	void on_actionPause_Resume_triggered();
 	void on_actionAbout_triggered();
 	void focusOutEvent(QFocusEvent*) Q_DECL_OVERRIDE;
