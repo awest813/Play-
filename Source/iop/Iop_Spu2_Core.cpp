@@ -166,6 +166,24 @@ uint32 CCore::ReadRegisterCore(unsigned int channelId, uint32 address, uint32 va
 	case A_TS_MODE:
 		result = m_spuBase.GetTransferMode();
 		break;
+	case S_VMIXER_HI:
+		result = m_spuBase.GetChannelReverb().h0;
+		break;
+	case S_VMIXER_LO:
+		result = m_spuBase.GetChannelReverb().h1;
+		break;
+	case A_IRQA_HI:
+		result = GetAddressHi(m_spuBase.GetIrqAddress());
+		break;
+	case A_IRQA_LO:
+		result = GetAddressLo(m_spuBase.GetIrqAddress());
+		break;
+	case A_TSA_LO:
+		result = GetAddressLo(m_spuBase.GetTransferAddress());
+		break;
+	case A_EEA_LO:
+		result = GetAddressLo(m_spuBase.GetReverbWorkAddressEnd());
+		break;
 	case A_TSA_HI:
 		result = GetAddressHi(m_spuBase.GetTransferAddress());
 		break;
@@ -393,7 +411,7 @@ uint32 CCore::WriteRegisterChannel(unsigned int channelId, uint32 address, uint3
 		channel.adsrRate <<= static_cast<uint16>(value);
 		break;
 	case VP_ENVX:
-		channel.adsrVolume = static_cast<uint16>(value);
+		channel.adsrVolume = (value & 0x7FFF) << 16;
 		break;
 	case VA_SSA_HI:
 		channel.address = SetAddressHi(channel.address, static_cast<uint16>(value));
@@ -445,6 +463,8 @@ void CCore::LogRead(uint32 address, uint32 value)
 		LOG_GET(S_VMIXER_LO)
 		LOG_GET(S_ENDX_HI)
 		LOG_GET(S_ENDX_LO)
+		LOG_GET(A_IRQA_HI)
+		LOG_GET(A_IRQA_LO)
 		LOG_GET(A_TSA_HI)
 		LOG_GET(A_TSA_LO)
 		LOG_GET(A_TS_MODE)

@@ -1,7 +1,11 @@
 #include <functional>
 #include "DefaultAppConfig.h"
+#include "DmaTest.h"
 #include "KeyOnOffTest.h"
 #include "MultiCoreIrqTest.h"
+#include "OutputIrqTest.h"
+#include "RegisterTest.h"
+#include "SampleCacheTest.h"
 #include "SetRepeatTest.h"
 #include "SetRepeatTest2.h"
 #include "SimpleIrqTest.h"
@@ -12,8 +16,12 @@ typedef std::function<CTest*()> TestFactoryFunction;
 // clang-format off
 static const TestFactoryFunction s_factories[] =
 {
+	[]() { return new CDmaTest(); },
 	[]() { return new CKeyOnOffTest(); },
 	[]() { return new CMultiCoreIrqTest(); },
+	[]() { return new COutputIrqTest(); },
+	[]() { return new CRegisterTest(); },
+	[]() { return new CSampleCacheTest(); },
 	[]() { return new CSetRepeatTest(); },
 	[]() { return new CSetRepeatTest2(); },
 	[]() { return new CSimpleIrqTest(); },

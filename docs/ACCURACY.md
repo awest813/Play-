@@ -49,6 +49,28 @@ applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
 | IOP kernel: `pAllocateVpl` returns `KE_ILLEGAL_MEMSIZE` for more than the pool can hold; IOP `printf`/`sprintf` honour widths, flags and precisions (and print `%p` without `0x`) | `kernel/iop/vpool/pallocate`, `kernel/iop/libc/sprintf` | 72 |
 | IOP `printf` returns the number of characters printed; it returned whatever was left in V0. Found with the syscall trace tool (`tools/SyscallTrace`) | no test checks the result | 72 |
 
+## SPU2 audit (phase 6.4)
+
+No hardware trace covers the SPU2, so these come from public documentation (PCSX2's [write-back areas](https://pcsx2.net/blog/2010/spu2-is-more-than-just-sound/), [ps2tek](https://psi-rockin.github.io/ps2tek/)) and from reading the code. `SpuTest` covers the fixes.
+
+Fixed:
+
+- **Output area IRQs.** The SPU2 keeps writing its outputs and mixes at the start of its RAM, and games set an IRQ address there as a timer. The documented addresses are in 16-bit units but were used as bytes, so the IRQ came every 256 samples instead of 512, most areas never gave one, and core 1's IRQ address was ignored. All areas up to `0x1FFF` now work for both cores. PS1 programs (PsfPlayer) keep the PS1's smaller range.
+- Linear rising volume sweeps wrapped to silence when they went past the maximum.
+- Exponential rising volume sweeps were silent.
+- Writes to `ENVX` lost their scale.
+- Changing the middle of a sample block left the old one in the sample cache.
+- DMA across the end of SPU RAM dropped the data, or read past the end.
+- `IRQA`, `VMIXE`, and the low halves of `TSA` and `EEA` read as 0.
+
+Known gaps, left because they change what games sound like or when they get IRQs, and need the game corpus or hardware to check:
+
+- Master volume (`MVOL`), effect volume (`EVOL`), the dry mix switches (`VMIXL`/`VMIXR`), noise and pitch modulation are ignored.
+- DMA, and reads of the input buffers and of the reverb area, don't check the IRQ address.
+- The output areas advance at the host's 44.1 kHz instead of 48 kHz, so their IRQs come 9% late.
+- Samples are decoded a block ahead, so a sample that ends without looping stops up to a block early.
+- Negative-phase volume sweeps play in positive phase.
+
 ## Known failures
 
 | Test | Cause | Plan |

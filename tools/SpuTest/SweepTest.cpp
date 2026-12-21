@@ -43,4 +43,27 @@ void CSweepTest::Execute()
 		uint32 vol = GetVoiceRegister(0, 0, Iop::Spu2::CCore::VP_VOLXL);
 		TEST_VERIFY(vol == 0);
 	}
+
+	//Rising sweeps: go up without a step down, and stay at the top
+	for(uint32 mode : {0x8000, 0xC000})
+	{
+		SetVoiceRegister(0, 0, Iop::Spu2::CCore::VP_VOLL, 0);
+		RunSpu(1);
+		TEST_VERIFY(GetVoiceRegister(0, 0, Iop::Spu2::CCore::VP_VOLXL) == 0);
+
+		SetVoiceRegister(0, 0, Iop::Spu2::CCore::VP_VOLL, mode | 0x10);
+		uint32 previousVol = 0;
+		uint32 ticksToTop = 0;
+		for(uint32 i = 0; i < 0x400; i++)
+		{
+			RunSpu(1);
+			uint32 vol = GetVoiceRegister(0, 0, Iop::Spu2::CCore::VP_VOLXL);
+			TEST_VERIFY(vol >= previousVol);
+			if((vol == 0x7FFF) && (ticksToTop == 0)) ticksToTop = i + 1;
+			previousVol = vol;
+		}
+		TEST_VERIFY(previousVol == 0x7FFF);
+		//The step is 0x037F3A27: 37 of them, or 28 and then 35 quarters of one
+		TEST_VERIFY(ticksToTop == ((mode == 0x8000) ? 37 : 63));
+	}
 }

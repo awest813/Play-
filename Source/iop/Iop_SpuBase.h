@@ -44,6 +44,23 @@ namespace Iop
 	class CSpuIrqWatcher
 	{
 	public:
+		//The SPU keeps writing its latest output and intermediate results at the
+		//start of its RAM, in areas of 512 samples, one after the other. The
+		//documented addresses are in 16-bit units, those here are in bytes:
+		//0x0000: inputs of core 0 (left, right)
+		//0x0800: core 0's voices 1 and 3
+		//0x1000: core 0's output (left, right)
+		//0x1800: core 1's voices 1 and 3
+		//0x2000: core 0's dry mix, then wet mix (left, right of each)
+		//0x3000: core 1's dry mix, then wet mix (left, right of each)
+		//A PS1's end after voices 1 and 3.
+		enum
+		{
+			OUTPUT_AREA_SIZE = 0x400,
+			SPU2_OUTPUT_AREAS_END = 0x4000,
+			PS1_OUTPUT_AREAS_END = 0x1000,
+		};
+
 		void Reset();
 
 		void LoadState(Framework::CZipArchiveReader&);
@@ -51,6 +68,9 @@ namespace Iop
 
 		void SetIrqAddress(int core, uint32 address);
 		void CheckIrq(uint32 address);
+		//The SPU just wrote a sample at that offset of each of its output areas
+		void CheckOutputIrq(uint32 offset);
+		void SetOutputAreasEnd(uint32);
 		void ClearIrqPending(int);
 		bool HasPendingIrq(int) const;
 
@@ -59,6 +79,8 @@ namespace Iop
 
 		uint32 m_irqAddr[MAX_CORES] = {};
 		bool m_irqPending[MAX_CORES] = {};
+		//Not in save states: only PS1 programs (in PsfPlayer) change it
+		uint32 m_outputAreasEnd = SPU2_OUTPUT_AREAS_END;
 	};
 
 	class CSpuBase
@@ -228,6 +250,7 @@ namespace Iop
 
 		uint32 GetIrqAddress() const;
 		void SetIrqAddress(uint32);
+		void SetOutputAreasEnd(uint32);
 
 		uint16 GetTransferMode() const;
 		void SetTransferMode(uint16);
@@ -286,11 +309,6 @@ namespace Iop
 	private:
 		enum
 		{
-			CORE0_SIN_LEFT = 0x000,
-			CORE0_SIN_RIGHT = 0x200,
-			CORE1_SIN_LEFT = 0x800,
-			CORE1_SIN_RIGHT = 0xA00,
-			CORE0_OUTPUT_SIZE = 0x200,
 			SOUND_INPUT_DATA_CORE0_BASE = 0x2000,
 			SOUND_INPUT_DATA_CORE1_BASE = 0x2400,
 			SOUND_INPUT_DATA_SIZE = 0x400,
@@ -411,7 +429,7 @@ namespace Iop
 		bool m_irqPending = false;
 		uint16 m_transferMode;
 		uint32 m_transferAddr;
-		uint32 m_core0OutputOffset;
+		uint32 m_core0OutputOffset; //In every output area, in bytes. Core 0 keeps it for both.
 		UNION32_16 m_channelOn;
 		UNION32_16 m_channelReverb;
 		uint32 m_reverbWorkAddrStart;

@@ -405,6 +405,11 @@ void CSpuBase::SetIrqAddress(uint32 value)
 	m_irqWatcher->SetIrqAddress(m_spuNumber, m_irqAddr);
 }
 
+void CSpuBase::SetOutputAreasEnd(uint32 address)
+{
+	m_irqWatcher->SetOutputAreasEnd(address);
+}
+
 uint16 CSpuBase::GetTransferMode() const
 {
 	return m_transferMode;
@@ -592,7 +597,9 @@ uint32 CSpuBase::ReceiveDma(uint8* buffer, uint32 blockSize, uint32 blockAmount,
 			blockAmount = std::min<uint32>(blockAmount, 0x10);
 			for(unsigned int i = 0; i < blockAmount; i++)
 			{
-				memcpy(buffer, m_ram + m_transferAddr, blockSize);
+				uint32 copySize = std::min<uint32>(m_ramSize - m_transferAddr, blockSize);
+				memcpy(buffer, m_ram + m_transferAddr, copySize);
+				memcpy(buffer + copySize, m_ram, blockSize - copySize);
 				m_transferAddr += blockSize;
 				m_transferAddr &= m_ramSize - 1;
 				buffer += blockSize;
@@ -610,6 +617,11 @@ uint32 CSpuBase::ReceiveDma(uint8* buffer, uint32 blockSize, uint32 blockAmount,
 		{
 			uint32 copySize = std::min<uint32>(m_ramSize - m_transferAddr, blockSize);
 			memcpy(m_ram + m_transferAddr, buffer, copySize);
+			if(copySize != blockSize)
+			{
+				memcpy(m_ram, buffer + copySize, blockSize - copySize);
+				m_sampleCache->ClearRange(0, blockSize - copySize);
+			}
 			m_transferAddr += blockSize;
 			m_transferAddr &= m_ramSize - 1;
 			buffer += blockSize;
@@ -644,10 +656,9 @@ uint32 CSpuBase::ReceiveDma(uint8* buffer, uint32 blockSize, uint32 blockAmount,
 
 void CSpuBase::WriteWord(uint16 value)
 {
-	assert((m_transferAddr + 1) < m_ramSize);
 	*reinterpret_cast<uint16*>(&m_ram[m_transferAddr]) = value;
 	m_sampleCache->ClearRange(m_transferAddr, 2);
-	m_transferAddr += 2;
+	m_transferAddr = (m_transferAddr + 2) & (m_ramSize - 1);
 }
 
 int32 CSpuBase::ComputeChannelVolume(const CHANNEL_VOLUME& volume, int32 currentVolume)
@@ -679,7 +690,7 @@ int32 CSpuBase::ComputeChannelVolume(const CHANNEL_VOLUME& volume, int32 current
 			else
 			{
 				uint32 sweepDelta = g_linearIncreaseSweepDeltas[volume.sweep.volume];
-				volumeLevel = currentVolume + sweepDelta;
+				volumeLevel = std::min<int64>(static_cast<int64>(currentVolume) + sweepDelta, 0x7FFFFFFF);
 			}
 		}
 		else
@@ -695,8 +706,13 @@ int32 CSpuBase::ComputeChannelVolume(const CHANNEL_VOLUME& volume, int32 current
 			}
 			else
 			{
-				//Not supported
-				assert(false);
+				//Linear, then 4 times slower over 3/4 of the range
+				uint32 sweepDelta = g_linearIncreaseSweepDeltas[volume.sweep.volume];
+				if(currentVolume >= 0x60000000)
+				{
+					sweepDelta /= 4;
+				}
+				volumeLevel = std::min<int64>(static_cast<int64>(currentVolume) + sweepDelta, 0x7FFFFFFF);
 			}
 		}
 		volumeLevel = std::max<int32>(volumeLevel, 0x00000000);
@@ -810,27 +826,14 @@ void CSpuBase::Render(int16* samples, unsigned int sampleCount)
 			}
 		}
 
-		//Simulate SPU CORE0 writing its output in RAM and check for potential interrupts
+		//Simulate the SPU writing its output in RAM and check for potential interrupts.
+		//Both cores do at the same time, and an address set on either one matches
+		//whichever writes there.
 		if(m_spuNumber == 0)
 		{
-			if(irqEnabled)
-			{
-				//TODO: Check which core is responsible for which area
-				if(m_irqAddr == (CORE0_SIN_LEFT + m_core0OutputOffset))
-				{
-					m_irqPending = true;
-				}
-				else if(m_irqAddr == (CORE1_SIN_LEFT + m_core0OutputOffset))
-				{
-					m_irqPending = true;
-				}
-				else if(m_irqAddr == (CORE1_SIN_RIGHT + m_core0OutputOffset))
-				{
-					m_irqPending = true;
-				}
-			}
+			m_irqWatcher->CheckOutputIrq(m_core0OutputOffset);
 			m_core0OutputOffset += 2;
-			m_core0OutputOffset &= (CORE0_OUTPUT_SIZE - 1);
+			m_core0OutputOffset &= (CSpuIrqWatcher::OUTPUT_AREA_SIZE - 1);
 		}
 
 		//Update reverb
@@ -1166,8 +1169,10 @@ void CSpuSampleCache::Clear()
 
 void CSpuSampleCache::ClearRange(uint32 address, uint32 size)
 {
-	auto lowerBound = m_cache.lower_bound(address);
-	auto upperBound = m_cache.upper_bound(address + size);
+	//Includes the block that the range starts in the middle of
+	static const uint32 BLOCK_SIZE = 0x10;
+	auto lowerBound = m_cache.lower_bound(address & ~(BLOCK_SIZE - 1));
+	auto upperBound = m_cache.lower_bound(address + size);
 	m_cache.erase(lowerBound, upperBound);
 }
 
@@ -1177,6 +1182,7 @@ void CSpuSampleCache::ClearRange(uint32 address, uint32 size)
 
 void CSpuIrqWatcher::Reset()
 {
+	m_outputAreasEnd = SPU2_OUTPUT_AREAS_END;
 	for(int i = 0; i < MAX_CORES; i++)
 	{
 		m_irqPending[i] = false;
@@ -1217,6 +1223,22 @@ void CSpuIrqWatcher::CheckIrq(uint32 address)
 			m_irqPending[i] = true;
 		}
 	}
+}
+
+void CSpuIrqWatcher::CheckOutputIrq(uint32 offset)
+{
+	for(int i = 0; i < MAX_CORES; i++)
+	{
+		if((m_irqAddr[i] < m_outputAreasEnd) && ((m_irqAddr[i] % OUTPUT_AREA_SIZE) == offset))
+		{
+			m_irqPending[i] = true;
+		}
+	}
+}
+
+void CSpuIrqWatcher::SetOutputAreasEnd(uint32 address)
+{
+	m_outputAreasEnd = address;
 }
 
 void CSpuIrqWatcher::ClearIrqPending(int core)

@@ -16,16 +16,24 @@ if (NOT TARGET PlayCore)
 endif()
 
 add_executable(SpuTest
+	DmaTest.cpp
 	KeyOnOffTest.cpp
 	Main.cpp
 	MultiCoreIrqTest.cpp
+	OutputIrqTest.cpp
+	RegisterTest.cpp
+	SampleCacheTest.cpp
 	SetRepeatTest.cpp
 	SetRepeatTest2.cpp
 	SimpleIrqTest.cpp
 	SweepTest.cpp
 	Test.cpp
 
+	DmaTest.h
 	MultiCoreIrqTest.h
+	OutputIrqTest.h
+	RegisterTest.h
+	SampleCacheTest.h
 	KeyOnOffTest.h
 	SetRepeatTest.h
 	SetRepeatTest2.h

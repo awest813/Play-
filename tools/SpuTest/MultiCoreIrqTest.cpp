@@ -27,7 +27,7 @@ void CMultiCoreIrqTest::Execute()
 	SetCoreRegister(0, Iop::Spu2::CCore::A_KON_HI, 0xFFFF);
 	SetCoreRegister(0, Iop::Spu2::CCore::A_KON_LO, 0xFF);
 
-	//Set IRQ parameters (set IRQA to end of RAM to avoid triggering from CORE0_SIN region)
+	//Set IRQ parameters (set IRQA to end of RAM to avoid triggering from the output areas)
 	for(int i = 0; i < CORE_COUNT; i++)
 	{
 		SetCoreRegister(i, Iop::Spu2::CCore::CORE_ATTR, Iop::CSpuBase::CONTROL_IRQ);

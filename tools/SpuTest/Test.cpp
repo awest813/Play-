@@ -39,7 +39,7 @@ uint32 CTest::GetCoreRegisterAddress(unsigned int coreIndex, uint32 address)
 	{
 		return address | 0x400;
 	}
-	else if(tmpAddress > 0x7B0)
+	else if(tmpAddress < 0x7B0)
 	{
 		return address + 40;
 	}

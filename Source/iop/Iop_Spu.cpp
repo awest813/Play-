@@ -209,6 +209,7 @@ void CSpu::WriteRegister(uint32 address, uint16 value)
 			m_base.SetReverbWorkAddressStart(value * 8);
 			break;
 		case IRQ_ADDR:
+			m_base.SetOutputAreasEnd(CSpuIrqWatcher::PS1_OUTPUT_AREAS_END);
 			m_base.SetIrqAddress(value * 8);
 			break;
 		case BUFFER_ADDR:

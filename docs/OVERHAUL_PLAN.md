@@ -216,10 +216,15 @@ The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in:
 
 | # | Work |
 |---|---|
-| 6.1 ✅ | Replace OpenAL, WaveOut and XAudio2 with **SDL3 audio** on desktop. SDL3 is already needed for input (6.3), so one dependency covers both, and SDL3 also handles device hot-swap. Keep libretro, web and the mobile platforms as host-provided sinks. |
-| 6.2 ✅ | Add a resampler and **time-stretching** so audio stays clean below full speed. Make latency a setting. |
-| 6.3 ✅ | Replace evdev, macOS HID, DirectInput and XInput with **SDL3 gamepad** on desktop. This gives hot-plug, a controller database, rumble, gyro, and pressure-sensitive buttons where the hardware supports them. |
-| 6.4 | Audit the SPU2 TODOs (`Iop_SpuBase.cpp:818`) and extend `SpuTest` |
+| 6.1 | ✅ **Done.** Replace OpenAL, WaveOut and XAudio2 with **SDL3 audio** on desktop. SDL3 is already needed for input (6.3), so one dependency covers both, and SDL3 also handles device hot-swap. Keep libretro, web and the mobile platforms as host-provided sinks. Done: `SH_SDL3`, on a vendored SDL 3.4.22 (`deps/SDL3`), for the Qt frontend and PsfPlayer. `SH_WaveOut` and `SH_XAudio2` are gone; `SH_OpenAL` stays for iOS and the web. |
+| 6.2 | ✅ **Done.** Add a resampler and **time-stretching** so audio stays clean below full speed. Make latency a setting. Done: `CAudioQueue` (`Source/sound/AudioQueue`) stretches time without changing pitch when the emulator is slower or faster than real time, and SDL resamples to the device. Settings: `audio.latency` and `audio.timestretch`. |
+| 6.3 | ✅ **Done.** Replace evdev, macOS HID, DirectInput and XInput with **SDL3 gamepad** on desktop. This gives hot-plug, a controller database, rumble, gyro, and pressure-sensitive buttons where the hardware supports them. Done: `CInputProviderSDL3`. Triggers (on any gamepad) and all of a DualShock 3's buttons give a pressure, which now reaches the emulated DualShock 2. The gyro can be bound as a stick. "Use Gamepad" in the controller settings sets up a pad at once, and profiles made with the old providers move to the connected gamepads. More controllers can be added with a `gamecontrollerdb.txt` in the data directory. |
+| 6.4 | ✅ **Done.** Audit the SPU2 TODOs (`Iop_SpuBase.cpp:818`) and extend `SpuTest`. Done: the output areas an IRQ address can sit in now have their documented places and size and work for both cores, and the audit fixed six more defects. See the SPU2 section of `docs/ACCURACY.md`, which also lists the gaps left. |
+
+**Exit check (phase 6 closed):**
+- All 31 ctest targets pass and AutoTest matches every golden. The Qt frontend and PsfPlayer build with SDL3.
+- **Tests added:** `AudioQueueTests`, `SdlAudioTests` (through SDL's file output driver), `GamepadTests` (with SDL's virtual controllers), and `SpuTest`'s output IRQ, register, DMA, sample cache and rising sweep tests.
+- **Not checked:** Windows and macOS builds, real audio devices and controllers, and commercial games. All of this ran on headless Linux.
 
 ### Phase 7: Frontends and UX (6–10 weeks, can start after Phase 1)
 
