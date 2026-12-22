@@ -32,5 +32,11 @@ with **Open Anyway**.
   cover as damaged. The *Build macOS* workflow checks the signature.
 - `LSMinimumSystemVersion` is the later of `CMAKE_OSX_DEPLOYMENT_TARGET` and
   the oldest system Qt supports.
+- Metal doesn't order a draw's reads of the picture it draws to, unless they
+  go through raster order groups. Draws use those, through fragment shader
+  interlock, at 1x and when upscaling. Without them (the setting
+  `renderer.vulkan.basicfeatures`), draws are split wherever primitives
+  overlap, which is exact but slow. The tests `VulkanDrawPaths` and
+  `VulkanUpscaling` compare the two.
 - Outside an app, MoltenVK is taken from `$VULKAN_SDK/lib`, so that the
   renderer tests can use it.

@@ -34,6 +34,11 @@ namespace GSH_Vulkan
 		//fragment shader interlock; without it, draws go through render
 		//passes that load and store GS memory around them.
 		bool fragmentShaderInterlock = false;
+		//Draws that read the image they draw to (without interlock) only see
+		//what primitives before them drew, in the same draw or in the ones
+		//before it, if they're split and separated by barriers. True of Metal,
+		//even on Apple's GPUs; others keep the order as they draw in tiles.
+		bool attachmentReadsUnordered = false;
 		//Transfers store 8 and 16 bit pixels directly.
 		bool storage8And16Bit = false;
 		VkDeviceSize storageBufferAlignment = 0;

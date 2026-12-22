@@ -1401,6 +1401,10 @@ void CSpirvShaderGenerator::DecorateTextureIds()
 		auto pointerId = m_texturePointerIds[symbol.unit];
 		WriteOp(spv::OpDecorate, pointerId, spv::DecorationDescriptorSet, 0);
 		WriteOp(spv::OpDecorate, pointerId, spv::DecorationBinding, symbol.unit);
+		if(symbol.attributes & SYMBOL_ATTRIBUTE_COHERENT)
+		{
+			WriteOp(spv::OpDecorate, pointerId, spv::DecorationCoherent);
+		}
 		if(
 		    (symbol.type == CShaderBuilder::SYMBOL_TYPE_SUBPASSINPUT) ||
 		    (symbol.type == CShaderBuilder::SYMBOL_TYPE_SUBPASSINPUTUINT))

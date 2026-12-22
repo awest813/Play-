@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "GSH_VulkanDrawMobile.h"
 #include "GSH_VulkanDrawUtils.h"
 #include "GSH_VulkanMemoryUtils.h"
@@ -38,7 +39,15 @@ CDrawMobile::CDrawMobile(const ContextPtr& context, const FrameCommandBufferPtr&
     , m_storePipelineCache(context->device)
 {
 	m_scale = std::max<uint32>(scale, 1);
-	CreateRenderPass();
+	m_useInterlock = (m_scale != 1) && context->fragmentShaderInterlock;
+	if(m_useInterlock)
+	{
+		CreateInterlockRenderPass();
+	}
+	else
+	{
+		CreateRenderPass();
+	}
 	if(m_scale == 1)
 	{
 		CreateDrawImages();
@@ -232,15 +241,6 @@ void CDrawMobile::FlushVertices()
 		m_pipelineStats.createdWhileDrawing++;
 	}
 
-	{
-		auto memoryBarrier = Framework::Vulkan::MemoryBarrier();
-		memoryBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-		memoryBarrier.dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
-
-		m_context->device.vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-		                                       VK_DEPENDENCY_BY_REGION_BIT, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
-	}
-
 	auto descriptorSetCaps = make_convertible<DESCRIPTORSET_CAPS>(0);
 	descriptorSetCaps.hasTexture = m_pipelineCaps.hasTexture;
 	descriptorSetCaps.framebufferFormat = m_pipelineCaps.framebufferFormat;
@@ -277,9 +277,176 @@ void CDrawMobile::FlushVertices()
 	m_context->device.vkCmdPushConstants(commandBuffer, drawPipeline->pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT,
 	                                     0, sizeof(DRAW_PIPELINE_PUSHCONSTANTS), &m_pushConstants);
 
-	m_context->device.vkCmdDraw(commandBuffer, vertexCount, 1, 0, 0);
+	RecordDraw(commandBuffer, m_pipelineCaps, m_passVertexStart, vertexCount, m_drawColorImage, m_drawDepthImage);
 
 	m_passVertexStart = m_passVertexEnd;
+}
+
+namespace
+{
+	//The area a primitive covers, as a convex polygon
+	struct COVERAGE
+	{
+		float x[4];
+		float y[4];
+		uint32 count = 0;
+		float minX = 0;
+		float minY = 0;
+		float maxX = 0;
+		float maxY = 0;
+
+		//True if a line along one of our sides has the other on its far side
+		bool IsSeparatedFrom(const COVERAGE& other) const
+		{
+			for(uint32 i = 0; i < count; i++)
+			{
+				uint32 j = (i + 1) % count;
+				float normalX = y[j] - y[i];
+				float normalY = x[i] - x[j];
+				float ownMin = FLT_MAX, ownMax = -FLT_MAX;
+				for(uint32 k = 0; k < count; k++)
+				{
+					float distance = (x[k] * normalX) + (y[k] * normalY);
+					ownMin = std::min(ownMin, distance);
+					ownMax = std::max(ownMax, distance);
+				}
+				float otherMin = FLT_MAX, otherMax = -FLT_MAX;
+				for(uint32 k = 0; k < other.count; k++)
+				{
+					float distance = (other.x[k] * normalX) + (other.y[k] * normalY);
+					otherMin = std::min(otherMin, distance);
+					otherMax = std::max(otherMax, distance);
+				}
+				if((otherMin >= ownMax) || (otherMax <= ownMin)) return true;
+			}
+			return false;
+		}
+
+		bool Overlaps(const COVERAGE& other) const
+		{
+			if((minX >= other.maxX) || (other.minX >= maxX) || (minY >= other.maxY) || (other.minY >= maxY)) return false;
+			return !IsSeparatedFrom(other) && !other.IsSeparatedFrom(*this);
+		}
+	};
+
+	template <typename VertexType>
+	COVERAGE GetCoverage(const VertexType* vertices, uint32 vertexCount)
+	{
+		COVERAGE result;
+		result.minX = result.minY = FLT_MAX;
+		result.maxX = result.maxY = -FLT_MAX;
+		for(uint32 i = 0; i < vertexCount; i++)
+		{
+			result.minX = std::min(result.minX, vertices[i].x);
+			result.minY = std::min(result.minY, vertices[i].y);
+			result.maxX = std::max(result.maxX, vertices[i].x);
+			result.maxY = std::max(result.maxY, vertices[i].y);
+		}
+		if(vertexCount == 3)
+		{
+			result.count = 3;
+			for(uint32 i = 0; i < 3; i++)
+			{
+				result.x[i] = vertices[i].x;
+				result.y[i] = vertices[i].y;
+			}
+		}
+		else
+		{
+			//Points and lines: their bounds, a pixel wider
+			result.minX -= 1;
+			result.minY -= 1;
+			result.maxX += 1;
+			result.maxY += 1;
+			result.count = 4;
+			result.x[0] = result.x[3] = result.minX;
+			result.x[1] = result.x[2] = result.maxX;
+			result.y[0] = result.y[1] = result.minY;
+			result.y[2] = result.y[3] = result.maxY;
+		}
+		return result;
+	}
+}
+
+void CDrawMobile::RecordDraw(VkCommandBuffer commandBuffer, const PIPELINE_CAPS& caps, uint32 firstVertex, uint32 vertexCount, VkImage colorImage, VkImage depthImage)
+{
+	if(m_useInterlock)
+	{
+		//Metal has no such barrier, nor does it need it (see CDrawDesktop)
+#ifndef __APPLE__
+		auto memoryBarrier = Framework::Vulkan::MemoryBarrier();
+		memoryBarrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+		memoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+		m_context->device.vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+		                                       VK_DEPENDENCY_BY_REGION_BIT, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
+#endif
+		m_context->device.vkCmdDraw(commandBuffer, vertexCount, 1, 0, 0);
+		return;
+	}
+
+	auto draw = [&](uint32 start, uint32 count) {
+		//These name the images because MoltenVK ignores memory barriers here:
+		//Metal can't do them on Apple's GPUs. For images, it starts a new
+		//Metal render pass.
+		VkImageMemoryBarrier imageBarriers[2] = {};
+		for(uint32 i = 0; i < 2; i++)
+		{
+			auto& imageBarrier = imageBarriers[i];
+			imageBarrier = Framework::Vulkan::ImageMemoryBarrier();
+			imageBarrier.image = (i == 0) ? colorImage : depthImage;
+			imageBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+			imageBarrier.dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+			imageBarrier.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+			imageBarrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+			imageBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			imageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			imageBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			imageBarrier.subresourceRange.levelCount = 1;
+			imageBarrier.subresourceRange.layerCount = 1;
+		}
+		m_context->device.vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+		                                       VK_DEPENDENCY_BY_REGION_BIT, 0, nullptr, 0, nullptr, 2, imageBarriers);
+		m_context->device.vkCmdDraw(commandBuffer, count, 1, start, 0);
+	};
+
+	if(!m_context->attachmentReadsUnordered)
+	{
+		draw(0, vertexCount);
+		return;
+	}
+
+	//Splits where a primitive overlaps one before it. Looking back this many
+	//primitives at most keeps the search short.
+	static constexpr size_t MAX_SPLIT_PRIMITIVES = 256;
+
+	uint32 primitiveVertexCount = 3;
+	switch(caps.primitiveType)
+	{
+	case PIPELINE_PRIMITIVE_LINE:
+		primitiveVertexCount = 2;
+		break;
+	case PIPELINE_PRIMITIVE_POINT:
+		primitiveVertexCount = 1;
+		break;
+	}
+
+	auto vertices = m_frames[m_frameCommandBuffer->GetCurrentFrame()].vertexBufferPtr + firstVertex;
+	std::vector<COVERAGE> coverages;
+	uint32 start = 0;
+	for(uint32 vertex = 0; (vertex + primitiveVertexCount) <= vertexCount; vertex += primitiveVertexCount)
+	{
+		auto coverage = GetCoverage(vertices + vertex, primitiveVertexCount);
+		bool split = (coverages.size() == MAX_SPLIT_PRIMITIVES) ||
+		             std::any_of(coverages.begin(), coverages.end(), [&](const auto& other) { return coverage.Overlaps(other); });
+		if(split)
+		{
+			draw(start, vertex - start);
+			start = vertex;
+			coverages.clear();
+		}
+		coverages.push_back(coverage);
+	}
+	draw(start, vertexCount - start);
 }
 
 void CDrawMobile::FlushRenderPass()
@@ -488,7 +655,7 @@ VkDescriptorSet CDrawMobile::PrepareDescriptorSet(VkDescriptorSetLayout descript
 			writeSet.dstSet = descriptorSet;
 			writeSet.dstBinding = DESCRIPTOR_LOCATION_IMAGE_INPUT_COLOR;
 			writeSet.descriptorCount = 1;
-			writeSet.descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+			writeSet.descriptorType = m_useInterlock ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
 			writeSet.pImageInfo = &descriptorInputColorImageInfo;
 			writes.push_back(writeSet);
 		}
@@ -498,7 +665,7 @@ VkDescriptorSet CDrawMobile::PrepareDescriptorSet(VkDescriptorSetLayout descript
 			writeSet.dstSet = descriptorSet;
 			writeSet.dstBinding = DESCRIPTOR_LOCATION_IMAGE_INPUT_DEPTH;
 			writeSet.descriptorCount = 1;
-			writeSet.descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+			writeSet.descriptorType = m_useInterlock ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
 			writeSet.pImageInfo = &descriptorInputDepthImageInfo;
 			writes.push_back(writeSet);
 		}
@@ -535,6 +702,52 @@ void CDrawMobile::CreateFramebuffer()
 	frameBufferCreateInfo.pAttachments = attachments.data();
 
 	auto result = m_context->device.vkCreateFramebuffer(m_context->device, &frameBufferCreateInfo, nullptr, &m_framebuffer);
+	CHECKVULKANERROR(result);
+}
+
+void CDrawMobile::CreateInterlockRenderPass()
+{
+	assert(m_renderPass == VK_NULL_HANDLE);
+
+	//The images are drawn to as storage images. As in CDrawDesktop, Metal
+	//needs an attachment to draw at all: its contents don't matter.
+	VkAttachmentDescription attachment = {};
+	attachment.format = VK_FORMAT_R8_UNORM;
+	attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+	attachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+	attachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+	attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+	attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+	attachment.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	attachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+	VkAttachmentReference colorRef = {};
+	colorRef.attachment = 0;
+	colorRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+	VkSubpassDescription subpass = {};
+	subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+	subpass.pColorAttachments = &colorRef;
+	subpass.colorAttachmentCount = 1;
+
+	VkSubpassDependency subpassDependency = {};
+	subpassDependency.srcSubpass = 0;
+	subpassDependency.srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+	subpassDependency.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+	subpassDependency.dstSubpass = 0;
+	subpassDependency.dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+	subpassDependency.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+	subpassDependency.dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
+
+	auto renderPassCreateInfo = Framework::Vulkan::RenderPassCreateInfo();
+	renderPassCreateInfo.subpassCount = 1;
+	renderPassCreateInfo.pSubpasses = &subpass;
+	renderPassCreateInfo.attachmentCount = 1;
+	renderPassCreateInfo.pAttachments = &attachment;
+	renderPassCreateInfo.dependencyCount = 1;
+	renderPassCreateInfo.pDependencies = &subpassDependency;
+
+	auto result = m_context->device.vkCreateRenderPass(m_context->device, &renderPassCreateInfo, nullptr, &m_renderPass);
 	CHECKVULKANERROR(result);
 }
 
@@ -770,7 +983,7 @@ PIPELINE CDrawMobile::CreateDrawPipeline(const PIPELINE_CAPS& caps)
 		{
 			VkDescriptorSetLayoutBinding setLayoutBinding = {};
 			setLayoutBinding.binding = DESCRIPTOR_LOCATION_IMAGE_INPUT_COLOR;
-			setLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+			setLayoutBinding.descriptorType = m_useInterlock ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
 			setLayoutBinding.descriptorCount = 1;
 			setLayoutBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 			setLayoutBindings.push_back(setLayoutBinding);
@@ -779,7 +992,7 @@ PIPELINE CDrawMobile::CreateDrawPipeline(const PIPELINE_CAPS& caps)
 		{
 			VkDescriptorSetLayoutBinding setLayoutBinding = {};
 			setLayoutBinding.binding = DESCRIPTOR_LOCATION_IMAGE_INPUT_DEPTH;
-			setLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+			setLayoutBinding.descriptorType = m_useInterlock ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
 			setLayoutBinding.descriptorCount = 1;
 			setLayoutBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 			setLayoutBindings.push_back(setLayoutBinding);
@@ -871,7 +1084,7 @@ PIPELINE CDrawMobile::CreateDrawPipeline(const PIPELINE_CAPS& caps)
 
 	// Our attachment will write to all color channels, but no blending is enabled.
 	std::vector<VkPipelineColorBlendAttachmentState> blendAttachmentStates;
-	for(uint32 i = 0; i < 2; i++)
+	for(uint32 i = 0; i < (m_useInterlock ? 1 : 2); i++)
 	{
 		VkPipelineColorBlendAttachmentState blendAttachmentState = {};
 		blendAttachmentState.colorWriteMask = 0xf;
@@ -915,7 +1128,7 @@ PIPELINE CDrawMobile::CreateDrawPipeline(const PIPELINE_CAPS& caps)
 
 	auto pipelineCreateInfo = Framework::Vulkan::GraphicsPipelineCreateInfo();
 	pipelineCreateInfo.stageCount = 2;
-	pipelineCreateInfo.subpass = 1;
+	pipelineCreateInfo.subpass = m_useInterlock ? 0 : 1;
 	pipelineCreateInfo.pStages = shaderStages;
 	pipelineCreateInfo.pInputAssemblyState = &inputAssemblyInfo;
 	pipelineCreateInfo.pVertexInputState = &vertexInputInfo;
@@ -948,17 +1161,11 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 		auto inputTexCoord = CFloat4Lvalue(b.CreateInput(Nuanceur::SEMANTIC_TEXCOORD, 3));
 		auto inputFog = CFloat4Lvalue(b.CreateInput(Nuanceur::SEMANTIC_TEXCOORD, 4));
 
-		//Outputs
-		auto outputColor = CUintLvalue(b.CreateOutputUint(Nuanceur::SEMANTIC_SYSTEM_COLOR, 0));
-		auto outputDepth = CUintLvalue(b.CreateOutputUint(Nuanceur::SEMANTIC_SYSTEM_COLOR, 1));
-
 		auto memoryBuffer = CArrayUintValue(b.CreateUniformArrayUint("memoryBuffer", DESCRIPTOR_LOCATION_BUFFER_MEMORY, Nuanceur::SYMBOL_ATTRIBUTE_COHERENT));
 		auto clutBuffer = CArrayUintValue(b.CreateUniformArrayUint("clutBuffer", DESCRIPTOR_LOCATION_IMAGE_CLUT));
 		auto texSwizzleTable = CImageUint2DValue(b.CreateImage2DUint(DESCRIPTOR_LOCATION_IMAGE_SWIZZLETABLE_TEX));
 		auto fbSwizzleTable = CImageUint2DValue(b.CreateImage2DUint(DESCRIPTOR_LOCATION_IMAGE_SWIZZLETABLE_FB));
 		auto depthSwizzleTable = CImageUint2DValue(b.CreateImage2DUint(DESCRIPTOR_LOCATION_IMAGE_SWIZZLETABLE_DEPTH));
-		auto subpassColorInput = CSubpassInputUintValue(b.CreateSubpassInputUint(DESCRIPTOR_LOCATION_IMAGE_INPUT_COLOR, 0));
-		auto subpassDepthInput = CSubpassInputUintValue(b.CreateSubpassInputUint(DESCRIPTOR_LOCATION_IMAGE_INPUT_DEPTH, 1));
 
 		//Uniforms
 		auto mipParams0 = CInt4Lvalue(b.CreateUniformInt4("mipParams0", DESCRIPTOR_LOCATION_UNIFORM_MIPPARAMS));
@@ -1041,8 +1248,6 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 		CDrawUtils::AlphaTest(b, caps.alphaTestFunction, caps.alphaTestFailAction, srcIColor, alphaRef,
 		                      writeColor, writeDepth, writeAlpha);
 
-		//BeginInvocationInterlock(b);
-
 		auto dstPixel = CUintLvalue(b.CreateVariableUint("dstPixel"));
 		auto dstDepth = CUintLvalue(b.CreateVariableUint("dstDepth"));
 		auto dstIColor = CInt4Lvalue(b.CreateVariableInt("dstIColor"));
@@ -1051,8 +1256,23 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 		auto finalDepth = CUintLvalue(b.CreateVariableUint("finalDepth"));
 		auto finalIColor = CInt4Lvalue(b.CreateVariableInt("finalIColor"));
 
-		dstPixel = Load(subpassColorInput, NewInt2(b, 0, 0))->x();
-		dstDepth = Load(subpassDepthInput, NewInt2(b, 0, 0))->x();
+		//The images drawn to, as storage images or as attachments
+		auto imagePos = ToInt(inputPosition->xy());
+		auto colorSymbol = m_useInterlock ? b.CreateImage2DUint(DESCRIPTOR_LOCATION_IMAGE_INPUT_COLOR, Nuanceur::SYMBOL_ATTRIBUTE_COHERENT)
+		                                  : b.CreateSubpassInputUint(DESCRIPTOR_LOCATION_IMAGE_INPUT_COLOR, 0);
+		auto depthSymbol = m_useInterlock ? b.CreateImage2DUint(DESCRIPTOR_LOCATION_IMAGE_INPUT_DEPTH, Nuanceur::SYMBOL_ATTRIBUTE_COHERENT)
+		                                  : b.CreateSubpassInputUint(DESCRIPTOR_LOCATION_IMAGE_INPUT_DEPTH, 1);
+		if(m_useInterlock)
+		{
+			BeginInvocationInterlock(b);
+			dstPixel = Load(CImageUint2DValue(colorSymbol), imagePos)->x();
+			dstDepth = Load(CImageUint2DValue(depthSymbol), imagePos)->x();
+		}
+		else
+		{
+			dstPixel = Load(CSubpassInputUintValue(colorSymbol), NewInt2(b, 0, 0))->x();
+			dstDepth = Load(CSubpassInputUintValue(depthSymbol), NewInt2(b, 0, 0))->x();
+		}
 
 		switch(caps.framebufferFormat)
 		{
@@ -1124,10 +1344,25 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 			finalDepth = dstDepth->x();
 		}
 
-		//EndInvocationInterlock(b);
+		if(m_useInterlock)
+		{
+			Store(CImageUint2DValue(colorSymbol), imagePos, NewUint4(finalPixel, NewUint3(b, 0, 0, 0)));
+			if(caps.writeDepth)
+			{
+				Store(CImageUint2DValue(depthSymbol), imagePos, NewUint4(finalDepth, NewUint3(b, 0, 0, 0)));
+			}
+			EndInvocationInterlock(b);
 
-		outputColor = finalPixel->x();
-		outputDepth = finalDepth->x();
+			auto outputColor = CFloat4Lvalue(b.CreateOutput(Nuanceur::SEMANTIC_SYSTEM_COLOR));
+			outputColor = NewFloat4(b, 0, 0, 0, 0);
+		}
+		else
+		{
+			auto outputColor = CUintLvalue(b.CreateOutputUint(Nuanceur::SEMANTIC_SYSTEM_COLOR, 0));
+			auto outputDepth = CUintLvalue(b.CreateOutputUint(Nuanceur::SEMANTIC_SYSTEM_COLOR, 1));
+			outputColor = finalPixel->x();
+			outputDepth = finalDepth->x();
+		}
 	}
 
 	Framework::CMemStream shaderStream;

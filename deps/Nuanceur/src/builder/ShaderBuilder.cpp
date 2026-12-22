@@ -559,7 +559,7 @@ CShaderBuilder::SYMBOL CShaderBuilder::CreateTexture2D(unsigned int unit)
 	return sym;
 }
 
-CShaderBuilder::SYMBOL CShaderBuilder::CreateImage2DUint(unsigned int unit)
+CShaderBuilder::SYMBOL CShaderBuilder::CreateImage2DUint(unsigned int unit, uint32 attributes)
 {
 	SYMBOL sym;
 	sym.owner = this;
@@ -567,6 +567,7 @@ CShaderBuilder::SYMBOL CShaderBuilder::CreateImage2DUint(unsigned int unit)
 	sym.location = SYMBOL_LOCATION_TEXTURE;
 	sym.unit = unit;
 	sym.index = -1;
+	sym.attributes = attributes;
 	m_symbols.push_back(sym);
 
 	return sym;

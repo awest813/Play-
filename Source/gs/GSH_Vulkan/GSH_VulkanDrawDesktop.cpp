@@ -111,6 +111,40 @@ void CDrawDesktop::CreateDrawImage()
 	m_drawImageView = m_drawImage.CreateImageView();
 }
 
+//A render pass keeps to one frame buffer and one depth buffer. The next draws
+//may texture from the buffer that was just drawn, at other pixels than those
+//they draw, and inside a render pass only accesses at the same pixel are
+//ordered: GPUs that draw in tiles finish a tile before they start others.
+
+void CDrawDesktop::SetPipelineCaps(const PIPELINE_CAPS& caps)
+{
+	if(
+	    (caps.framebufferFormat != m_pipelineCaps.framebufferFormat) ||
+	    (caps.depthbufferFormat != m_pipelineCaps.depthbufferFormat))
+	{
+		FlushRenderPass();
+	}
+	CDraw::SetPipelineCaps(caps);
+}
+
+void CDrawDesktop::SetFramebufferParams(uint32 addr, uint32 width, uint32 writeMask)
+{
+	if((m_pushConstants.fbBufAddr != addr) || (m_pushConstants.fbBufWidth != width))
+	{
+		FlushRenderPass();
+	}
+	CDraw::SetFramebufferParams(addr, width, writeMask);
+}
+
+void CDrawDesktop::SetDepthbufferParams(uint32 addr, uint32 width)
+{
+	if((m_pushConstants.depthBufAddr != addr) || (m_pushConstants.depthBufWidth != width))
+	{
+		FlushRenderPass();
+	}
+	CDraw::SetDepthbufferParams(addr, width);
+}
+
 void CDrawDesktop::PrewarmPipeline(const PIPELINE_CAPS& caps)
 {
 	if(m_pipelineCache.TryGetPipeline(caps)) return;
@@ -756,10 +790,10 @@ void CDrawDesktop::FlushVertices()
 
 		auto memoryBarrier = Framework::Vulkan::MemoryBarrier();
 		memoryBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-		memoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+		memoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
 
 		m_context->device.vkCmdPipelineBarrier(commandBuffer,
-		                                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+		                                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
 		                                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
 		                                       0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
 
@@ -774,8 +808,9 @@ void CDrawDesktop::FlushVertices()
 	}
 
 	//Add a barrier to ensure reads/writes are complete before writing to GS memory
-	//On Apple M1 GPU, this doesn't seem to be supported and needed, so we disable it
-	//Not sure about Intel GPUs on macOS though
+	//Metal has none like it for fragment shaders. It isn't needed there: raster
+	//order groups, which interlock becomes, order accesses to a pixel between
+	//draws too.
 #ifndef __APPLE__
 	{
 		auto memoryBarrier = Framework::Vulkan::MemoryBarrier();

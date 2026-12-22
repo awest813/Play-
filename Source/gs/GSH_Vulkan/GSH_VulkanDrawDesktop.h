@@ -10,6 +10,10 @@ namespace GSH_Vulkan
 		CDrawDesktop(const ContextPtr&, const FrameCommandBufferPtr&);
 		virtual ~CDrawDesktop();
 
+		void SetPipelineCaps(const PIPELINE_CAPS&) override;
+		void SetFramebufferParams(uint32, uint32, uint32) override;
+		void SetDepthbufferParams(uint32, uint32) override;
+
 		void FlushVertices() override;
 		void FlushRenderPass() override;
 

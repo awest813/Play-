@@ -72,6 +72,10 @@ CDrawScaled::~CDrawScaled()
 	for(const auto& targetPair : m_targets)
 	{
 		m_context->device.vkDestroyImageView(m_context->device, targetPair.second->imageView, nullptr);
+		if(targetPair.second->attachmentImageView != VK_NULL_HANDLE)
+		{
+			m_context->device.vkDestroyImageView(m_context->device, targetPair.second->attachmentImageView, nullptr);
+		}
 	}
 }
 
@@ -163,6 +167,13 @@ CDrawScaled::TargetPtr CDrawScaled::CreateTarget(uint32 address, uint32 width, u
 	                                          VK_FORMAT_R32_UINT, width * m_scale, height * m_scale, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 	target->image.SetLayout(m_context->queue, m_context->commandBufferPool, VK_IMAGE_LAYOUT_GENERAL);
 	target->imageView = target->image.CreateImageView();
+	if(m_useInterlock && !isDepth)
+	{
+		target->attachmentImage = Framework::Vulkan::CImage(m_context->device, m_context->physicalDeviceMemoryProperties,
+		                                                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_FORMAT_R8_UNORM, width * m_scale, height * m_scale);
+		target->attachmentImage.SetLayout(m_context->queue, m_context->commandBufferPool, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		target->attachmentImageView = target->attachmentImage.CreateImageView();
+	}
 	return target;
 }
 
@@ -183,6 +194,10 @@ void CDrawScaled::DestroyTarget(TARGET* target)
 		m_imageViewDestroyedHandler(target->imageView);
 	}
 	m_context->device.vkDestroyImageView(m_context->device, target->imageView, nullptr);
+	if(target->attachmentImageView != VK_NULL_HANDLE)
+	{
+		m_context->device.vkDestroyImageView(m_context->device, target->attachmentImageView, nullptr);
+	}
 	std::erase_if(m_targets, [&](const auto& targetPair) { return targetPair.second.get() == target; });
 }
 
@@ -290,7 +305,10 @@ void CDrawScaled::RecordCommands(size_t begin, size_t end)
 	m_context->device.vkCmdBeginRenderPass(commandBuffer, &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
 
 	//The images already hold the buffers' contents: nothing to load
-	m_context->device.vkCmdNextSubpass(commandBuffer, VK_SUBPASS_CONTENTS_INLINE);
+	if(!m_useInterlock)
+	{
+		m_context->device.vkCmdNextSubpass(commandBuffer, VK_SUBPASS_CONTENTS_INLINE);
+	}
 
 	{
 		VkViewport viewport = {};
@@ -325,14 +343,6 @@ void CDrawScaled::RecordCommands(size_t begin, size_t end)
 			m_pipelineStats.createdWhileDrawing++;
 		}
 
-		{
-			auto memoryBarrier = Framework::Vulkan::MemoryBarrier();
-			memoryBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-			memoryBarrier.dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
-			m_context->device.vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-			                                       VK_DEPENDENCY_BY_REGION_BIT, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
-		}
-
 		auto descriptorSetCaps = make_convertible<DESCRIPTORSET_CAPS>(0);
 		descriptorSetCaps.hasTexture = caps.hasTexture;
 		descriptorSetCaps.framebufferFormat = caps.framebufferFormat;
@@ -365,11 +375,14 @@ void CDrawScaled::RecordCommands(size_t begin, size_t end)
 		m_context->device.vkCmdPushConstants(commandBuffer, drawPipeline->pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT,
 		                                     0, sizeof(DRAW_PIPELINE_PUSHCONSTANTS), &command.pushConstants);
 
-		m_context->device.vkCmdDraw(commandBuffer, command.vertexEnd - command.vertexStart, 1, 0, 0);
+		RecordDraw(commandBuffer, caps, command.vertexStart, command.vertexEnd - command.vertexStart, colorTarget.image, depthTarget.image);
 	}
 
 	//Nothing to store either: memory is drawn by the native resolution path
-	m_context->device.vkCmdNextSubpass(commandBuffer, VK_SUBPASS_CONTENTS_INLINE);
+	if(!m_useInterlock)
+	{
+		m_context->device.vkCmdNextSubpass(commandBuffer, VK_SUBPASS_CONTENTS_INLINE);
+	}
 	m_context->device.vkCmdEndRenderPass(commandBuffer);
 	m_context->annotations.PopCommandLabel(commandBuffer);
 
@@ -389,13 +402,17 @@ VkFramebuffer CDrawScaled::GetFramebuffer(TARGET& colorTarget, TARGET& depthTarg
 	}
 
 	VkImageView attachments[2] = {colorTarget.imageView, depthTarget.imageView};
+	if(m_useInterlock)
+	{
+		attachments[0] = colorTarget.attachmentImageView;
+	}
 
 	auto frameBufferCreateInfo = Framework::Vulkan::FramebufferCreateInfo();
 	frameBufferCreateInfo.renderPass = m_renderPass;
 	frameBufferCreateInfo.width = std::min(colorTarget.width, depthTarget.width) * m_scale;
 	frameBufferCreateInfo.height = std::min(colorTarget.height, depthTarget.height) * m_scale;
 	frameBufferCreateInfo.layers = 1;
-	frameBufferCreateInfo.attachmentCount = 2;
+	frameBufferCreateInfo.attachmentCount = m_useInterlock ? 1 : 2;
 	frameBufferCreateInfo.pAttachments = attachments;
 
 	VkFramebuffer framebuffer = VK_NULL_HANDLE;

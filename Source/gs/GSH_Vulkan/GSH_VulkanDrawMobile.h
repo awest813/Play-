@@ -35,6 +35,15 @@ namespace GSH_Vulkan
 
 		PIPELINE CreateDrawPipeline(const PIPELINE_CAPS&);
 
+		//Draws vertices of the current vertex buffer, which is bound from
+		//firstVertex, after what was drawn to these images before
+		void RecordDraw(VkCommandBuffer, const PIPELINE_CAPS&, uint32 firstVertex, uint32 vertexCount, VkImage colorImage, VkImage depthImage);
+
+		//Upscaled draws, where the device has it: draws read and write the
+		//images as storage images, ordered by fragment shader interlock.
+		//Otherwise, the images are attachments that draws also read.
+		bool m_useInterlock = false;
+
 		VkRenderPass m_renderPass = VK_NULL_HANDLE;
 
 	private:
@@ -42,6 +51,7 @@ namespace GSH_Vulkan
 
 		void CreateFramebuffer();
 		void CreateRenderPass();
+		void CreateInterlockRenderPass();
 		void CreateDrawImages();
 
 		Framework::Vulkan::CShaderModule CreateDrawFragmentShader(const PIPELINE_CAPS&);

@@ -429,7 +429,7 @@ namespace Nuanceur
 
 		SYMBOL CreateTexture2D(unsigned int);
 
-		SYMBOL CreateImage2DUint(unsigned int);
+		SYMBOL CreateImage2DUint(unsigned int, uint32 attributes = 0);
 
 		SYMBOL CreateSubpassInput(unsigned int, unsigned int);
 		SYMBOL CreateSubpassInputUint(unsigned int, unsigned int);

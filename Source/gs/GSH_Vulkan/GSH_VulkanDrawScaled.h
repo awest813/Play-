@@ -85,6 +85,10 @@ namespace GSH_Vulkan
 			bool isDepth = false;
 			Framework::Vulkan::CImage image;
 			VkImageView imageView = VK_NULL_HANDLE;
+			//Color buffers drawn to with interlock: what the render pass
+			//has as its attachment (CDrawMobile::CreateInterlockRenderPass)
+			Framework::Vulkan::CImage attachmentImage;
+			VkImageView attachmentImageView = VK_NULL_HANDLE;
 			PageSet validPages;
 			uint32 lastUsedFlip = 0;
 

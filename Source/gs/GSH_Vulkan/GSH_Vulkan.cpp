@@ -152,6 +152,9 @@ void CGSH_Vulkan::InitializeImpl()
 		}
 		m_context->fragmentShaderInterlock = deviceCaps.fragmentShaderInterlock;
 		m_context->storage8And16Bit = deviceCaps.storage8And16Bit;
+#ifdef __APPLE__
+		m_context->attachmentReadsUnordered = true;
+#endif
 		CLog::GetInstance().Print(LOG_NAME, "Draws: %s. Transfers: %s.\r\n",
 		                          m_context->fragmentShaderInterlock ? "fragment shader interlock" : "render passes",
 		                          m_context->storage8And16Bit ? "8 and 16 bit stores" : "32 bit stores");
