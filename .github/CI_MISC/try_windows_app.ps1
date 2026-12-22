@@ -93,6 +93,8 @@ Try-App "vulkan" 1 $true
 Remove-ItemProperty $env:VULKAN_DRIVERS_KEY -Name $env:MESA_DRIVER
 Try-App "no_driver" 1 $false
 Copy-Item "$env:MESA_DIR\opengl32.dll", "$env:MESA_DIR\libgallium_wgl.dll" $installPath
+# Not on Direct3D 12, which needs a graphics driver too
+$env:GALLIUM_DRIVER = "llvmpipe"
 Try-App "opengl" 1 $true
 Remove-Item "$installPath\opengl32.dll", "$installPath\libgallium_wgl.dll"
 
