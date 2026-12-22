@@ -271,6 +271,19 @@ void CCore::LoadStateSlotAsync(unsigned int slot, StateCallback callback)
 	    });
 }
 
+void CCore::LoadStateFileAsync(const fs::path& path, StateCallback callback)
+{
+	auto virtualMachine = m_virtualMachine.get();
+	virtualMachine->m_mailBox.SendCall(
+	    [virtualMachine, path, callback = std::move(callback)]() {
+		    STATE_RESULT result;
+		    result.path = path;
+		    result.succeeded = virtualMachine->LoadVMState(path);
+		    if(!result.succeeded) result.error = virtualMachine->GetLastStateError();
+		    if(callback) callback(result);
+	    });
+}
+
 void CCore::QueryStateSlotAsync(unsigned int slot, StateCallback callback)
 {
 	auto virtualMachine = m_virtualMachine.get();

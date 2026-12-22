@@ -23,15 +23,11 @@ public:
 	void ReceiveCall();
 	void WaitForCall();
 	void WaitForCall(unsigned int);
-#ifdef __EMSCRIPTEN__
-	// The GS worker waits on this with Atomics.waitAsync. Atomics.wait would
-	// freeze that worker, and Chrome does not present its OffscreenCanvas
-	// until the worker returns to the event loop.
-	unsigned int* WaitSeqPtr()
-	{
-		return &m_waitSeq;
-	}
-#endif
+
+	//For a receiver that can't sleep in WaitForCall, because its thread has an
+	//event loop to run. The sender's thread calls this after each call is
+	//queued. Set it before the first call.
+	void SetCallNotification(FunctionType);
 
 private:
 	void SignalWaiters();
@@ -56,7 +52,5 @@ private:
 	std::atomic<size_t> m_pendingCount = 0;
 	std::mutex m_callMutex;
 	std::condition_variable m_waitCondition;
-#ifdef __EMSCRIPTEN__
-	unsigned int m_waitSeq = 0;
-#endif
+	FunctionType m_callNotification;
 };

@@ -158,6 +158,22 @@ TEST_CASE("a saved state restores the machine")
 	fixture.RunFrames(5);
 	REQUIRE(fixture.CopyEeRam() != savedRam);
 
+	SUBCASE("a file that isn't a state leaves the game running")
+	{
+		auto path = GetTestDataPath() / "garbage.st0.zip";
+		{
+			std::vector<uint8> garbage(1000, 0x5A);
+			auto file = Framework::CreateOutputStdStream(path.native());
+			file.Write(garbage.data(), garbage.size());
+		}
+		fixture.m_vm.Resume();
+		CHECK_FALSE(fixture.m_vm.LoadState(path).get());
+		CHECK_FALSE(fixture.m_vm.GetLastStateError().empty());
+		CHECK_FALSE(fixture.m_vm.LoadState(GetTestDataPath() / "no_such_state.zip").get());
+		CHECK(fixture.m_vm.GetStatus() == CVirtualMachine::RUNNING);
+		fixture.RunFrames(2);
+	}
+
 	SUBCASE("v2 state, through the emulation thread")
 	{
 		auto path = GetTestDataPath() / "roundtrip.st0.zip";

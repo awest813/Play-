@@ -42,6 +42,7 @@ jobs:
         cp $PLAYJS_BUILD_DIR/Play.js ./public/
         export REACT_APP_VERSION=$(git describe --always)
         npm install
+        CI=true npm test -- --watchAll=false
         npm run build
     - name: Build PsfPlayer Browser
       run: |

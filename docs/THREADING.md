@@ -9,7 +9,7 @@ core (`Play::CCore`, `Source/core/Core.h`), from overhaul plan step 1.3.
 |---|---|---|
 | Host thread | the frontend | UI, and every `CCore` call |
 | Emulation thread | `CPS2VM` | EE, IOP, SPU, timing; every command |
-| GS thread | the video handler | rendering; on libretro and the web build, this is the host thread |
+| GS thread | the video handler | rendering; see "Where the GS runs" |
 | Audio thread | the audio handler | some backends only |
 
 ## Commands
@@ -48,9 +48,20 @@ A handler must be quick and must not call back into `CCore`: the emulation
 thread would wait on itself. To act on an event, post it to the host
 thread. Qt does this with a queued signal.
 
-## Hosts that run the GS themselves
+## Where the GS runs
 
-libretro (and the web build) run the video handler on the host thread,
+A video handler says which thread runs the GS's work
+(`CGSHandler::GS_THREAD`):
+
+| Value | Thread | Used by |
+|---|---|---|
+| `OWN` | one the handler makes | desktop, mobile |
+| `HOST` | one of the host's, which calls `ServeCall()`. `SetCallNotification()` tells the host when there are calls, if the thread can't sleep in the mailbox | the web build |
+| `CONTROL` | the one that also controls the machine, which calls `ProcessSingleFrame()`. The machine never waits on it | libretro |
+
+## Hosts that run the GS on the control thread
+
+libretro runs the video handler on the host thread,
 and the emulation thread can wait on it in the middle of a command. A sync
 call from that thread would then deadlock. Such a host:
 
@@ -76,6 +87,26 @@ only sends async commands, and their callbacks report back through
 `Module.onBootResult`, `Module.onStateResult` and `FinishWebStartup`.
 There is no web-specific `CPS2VM` subclass any more. The Wasm function
 registration the recompilers need is part of the core.
+
+The GS thread is the web frontend's (`Source/ui_js/GSH_OpenGLJs`). It must own
+the canvas, which only the page thread can give it when it creates the thread,
+and it must return to its event loop for the browser to show a picture. So it
+serves calls from a callback and waits for more with `Atomics.waitAsync`. The
+core has no web-specific threading code.
+
+The page thread doesn't touch stored files either. `initVm` starts a thread
+that puts the data directory in the origin private file system (OPFS), through
+Emscripten's WasmFS, and then creates the machine. Memory cards, states and
+the configuration are written there directly, so nothing is lost if the page
+closes. The page and the core exchange files in `/work`, which is in memory:
+programs to boot, and states to download or open (`exportStateSlot`,
+`importState`).
+
+- Older versions mirrored the files to IndexedDB. The page hands those over
+  the first time, and deletes the database once the core has stored them.
+- Without OPFS (an old browser, some private windows) the files stay in memory,
+  and the page says that a save must be downloaded to keep it.
+- Two tabs share the files. A file can only be open for writing in one of them.
 
 ## Still to do
 

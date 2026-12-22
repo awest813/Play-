@@ -26,7 +26,7 @@
 class CGSH_OpenGL : public CGSHandler, public CGsDebuggerInterface
 {
 public:
-	CGSH_OpenGL(bool = true);
+	CGSH_OpenGL(GS_THREAD = GS_THREAD::OWN);
 	virtual ~CGSH_OpenGL();
 
 	static void RegisterPreferences();

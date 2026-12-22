@@ -1,7 +1,4 @@
 #include "MailBox.h"
-#ifdef __EMSCRIPTEN__
-#include <emscripten/threading.h>
-#endif
 
 bool CMailBox::IsPending() const
 {
@@ -73,10 +70,15 @@ void CMailBox::SendCall(FunctionType&& function)
 void CMailBox::SignalWaiters()
 {
 	m_waitCondition.notify_all();
-#ifdef __EMSCRIPTEN__
-	__atomic_fetch_add(&m_waitSeq, 1, __ATOMIC_SEQ_CST);
-	emscripten_futex_wake(&m_waitSeq, 1);
-#endif
+	if(m_callNotification)
+	{
+		m_callNotification();
+	}
+}
+
+void CMailBox::SetCallNotification(FunctionType notification)
+{
+	m_callNotification = std::move(notification);
 }
 
 void CMailBox::ReceiveCall()

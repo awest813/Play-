@@ -1,7 +1,7 @@
 import Play from "./Play";
 import DiscImageDevice from "./DiscImageDevice";
 import { browserProblem } from "./BrowserSupport";
-import { mountPersistentFiles, requestPersistentSync, startPersistentSync } from "./PersistentFiles";
+import { handOverOldFiles, hasFileStorage, readOldFiles, removeOldFiles } from "./PersistentFiles";
 
 export let PlayModule : any = null;
 
@@ -13,7 +13,8 @@ let module_overrides = {
     mainScriptUrlOrBlob: "",
 };
 
-export let initPlayModule = async function() {
+// Resolves to whether saves are kept when the page closes.
+export let initPlayModule = async function(): Promise<boolean> {
     const problem = await browserProblem();
     if(problem) {
         throw new Error(problem);
@@ -22,30 +23,28 @@ export let initPlayModule = async function() {
     PlayModule = await Play(module_overrides);
     PlayModule.FS.mkdir("/work");
     PlayModule.discImageDevice = new DiscImageDevice(PlayModule);
-    // Mount before initVm so mc0, states/, and config.xml are created inside
-    // IDBFS. initVm then reads config.xml, so the populate has to finish first.
-    const idbfs = PlayModule.FS.filesystems && PlayModule.FS.filesystems.IDBFS;
-    const persist = !!(idbfs && typeof PlayModule.persistentDataPath === "function");
-    if(persist) {
-        const dataPath = PlayModule.persistentDataPath();
-        await mountPersistentFiles(PlayModule, dataPath);
-        startPersistentSync(PlayModule);
+    const dataPath = PlayModule.persistentDataPath();
+    const hasStorage = await hasFileStorage();
+    let hasOldFiles = false;
+    try {
+        const oldFiles = await readOldFiles(dataPath);
+        handOverOldFiles(PlayModule, oldFiles);
+        hasOldFiles = oldFiles.length !== 0;
+    } catch(error) {
+        // They stay in IndexedDB for the next time.
+        console.warn("Could not read the older saves.", error);
     }
-    // initVm returns before the GS context exists. It posts the rest of
-    // startup onto the page event loop, and onVmReady fires once that
-    // context, the pad, and the sound handler are up.
-    await new Promise<void>((resolve) => {
-        PlayModule.onVmReady = () => {
+    // initVm returns before the machine exists. onVmReady fires once the
+    // files, the GS context, the pad and the sound handler are up.
+    const [persistent, oldFilesStored] = await new Promise<[boolean, boolean]>((resolve) => {
+        PlayModule.onVmReady = (isPersistent: number, areOldFilesStored: number) => {
             PlayModule.onVmReady = null;
-            resolve();
+            resolve([isPersistent !== 0, areOldFilesStored !== 0]);
         };
-        PlayModule.ccall("initVm", "", [], []);
+        PlayModule.ccall("initVm", "", ["number"], [hasStorage ? 1 : 0]);
     });
-    if(persist) {
-        try {
-            await requestPersistentSync(PlayModule);
-        } catch {
-            // The files are still in the mount for this session.
-        }
+    if(hasOldFiles && oldFilesStored) {
+        removeOldFiles(dataPath);
     }
+    return persistent;
 };

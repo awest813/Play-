@@ -138,6 +138,7 @@ namespace Play
 		void BootDiscAsync(const fs::path&, BootCallback);
 		void SaveStateSlotAsync(unsigned int slot, StateCallback);
 		void LoadStateSlotAsync(unsigned int slot, StateCallback);
+		void LoadStateFileAsync(const fs::path&, StateCallback);
 		//Succeeds if the slot holds a state.
 		void QueryStateSlotAsync(unsigned int slot, StateCallback);
 

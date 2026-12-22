@@ -26,7 +26,7 @@
 class CGSH_Vulkan : public CGSHandler, public CGsDebuggerInterface
 {
 public:
-	CGSH_Vulkan(bool gsThreaded = true);
+	CGSH_Vulkan(GS_THREAD = GS_THREAD::OWN);
 	virtual ~CGSH_Vulkan() = default;
 
 	static Framework::Vulkan::CInstance CreateInstance(bool);

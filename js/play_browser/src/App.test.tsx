@@ -17,16 +17,16 @@ jest.mock('./PlayModule', () => ({
       open: jest.fn(() => 1),
       write: jest.fn(),
       close: jest.fn(),
-      syncfs: jest.fn((_populate: boolean, callback: (err: null) => void) => callback(null)),
     },
   },
-  initPlayModule: jest.fn(() => Promise.resolve()),
+  initPlayModule: jest.fn(() => Promise.resolve(true)),
 }));
 
 beforeEach(() => {
   jest.clearAllMocks();
   // resetMocks drops the factory implementation before each test.
-  PlayModule.FS.syncfs.mockImplementation((_populate: boolean, callback: (err: null) => void) => callback(null));
+  (initPlayModule as jest.Mock).mockImplementation(() => Promise.resolve(true));
+  PlayModule.FS.unlink = jest.fn();
 });
 
 afterEach(() => {
@@ -35,6 +35,8 @@ afterEach(() => {
   delete PlayModule.queryStateSlot;
   delete PlayModule.saveStateSlot;
   delete PlayModule.loadStateSlot;
+  delete PlayModule.exportStateSlot;
+  delete PlayModule.importState;
   delete PlayModule.onStateResult;
   delete PlayModule.FS.readFile;
   delete PlayModule.FS.unlink;
@@ -211,8 +213,8 @@ test('opens a zip dropped on the picture of a running game', async () => {
   PlayModule.queryStateSlot = jest.fn(() => {
     PlayModule.onStateResult(0, 1, statePath);
   });
-  PlayModule.loadStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(2, 1, '');
+  PlayModule.importState = jest.fn(() => {
+    PlayModule.onStateResult(4, 1, '');
   });
 
   const store = setupApp();
@@ -227,7 +229,7 @@ test('opens a zip dropped on the picture of a running game', async () => {
   });
 
   expect(await screen.findByText('Loaded.')).toBeInTheDocument();
-  expect(PlayModule.loadStateSlot).toHaveBeenCalled();
+  expect(PlayModule.importState).toHaveBeenCalledWith('/work/import.zip');
   expect(PlayModule.bootDiscImage).toHaveBeenCalledTimes(1);
   expect(screen.getByText('game.iso')).toBeInTheDocument();
   expect(screen.queryByText('Could not start')).not.toBeInTheDocument();
@@ -324,13 +326,27 @@ test('saves into this browser and then allows load', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Saved in this browser.')).toBeInTheDocument();
   expect(PlayModule.saveStateSlot).toHaveBeenCalled();
-  expect(PlayModule.FS.syncfs).toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Load' })).toBeEnabled();
 
   await userEvent.click(screen.getByRole('button', { name: 'Load' }));
   expect(await screen.findByText('Loaded.')).toBeInTheDocument();
   expect(PlayModule.loadStateSlot).toHaveBeenCalled();
   expect(screen.queryByText('Could not start')).not.toBeInTheDocument();
+});
+
+test('says when the browser will not keep a save', async () => {
+  (initPlayModule as jest.Mock).mockImplementation(() => Promise.resolve(false));
+  PlayModule.queryStateSlot = jest.fn(() => {
+    PlayModule.onStateResult(0, 0, '');
+  });
+  PlayModule.saveStateSlot = jest.fn(() => {
+    PlayModule.onStateResult(1, 1, '');
+  });
+
+  const store = setupApp();
+  await bootIso(store);
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText(/Saved until this page closes/)).toBeInTheDocument();
 });
 
 test('downloads a save and opens one from a file', async () => {
@@ -341,8 +357,11 @@ test('downloads a save and opens one from a file', async () => {
   PlayModule.saveStateSlot = jest.fn(() => {
     PlayModule.onStateResult(1, 1, statePath);
   });
-  PlayModule.loadStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(2, 1, '');
+  PlayModule.exportStateSlot = jest.fn(() => {
+    PlayModule.onStateResult(3, 1, '/work/export.zip');
+  });
+  PlayModule.importState = jest.fn(() => {
+    PlayModule.onStateResult(4, 1, '');
   });
   PlayModule.FS.readFile = jest.fn(() => new Uint8Array([9, 8, 7, 6]));
   const createObjectURL = URL.createObjectURL;
@@ -363,16 +382,17 @@ test('downloads a save and opens one from a file', async () => {
 
   await userEvent.click(screen.getByRole('button', { name: 'Download' }));
   expect(await screen.findByText('Downloaded the save.')).toBeInTheDocument();
-  expect(PlayModule.FS.readFile).toHaveBeenCalledWith(statePath);
+  expect(PlayModule.FS.readFile).toHaveBeenCalledWith('/work/export.zip');
   expect(click).toHaveBeenCalled();
   click.mockRestore();
 
   const save = new File([Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 1, 2])], 'game.st0.zip');
   await userEvent.upload(screen.getByLabelText('Open save'), save);
   expect(await screen.findByText('Loaded.')).toBeInTheDocument();
-  expect(PlayModule.FS.open).toHaveBeenCalledWith(statePath, 'w+');
+  expect(PlayModule.FS.open).toHaveBeenCalledWith('/work/import.zip', 'w+');
   expect(PlayModule.FS.write).toHaveBeenCalled();
-  expect(PlayModule.loadStateSlot).toHaveBeenCalled();
+  expect(PlayModule.importState).toHaveBeenCalledWith('/work/import.zip');
+  expect(PlayModule.FS.unlink).toHaveBeenCalledWith('/work/import.zip');
   expect(screen.queryByText('Could not start')).not.toBeInTheDocument();
   URL.createObjectURL = createObjectURL;
   URL.revokeObjectURL = revokeObjectURL;
@@ -383,7 +403,7 @@ test('rejects a file that is not a save and leaves the stored one in place', asy
   PlayModule.queryStateSlot = jest.fn(() => {
     PlayModule.onStateResult(0, 1, statePath);
   });
-  PlayModule.loadStateSlot = jest.fn();
+  PlayModule.importState = jest.fn();
 
   const store = setupApp();
   await bootIso(store);
@@ -394,21 +414,18 @@ test('rejects a file that is not a save and leaves the stored one in place', asy
 
   expect(await screen.findByText('That file is not a Play! save.')).toBeInTheDocument();
   expect(PlayModule.FS.open).not.toHaveBeenCalled();
-  expect(PlayModule.loadStateSlot).not.toHaveBeenCalled();
+  expect(PlayModule.importState).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Load' })).toBeEnabled();
 });
 
-test('puts the previous save back when an opened file does not load', async () => {
+test('says when an opened file does not load', async () => {
   const statePath = '/home/web_user/.local/share/Play Data Files/states/game.st0.zip';
-  const previous = new Uint8Array([9, 8, 7, 6]);
   PlayModule.queryStateSlot = jest.fn(() => {
     PlayModule.onStateResult(0, 1, statePath);
   });
-  PlayModule.loadStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(2, 0, 'Could not load.');
+  PlayModule.importState = jest.fn(() => {
+    PlayModule.onStateResult(4, 0, 'Could not load.');
   });
-  PlayModule.FS.readFile = jest.fn(() => previous);
-  PlayModule.FS.unlink = jest.fn();
 
   const store = setupApp();
   await bootIso(store);
@@ -418,10 +435,7 @@ test('puts the previous save back when an opened file does not load', async () =
   await userEvent.upload(screen.getByLabelText('Open save'), save);
 
   expect(await screen.findByText('Could not load.')).toBeInTheDocument();
-  expect(PlayModule.FS.unlink).not.toHaveBeenCalled();
-  const writes = (PlayModule.FS.write as jest.Mock).mock.calls;
-  expect(writes.length).toBe(2);
-  expect(Array.from(writes[1][1])).toEqual([9, 8, 7, 6]);
+  expect(PlayModule.FS.unlink).toHaveBeenCalledWith('/work/import.zip');
   expect(screen.getByRole('button', { name: 'Load' })).toBeEnabled();
   expect(screen.queryByText('Could not start')).not.toBeInTheDocument();
 });

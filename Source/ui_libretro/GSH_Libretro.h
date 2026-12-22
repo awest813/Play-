@@ -41,7 +41,7 @@ class CGSH_Libretro : public HandlerType, public CLibretroVideo
 {
 public:
 	CGSH_Libretro()
-	    : HandlerType(false)
+	    : HandlerType(CGSHandler::GS_THREAD::CONTROL)
 	{
 	}
 

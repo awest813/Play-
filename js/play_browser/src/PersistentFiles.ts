@@ -1,96 +1,129 @@
-type SyncJob = {
-    populate: boolean,
-    resolve: () => void,
-    reject: (error: Error) => void,
+// The emulator keeps its files in the origin private file system (OPFS) and
+// reads and writes them there itself. Before, they were in memory, mirrored to
+// IndexedDB by Emscripten's IDBFS. This moves those over.
+
+export type OldFile = {
+    // Relative to the data directory
+    path: string,
+    contents: Uint8Array,
 };
 
-const jobs: SyncJob[] = [];
-let syncing = false;
-let autoSyncStop: (() => void) | null = null;
+const IDBFS_STORE = "FILE_DATA";
+// initVm takes the files from here (OLD_FILES_PATH in ui_js/Main.cpp).
+const OLD_FILES_PATH = "/work/old";
 
-function asError(err: unknown): Error {
-    if(err instanceof Error) {
-        return err;
-    }
-    return new Error("Could not store saves in this browser.");
-}
+const PROBE_MS = 2000;
 
-// IndexedDB syncs cannot overlap. A populate has to finish alone; later
-// write-backs collapse into one trip.
-function drain(module: any) {
-    if(syncing || jobs.length === 0) {
-        return;
+// Files can only be written in place from a worker, and only a worker can see
+// whether the browser has that. Some browsers refuse in private windows.
+const STORAGE_PROBE = `
+(async function() {
+    var ok = false;
+    try {
+        await navigator.storage.getDirectory();
+        ok = "createSyncAccessHandle" in FileSystemFileHandle.prototype;
+    } catch (error) {
+        ok = false;
     }
-    const job = jobs.shift();
-    if(!job) {
-        return;
-    }
-    const batch = [job];
-    if(!job.populate) {
-        while(jobs.length > 0 && !jobs[0].populate) {
-            const next = jobs.shift();
-            if(next) {
-                batch.push(next);
+    self.postMessage(ok);
+})();
+`;
+
+export function hasFileStorage(): Promise<boolean> {
+    return new Promise((resolve) => {
+        let worker: Worker | null = null;
+        let url: string | null = null;
+        const finish = (ok: boolean) => {
+            window.clearTimeout(timer);
+            worker?.terminate();
+            if(url) {
+                URL.revokeObjectURL(url);
             }
+            resolve(ok);
+        };
+        const timer = window.setTimeout(() => finish(false), PROBE_MS);
+        try {
+            url = URL.createObjectURL(new Blob([STORAGE_PROBE], { type: "text/javascript" }));
+            worker = new Worker(url);
+            worker.onmessage = (event) => finish(event.data === true);
+            worker.onerror = () => finish(false);
+        } catch {
+            finish(false);
         }
-    }
-    syncing = true;
-    module.FS.syncfs(job.populate, (err: unknown) => {
-        syncing = false;
-        if(err) {
-            const error = asError(err);
-            batch.forEach((item) => item.reject(error));
-        } else {
-            batch.forEach((item) => item.resolve());
-        }
-        drain(module);
     });
 }
 
-function enqueue(module: any, populate: boolean): Promise<void> {
+// Resolves to null if there is no database. Opening one must not create it.
+function openDatabase(name: string): Promise<IDBDatabase | null> {
     return new Promise((resolve, reject) => {
-        jobs.push({ populate, resolve, reject });
-        drain(module);
+        let isNew = false;
+        const request = indexedDB.open(name);
+        request.onupgradeneeded = () => {
+            isNew = true;
+            request.transaction?.abort();
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => isNew ? resolve(null) : reject(request.error);
     });
 }
 
-export function mountPersistentFiles(module: any, path: string): Promise<void> {
-    const idbfs = module.FS && module.FS.filesystems && module.FS.filesystems.IDBFS;
-    if(!idbfs) {
-        return Promise.reject(new Error("This build cannot store saves in the browser."));
+// IDBFS named its database after the directory it mirrored.
+export async function readOldFiles(dataPath: string): Promise<OldFile[]> {
+    if(typeof indexedDB === "undefined") {
+        return [];
     }
-    module.FS.mount(idbfs, {}, path);
-    return enqueue(module, true);
+    const database = await openDatabase(dataPath);
+    if(!database) {
+        return [];
+    }
+    try {
+        if(!database.objectStoreNames.contains(IDBFS_STORE)) {
+            return [];
+        }
+        return await new Promise((resolve, reject) => {
+            const files: OldFile[] = [];
+            const request = database.transaction(IDBFS_STORE, "readonly").objectStore(IDBFS_STORE).openCursor();
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+                const cursor = request.result;
+                if(!cursor) {
+                    resolve(files);
+                    return;
+                }
+                const path = String(cursor.key);
+                // Directories have no contents.
+                const contents = cursor.value.contents;
+                if(contents && path.startsWith(dataPath + "/")) {
+                    files.push({ path: path.substring(dataPath.length + 1), contents: new Uint8Array(contents) });
+                }
+                cursor.continue();
+            };
+        });
+    } finally {
+        database.close();
+    }
 }
 
-export function requestPersistentSync(module: any): Promise<void> {
-    return enqueue(module, false);
-}
-
-// Memory-card writes keep going on the emulator thread, so this is best-effort.
-// An explicit save waits for its own sync after the file is written.
-export function startPersistentSync(module: any): () => void {
-    if(autoSyncStop) {
-        return autoSyncStop;
-    }
-    // Nobody waits on these trips. A failure is retried by the next one.
-    const sync = () => {
-        requestPersistentSync(module).catch(() => {});
-    };
-    const timer = window.setInterval(sync, 8000);
-    const onHide = () => {
-        if(document.visibilityState === "hidden") {
-            sync();
+export function handOverOldFiles(module: any, files: OldFile[]) {
+    const created = new Set<string>();
+    const createDirectory = (path: string) => {
+        if(!created.has(path)) {
+            module.FS.mkdir(path);
+            created.add(path);
         }
     };
-    const onPageHide = sync;
-    document.addEventListener("visibilitychange", onHide);
-    window.addEventListener("pagehide", onPageHide);
-    autoSyncStop = () => {
-        window.clearInterval(timer);
-        document.removeEventListener("visibilitychange", onHide);
-        window.removeEventListener("pagehide", onPageHide);
-        autoSyncStop = null;
-    };
-    return autoSyncStop;
+    files.forEach((file) => {
+        createDirectory(OLD_FILES_PATH);
+        const parts = file.path.split("/");
+        for(let i = 1; i < parts.length; i++) {
+            createDirectory(`${OLD_FILES_PATH}/${parts.slice(0, i).join("/")}`);
+        }
+        module.FS.writeFile(`${OLD_FILES_PATH}/${file.path}`, file.contents);
+    });
+}
+
+export function removeOldFiles(dataPath: string) {
+    if(typeof indexedDB !== "undefined") {
+        indexedDB.deleteDatabase(dataPath);
+    }
 }

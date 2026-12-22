@@ -2,7 +2,6 @@ import { configureStore, createAsyncThunk, createReducer } from "@reduxjs/toolki
 import { TypedUseSelectorHook, useDispatch, useSelector } from "react-redux";
 import { PlayModule, initPlayModule } from './PlayModule';
 import { readArrayBuffer } from './DiscImageDevice';
-import { requestPersistentSync } from './PersistentFiles';
 
 export type PlayStatus = "loading" | "ready" | "booting" | "running" | "error";
 
@@ -13,6 +12,8 @@ export type PlayState = {
     moduleReady: boolean,
     stateAvailable: boolean,
     stateBusy: boolean,
+    // Whether saves are kept when the page closes
+    statePersistent: boolean,
     statePath: string,
     fileName: string,
     // Where a boot attempt started from. A failure before the VM resets puts
@@ -28,6 +29,7 @@ let initialState : PlayState = {
     moduleReady: false,
     stateAvailable: false,
     stateBusy: false,
+    statePersistent: true,
     statePath: "",
     fileName: "",
     previousStatus: "loading",
@@ -37,6 +39,11 @@ let initialState : PlayState = {
 const STATE_QUERY = 0;
 const STATE_SAVE = 1;
 const STATE_LOAD = 2;
+const STATE_EXPORT = 3;
+const STATE_IMPORT = 4;
+
+// The core takes a save to open from here.
+const IMPORT_PATH = "/work/import.zip";
 
 type StateResult = {
     success: number,
@@ -85,9 +92,9 @@ function stateAndWait(action: number, start: () => void): Promise<StateResult> {
     });
 }
 
-export const init = createAsyncThunk<void>('init',
+export const init = createAsyncThunk<boolean>('init',
     async () => {
-        await initPlayModule();
+        return await initPlayModule();
     }
 );
 
@@ -233,23 +240,16 @@ export const saveState = createAsyncThunk<string, void, { rejectValue: string }>
         if(!hasStateFn("saveStateSlot")) {
             return thunkAPI.rejectWithValue("This build cannot save in the browser.");
         }
-        let path = "";
         try {
             const result = await stateAndWait(STATE_SAVE, () => PlayModule.saveStateSlot());
-            path = result.detail;
+            return result.detail;
         } catch(error) {
             const message = error instanceof Error ? error.message : "Could not save.";
             if(message === "interrupted") {
-                return path;
+                return "";
             }
             return thunkAPI.rejectWithValue(message || "Could not save.");
         }
-        try {
-            await requestPersistentSync(PlayModule);
-        } catch {
-            return thunkAPI.rejectWithValue("Saved, but this browser did not keep it.");
-        }
-        return path;
     }
 );
 
@@ -291,27 +291,11 @@ function copyBytes(data: Uint8Array) {
     return new Uint8Array(data);
 }
 
-// A missing file throws. Anything else is copied so a later write cannot alias it.
-function readExistingFile(path: string): Uint8Array | null {
-    if(!PlayModule || typeof PlayModule.FS.readFile !== "function") {
-        return null;
-    }
-    try {
-        const data = PlayModule.FS.readFile(path);
-        return data ? copyBytes(data) : null;
-    } catch {
-        return null;
-    }
-}
-
 function removeFile(path: string) {
-    if(!PlayModule || typeof PlayModule.FS.unlink !== "function") {
-        return;
-    }
     try {
         PlayModule.FS.unlink(path);
     } catch {
-        // The load error is the one to report.
+        // It is only a copy.
     }
 }
 
@@ -326,13 +310,18 @@ function isZip(data: Uint8Array) {
 export const downloadState = createAsyncThunk<void, void, { state: { play: PlayState }, rejectValue: string }>('downloadState',
     async (_, thunkAPI) => {
         const path = thunkAPI.getState().play.statePath;
-        if(!path || !PlayModule || typeof PlayModule.FS.readFile !== "function") {
+        if(!path || !hasStateFn("exportStateSlot")) {
             return thunkAPI.rejectWithValue("This browser has no save to download.");
         }
         let data: Uint8Array;
         try {
-            data = copyBytes(PlayModule.FS.readFile(path));
-        } catch {
+            const result = await stateAndWait(STATE_EXPORT, () => PlayModule.exportStateSlot());
+            data = copyBytes(PlayModule.FS.readFile(result.detail));
+            removeFile(result.detail);
+        } catch(error) {
+            if(error instanceof Error && error.message === "interrupted") {
+                return thunkAPI.rejectWithValue("The download was interrupted.");
+            }
             return thunkAPI.rejectWithValue("This browser has no save to download.");
         }
         if(typeof URL.createObjectURL !== "function") {
@@ -352,11 +341,10 @@ export const downloadState = createAsyncThunk<void, void, { state: { play: PlayS
 
 export const importStateFile = createAsyncThunk<void, File, { state: { play: PlayState }, rejectValue: string }>('importStateFile',
     async (file, thunkAPI) => {
-        const path = thunkAPI.getState().play.statePath;
-        if(!path) {
+        if(!thunkAPI.getState().play.statePath) {
             return thunkAPI.rejectWithValue("Boot a game before opening a save.");
         }
-        if(!hasStateFn("loadStateSlot")) {
+        if(!hasStateFn("importState")) {
             return thunkAPI.rejectWithValue("This build cannot load a save.");
         }
         if(file.size > MAX_STATE_BYTES) {
@@ -371,35 +359,17 @@ export const importStateFile = createAsyncThunk<void, File, { state: { play: Pla
         if(!isZip(data)) {
             return thunkAPI.rejectWithValue("That file is not a Play! save.");
         }
-        const previous = readExistingFile(path);
-        let loaded = false;
         try {
-            writeFile(path, data);
-            await stateAndWait(STATE_LOAD, () => PlayModule.loadStateSlot());
-            loaded = true;
-            try {
-                await requestPersistentSync(PlayModule);
-            } catch {
-                // The game loaded. The next sync can still store the file.
-            }
+            writeFile(IMPORT_PATH, data);
+            await stateAndWait(STATE_IMPORT, () => PlayModule.importState(IMPORT_PATH));
         } catch(error) {
             const message = error instanceof Error ? error.message : "Could not open that save.";
             if(message === "interrupted") {
                 return;
             }
-            if(!loaded) {
-                try {
-                    if(previous) {
-                        writeFile(path, previous);
-                    } else {
-                        removeFile(path);
-                    }
-                    await requestPersistentSync(PlayModule);
-                } catch {
-                    // The load error is the one to report.
-                }
-            }
             return thunkAPI.rejectWithValue(message || "Could not open that save.");
+        } finally {
+            removeFile(IMPORT_PATH);
         }
     }
 );
@@ -423,7 +393,8 @@ export const loadState = createAsyncThunk<void, void, { rejectValue: string }>('
 
 const reducer = createReducer(initialState, (builder) => (
     builder
-        .addCase(init.fulfilled, (state) => {
+        .addCase(init.fulfilled, (state, action) => {
+            state.statePersistent = action.payload;
             state.status = "ready";
             state.message = "Drop a disc image or an ELF file on the picture.";
             state.warning = false;
@@ -491,7 +462,9 @@ const reducer = createReducer(initialState, (builder) => (
             state.stateBusy = false;
             state.stateAvailable = true;
             state.warning = false;
-            state.message = "Saved in this browser.";
+            state.message = state.statePersistent
+                ? "Saved in this browser."
+                : "Saved until this page closes. Download the save to keep it.";
             if(action.payload) {
                 state.statePath = action.payload;
             }
@@ -500,9 +473,6 @@ const reducer = createReducer(initialState, (builder) => (
             state.stateBusy = false;
             state.warning = true;
             state.message = action.payload ?? action.error.message ?? "Could not save.";
-            if(state.message.indexOf("Saved") === 0) {
-                state.stateAvailable = true;
-            }
         })
         .addCase(loadState.pending, (state) => {
             state.stateBusy = true;

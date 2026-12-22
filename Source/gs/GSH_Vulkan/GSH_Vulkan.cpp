@@ -48,8 +48,8 @@ static Framework::Vulkan::CImage CreateSwizzleTable(Framework::Vulkan::CDevice& 
 	return result;
 }
 
-CGSH_Vulkan::CGSH_Vulkan(bool gsThreaded)
-    : CGSHandler(gsThreaded)
+CGSH_Vulkan::CGSH_Vulkan(GS_THREAD gsThread)
+    : CGSHandler(gsThread)
 {
 	m_context = std::make_shared<CContext>();
 }

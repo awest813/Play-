@@ -68,6 +68,7 @@ The loader reads the manifest and checks it before it changes anything:
 - **An older section version:** loads through a migration for that section,
   or is refused with a clear message if there is none. There are none yet,
   since every section is still at version 1.
+- **Not a state, or a missing or damaged archive:** refused the same way.
 - **A failure while the sections load** (damaged data): the machine may be
   partly loaded, so it is paused and the error is reported.
 

@@ -5,14 +5,17 @@
 #include "PathUtils.h"
 #include "AppConfig.h"
 
-// The directory only. Calling this does not construct CAppConfig, whose
-// constructor reads config.xml from this path.
+// Where the directory goes. This does not create it.
+inline fs::path GetPlayDataPath()
+{
+	return Framework::PathUtils::GetPersonalDataPath() / "Play Data Files";
+}
+
 inline fs::path PlayDataPath()
 {
-	static const char* BASE_DATA_PATH = "Play Data Files";
 	static const auto basePath =
 	    []() {
-		    auto result = Framework::PathUtils::GetPersonalDataPath() / BASE_DATA_PATH;
+		    auto result = GetPlayDataPath();
 		    Framework::PathUtils::EnsurePathExists(result);
 		    return result;
 	    }();

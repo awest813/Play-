@@ -57,9 +57,9 @@ target_link_options(Play PRIVATE "-sEXPORTED_FUNCTIONS=['_main', '_initVm', '_Em
 # DiscImageDevice copies disc reads into HEAPU8 and wakes the reader through HEAP32.
 target_link_options(Play PRIVATE "-sEXPORTED_RUNTIME_METHODS=['ccall', 'FS', 'HEAPU8', 'HEAP32']")
 target_link_options(Play PRIVATE "-sFORCE_FILESYSTEM")
-# Memory cards and save states live under the personal data path. IDBFS mirrors
-# that directory into IndexedDB. FORCE_FILESYSTEM does not link IDBFS itself.
-target_link_options(Play PRIVATE "-lidbfs.js")
+# Memory cards and save states live under the personal data path, which is put
+# in the origin private file system (OPFS). Only WasmFS can do that.
+target_link_options(Play PRIVATE "-sWASMFS")
 target_link_options(Play PRIVATE "-sALLOW_TABLE_GROWTH")
 # The default heap is 16MB. EE RAM alone is 32MB, so boot copies the
 # SharedArrayBuffer several times as it grows. Start at 256MB, a size a
@@ -70,7 +70,8 @@ target_link_options(Play PRIVATE "-sMAXIMUM_MEMORY=1073741824")
 target_link_options(Play PRIVATE "-sALLOW_MEMORY_GROWTH")
 #target_link_options(Play PRIVATE "-sASSERTIONS=2")
 target_link_options(Play PRIVATE "-sEXPORT_NAME=Play")
-target_link_options(Play PRIVATE "-sPTHREAD_POOL_SIZE=2")
+# The GS, startup, OPFS and emulation threads.
+target_link_options(Play PRIVATE "-sPTHREAD_POOL_SIZE=4")
 target_link_options(Play PRIVATE "-sWASM_BIGINT")
 # The GS thread owns #outputCanvas as an OffscreenCanvas and issues WebGL there.
 # OFFSCREEN_FRAMEBUFFER would proxy every GL call back to the browser main thread.

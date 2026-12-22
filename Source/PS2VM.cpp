@@ -704,6 +704,10 @@ bool CPS2VM::LoadVMState(const fs::path& statePath)
 	m_lastStateError.clear();
 	try
 	{
+		if(!fs::exists(statePath))
+		{
+			throw StateManifest::CIncompatibleStateException("The file doesn't exist.");
+		}
 		auto stateStream = Framework::CreateInputStdStream(statePath.native());
 		LoadVMStateImpl(stateStream);
 	}
@@ -758,10 +762,23 @@ void CPS2VM::LoadVMStateImpl(Framework::CStream& stream)
 		throw StateManifest::CIncompatibleStateException("No GS handler: cannot load a state.");
 	}
 
-	Framework::CZipArchiveReader archive(stream);
-
 	//Check the whole state can be read before changing anything.
-	auto manifest = StateManifest::Read(archive);
+	std::unique_ptr<Framework::CZipArchiveReader> archiveReader;
+	StateManifest::MANIFEST manifest;
+	try
+	{
+		archiveReader = std::make_unique<Framework::CZipArchiveReader>(stream);
+		manifest = StateManifest::Read(*archiveReader);
+	}
+	catch(const StateManifest::CIncompatibleStateException&)
+	{
+		throw;
+	}
+	catch(const std::exception& exception)
+	{
+		throw StateManifest::CIncompatibleStateException(string_format("This is not a save state, or it is damaged (%s).", exception.what()));
+	}
+	auto& archive = *archiveReader;
 	StateManifest::CheckCompatibility(manifest);
 	StateManifest::CheckBios(manifest, m_biosProvider->GetStateIdentity());
 	const char* executableName = m_biosProvider->GetExecutableName();

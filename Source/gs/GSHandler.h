@@ -19,12 +19,6 @@ class CFrameDump;
 class CGsPacketMetadata;
 class CINTC;
 
-#ifdef __EMSCRIPTEN__
-extern "C" void* GsOffscreenThreadProc(void*);
-extern "C" int gsOffscreenPump();
-extern "C" unsigned int* gsOffscreenWaitWord();
-#endif
-
 #define PREF_CGSHANDLER_PRESENTATION_MODE "renderer.presentationmode"
 #define PREF_CGSHANDLER_GS_RAM_READS_ENABLED "renderer.ramreads.enabled"
 #define PREF_CGSHANDLER_WIDESCREEN "renderer.widescreen"
@@ -88,6 +82,20 @@ enum GS_REGS
 class CGSHandler
 {
 public:
+	//Where the GS's work runs (docs/THREADING.md)
+	enum class GS_THREAD
+	{
+		//On a thread the handler makes.
+		OWN,
+		//On a thread of the host's, which calls ServeCall. For a thread that
+		//has more to do, such as return to its event loop.
+		HOST,
+		//On the thread that controls the machine, which calls
+		//ProcessSingleFrame. The machine doesn't wait on it, since it may be
+		//waiting on the machine.
+		CONTROL,
+	};
+
 	enum RAMSIZE
 	{
 		RAMSIZE = 0x00400000,
@@ -835,7 +843,7 @@ public:
 	typedef Framework::CSignal<void()> FlipCompleteEvent;
 	typedef Framework::CSignal<void(uint32)> NewFrameEvent;
 
-	CGSHandler(bool = true);
+	CGSHandler(GS_THREAD = GS_THREAD::OWN);
 	virtual ~CGSHandler();
 
 	static void RegisterPreferences();
@@ -921,15 +929,6 @@ public:
 	void FlushWriteBuffer();
 
 	virtual void SetCrt(bool, unsigned int, bool);
-#ifdef __EMSCRIPTEN__
-	// The GS thread has to be created on the browser main thread. That is the
-	// thread that can transfer the canvas. The VM thread then attaches the
-	// handler once the page thread is pumping messages again.
-	static void PrepareOffscreenThread(const char*);
-	// Chrome presents an OffscreenCanvas only while its worker is back in the
-	// event loop. The GS pump yields after a present and waits asynchronously.
-	static void NoteOffscreenPresent();
-#endif
 	void Initialize();
 	void Release();
 	virtual void ProcessHostToLocalTransfer() = 0;
@@ -981,7 +980,12 @@ public:
 	void SendGSCall(CMailBox::FunctionType&&);
 	void SendGSCall(const CMailBox::FunctionType&, bool = false, bool = false);
 
+	//For GS_THREAD::CONTROL: runs calls until a picture has been presented.
 	void ProcessSingleFrame();
+	//For GS_THREAD::HOST: runs the next call. Returns false if there is none.
+	bool ServeCall();
+	//For GS_THREAD::HOST: see CMailBox::SetCallNotification.
+	void SetCallNotification(CMailBox::FunctionType);
 
 	FlipCompleteEvent OnFlipComplete;
 	NewFrameEvent OnNewFrame;
@@ -1217,16 +1221,10 @@ protected:
 	bool m_regsDirty = false;
 	bool m_drawEnabled = true;
 	CINTC* m_intc = nullptr;
-	bool m_gsThreaded = true;
+	const GS_THREAD m_gsThread;
 	bool m_flipped = false;
 	TraceListener* m_traceListener = nullptr;
 
 private:
 	CMailBox m_mailBox;
-#ifdef __EMSCRIPTEN__
-	friend int gsOffscreenPump();
-	friend unsigned int* gsOffscreenWaitWord();
-	int DrainOffscreenCalls();
-	unsigned int* OffscreenWaitSeq();
-#endif
 };
