@@ -1,6 +1,6 @@
 #pragma once
 
-#include <IOKit/pwr_mgt/IOPMLib.h>
+#include <cstdint>
 
 //Keeps the display on while a game runs: macOS doesn't count a game
 //controller's buttons as activity.
@@ -13,5 +13,6 @@ public:
 
 private:
 	bool m_blocked = false;
-	IOPMAssertionID m_assertion = kIOPMNullAssertionID;
+	//An IOPMAssertionID: IOKit's headers clash with zlib's, so they stay out of this one
+	uint32_t m_assertion = 0;
 };

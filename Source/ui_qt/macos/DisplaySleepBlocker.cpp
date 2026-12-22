@@ -1,4 +1,8 @@
 #include "DisplaySleepBlocker.h"
+#include <type_traits>
+#include <IOKit/pwr_mgt/IOPMLib.h>
+
+static_assert(std::is_same_v<IOPMAssertionID, uint32_t>);
 
 CDisplaySleepBlocker::~CDisplaySleepBlocker()
 {
