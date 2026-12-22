@@ -9,6 +9,18 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Prepare Running 32 Bit Programs
+        # Some of GitHub's ARM machines have CPUs without a 32 bit mode. There,
+        # QEMU runs the image's programs: slower, but it works.
+        run: |
+          if docker run --rm --entrypoint /bin/true jpd002/linux_arm32_build; then
+            echo "The CPU runs 32 bit programs"
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static
+          sudo sh .github/CI_MISC/register_qemu_arm.sh
+          docker run --rm --entrypoint /bin/true jpd002/linux_arm32_build
       - name: Build & Test
         uses: addnab/docker-run-action@v3
         with:

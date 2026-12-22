@@ -32,6 +32,8 @@ jobs:
         sudo apt install gcc-9 g++-9 libcurl4-openssl-dev libgl1-mesa-dev libglu1-mesa-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev
         # The following packages are necessary for linuxdeployqt to work
         sudo apt install libfuse2 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0
+        # To try the AppImage
+        sudo apt install xvfb openbox xdotool imagemagick mesa-vulkan-drivers libgl1-mesa-dri libglx-mesa0
     - name: Checkout
       uses: actions/checkout@v7
       with:
@@ -79,6 +81,15 @@ jobs:
         ${DEPLOYQT_PATH}/linuxdeployqt*.AppImage ./appdir/usr/share/applications/*.desktop -appimage -unsupported-allow-new-glibc
       env:
         VERSION: ${{ steps.short_hash.outputs.VALUE }}
+    - name: Try the AppImage
+      run: .github/CI_MISC/try_linux_app.sh build/Play!-${{ steps.short_hash.outputs.VALUE }}-x86_64.AppImage
+    - name: Upload the App's Pictures
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: Play_Linux_x86_64_screenshots
+        path: app_*.png
+        if-no-files-found: ignore
     - name: Upload a Build Artifact x86_64 AppImage
       uses: actions/upload-artifact@v7
       with:

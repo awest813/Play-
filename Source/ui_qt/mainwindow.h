@@ -9,6 +9,7 @@
 #include "AppConfig.h"
 #include "core/Core.h"
 #include "ElidedLabel.h"
+#include "PreferenceDefs.h"
 
 #include "ScreenShotUtils.h"
 #include "ui_shared/BootablesDbClient.h"
@@ -69,6 +70,7 @@ private:
 	void SetOutputWindowSize();
 	void CreateStatusBar();
 	void SetupGsHandler();
+	int SelectGsHandler() const;
 	void SetupSaveLoadStateSlots();
 	void UpdateStateSlot(unsigned int);
 	void ApplySettings();
@@ -89,6 +91,8 @@ private:
 	Ui::MainWindow* ui = nullptr;
 
 	OutputWindow* m_outputwindow = nullptr;
+	//The one in use, which can differ from the one in the preferences
+	int m_gsHandlerId = GS_HANDLER_NONE;
 	QLabel* m_fpsLabel = nullptr;
 	QLabel* m_scaleFactorLabel = nullptr;
 	QLabel* m_cpuUsageLabel = nullptr;

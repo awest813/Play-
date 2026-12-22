@@ -10,4 +10,6 @@ public:
 	~OpenGLWindow() = default;
 
 	static QSurfaceFormat GetSurfaceFormat();
+	//Whether there's an OpenGL that can draw games. Call from the UI thread.
+	static bool IsSupported();
 };

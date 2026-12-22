@@ -10,6 +10,7 @@
 //Values of PREF_VIDEO_GS_HANDLER
 enum GS_HANDLER_TYPE
 {
+	GS_HANDLER_NONE = -1, //Never in the preferences: nothing can draw
 	GS_HANDLER_OPENGL = 0,
 	GS_HANDLER_VULKAN = 1,
 };

@@ -1,10 +1,28 @@
 #include "openglwindow.h"
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
 
 OpenGLWindow::OpenGLWindow(QWindow* parent)
     : OutputWindow(parent)
 {
 	setSurfaceType(QWindow::OpenGLSurface);
 	setFormat(GetSurfaceFormat());
+}
+
+bool OpenGLWindow::IsSupported()
+{
+	auto format = GetSurfaceFormat();
+	QOffscreenSurface surface;
+	surface.setFormat(format);
+	surface.create();
+	QOpenGLContext context;
+	context.setFormat(format);
+	if(!surface.isValid() || !context.create() || !context.makeCurrent(&surface)) return false;
+	//Drivers can give an older version than what was asked for: Windows has
+	//1.1 without a graphics driver.
+	bool supported = context.format().version() >= format.version();
+	context.doneCurrent();
+	return supported;
 }
 
 QSurfaceFormat OpenGLWindow::GetSurfaceFormat()

@@ -17,6 +17,7 @@
 
 #include "openglwindow.h"
 #include "GSH_OpenGLQt.h"
+#include "gs/GSH_Null.h"
 
 #ifdef HAS_GSH_VULKAN
 #include "vulkanwindow.h"
@@ -125,6 +126,7 @@ MainWindow::MainWindow(QWidget* parent)
 	});
 
 	SetupGsHandler();
+	UpdateGSHandlerLabel();
 	SetupDebugger();
 }
 
@@ -153,27 +155,45 @@ void MainWindow::SetOutputWindowSize()
 	outputWindow_resized();
 }
 
+int MainWindow::SelectGsHandler() const
+{
+	//A machine without what the preferences ask for uses the other one,
+	//rather than failing to start.
+	bool hasVulkan = false;
+#ifdef HAS_GSH_VULKAN
+	hasVulkan = GSH_Vulkan::CDeviceInfo::GetInstance().HasAvailableDevices();
+#ifdef __linux__
+	//The Vulkan window is an X11 one (see main.cpp)
+	hasVulkan = hasVulkan && (QGuiApplication::platformName() == "xcb");
+#endif
+#endif
+	if(hasVulkan && (CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER) == GS_HANDLER_VULKAN))
+	{
+		return GS_HANDLER_VULKAN;
+	}
+	if(OpenGLWindow::IsSupported())
+	{
+		return GS_HANDLER_OPENGL;
+	}
+	return hasVulkan ? GS_HANDLER_VULKAN : GS_HANDLER_NONE;
+}
+
 void MainWindow::SetupGsHandler()
 {
 	assert(m_core);
-	auto gsHandlerId = CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER);
-#ifdef HAS_GSH_VULKAN
-	//A machine with no Vulkan device (or no driver) falls back to OpenGL
-	//rather than failing to start.
-	if((gsHandlerId == GS_HANDLER_VULKAN) && !GSH_Vulkan::CDeviceInfo::GetInstance().HasAvailableDevices())
+	m_gsHandlerId = SelectGsHandler();
+	switch(m_gsHandlerId)
 	{
-		gsHandlerId = GS_HANDLER_OPENGL;
+	case GS_HANDLER_NONE:
+	{
+		auto label = new QLabel(tr("Games can't be shown: they need Vulkan, or OpenGL 3.2.\nUpdating the graphics driver may help."));
+		label->setAlignment(Qt::AlignCenter);
+		m_outputwindow = new OutputWindow;
+		connect(label, &QObject::destroyed, m_outputwindow, &QObject::deleteLater);
+		ui->stackedWidget->addWidget(label);
+		m_core->SetVideoHandler(CGSH_Null::GetFactoryFunction());
 	}
-#ifdef __linux__
-	//The Vulkan window is an X11 one (see main.cpp)
-	if((gsHandlerId == GS_HANDLER_VULKAN) && (QGuiApplication::platformName() != "xcb"))
-	{
-		gsHandlerId = GS_HANDLER_OPENGL;
-	}
-#endif
-#endif
-	switch(gsHandlerId)
-	{
+	break;
 #ifdef HAS_GSH_VULKAN
 	case GS_HANDLER_VULKAN:
 	{
@@ -432,8 +452,8 @@ void MainWindow::CreateStatusBar()
 #ifdef HAS_GSH_VULKAN
 	if(GSH_Vulkan::CDeviceInfo::GetInstance().HasAvailableDevices())
 	{
-		m_gsLabel = new QLabel("");
-		UpdateGSHandlerLabel();
+		//The longest name, for the size below
+		m_gsLabel = new QLabel("OpenGL");
 
 		m_gsLabel->setAlignment(Qt::AlignHCenter);
 		m_gsLabel->setMinimumSize(m_gsLabel->sizeHint());
@@ -970,19 +990,21 @@ void MainWindow::on_actionList_Bootables_triggered()
 
 void MainWindow::UpdateGSHandlerLabel()
 {
-#if HAS_GSH_VULKAN
-	auto gs_index = CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER);
-	switch(gs_index)
+	if(m_gsLabel)
 	{
-	default:
-	case GS_HANDLER_OPENGL:
-		m_gsLabel->setText("OpenGL");
-		break;
-	case GS_HANDLER_VULKAN:
-		m_gsLabel->setText("Vulkan");
-		break;
+		switch(m_gsHandlerId)
+		{
+		case GS_HANDLER_NONE:
+			m_gsLabel->setText("");
+			break;
+		case GS_HANDLER_OPENGL:
+			m_gsLabel->setText("OpenGL");
+			break;
+		case GS_HANDLER_VULKAN:
+			m_gsLabel->setText("Vulkan");
+			break;
+		}
 	}
-#endif
 
 	int factor = CAppConfig::GetInstance().GetPreferenceInteger(PREF_CGSH_OPENGL_RESOLUTION_FACTOR);
 	m_scaleFactorLabel->setText(QString("%1x").arg(factor));

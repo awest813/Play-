@@ -80,6 +80,9 @@ Section "Play! (required)"
   File /oname=platforms\qwindows.dll "${BINARY_INPUT_PATH}\platforms\qwindows.dll"
   File /oname=styles\qwindowsvistastyle.dll "${BINARY_INPUT_PATH}\styles\qwindowsvistastyle.dll"
   File /oname=imageformats\qjpeg.dll "${BINARY_INPUT_PATH}\imageformats\qjpeg.dll"
+  ; The C++ runtime, which not every system has
+  File /nonfatal "${BINARY_INPUT_PATH}\msvcp140*.dll"
+  File /nonfatal "${BINARY_INPUT_PATH}\vcruntime140*.dll"
   File "..\GameConfig.xml"
   File "..\states.db"
   
@@ -131,6 +134,8 @@ Section "Uninstall"
   Delete $INSTDIR\platforms\qwindows.dll
   Delete $INSTDIR\styles\qwindowsvistastyle.dll
   Delete $INSTDIR\imageformats\qjpeg.dll
+  Delete $INSTDIR\msvcp140*.dll
+  Delete $INSTDIR\vcruntime140*.dll
   Delete $INSTDIR\GameConfig.xml
   Delete $INSTDIR\states.db
   Delete $INSTDIR\arcadedefs\*

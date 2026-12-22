@@ -44,6 +44,18 @@ jobs:
         npm install
         CI=true npm test -- --watchAll=false
         npm run build
+    - name: Try Play Browser in Chrome
+      run: |
+        cd js/play_browser
+        npm install --no-save playwright-core@1
+        node e2e/run.js web.png 3
+    - name: Upload the Page's Picture
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: Play_JavaScript_screenshot
+        path: js/play_browser/web.png
+        if-no-files-found: ignore
     - name: Build PsfPlayer Browser
       run: |
         PSFPLAYERJS_BUILD_DIR=$GITHUB_WORKSPACE/build_cmake/build/wasm-ninja/tools/PsfPlayer/Source/ui_js/Release/
