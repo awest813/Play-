@@ -1,18 +1,34 @@
 
 import datetime
 import requests
+import time
 import sqlite3
 import re
 import os.path
 import os
 
 DB_NAME = 'states.db'
+MAX_ATTEMPTS = 5
+
+def get(url):
+	#GitHub's API fails now and then
+	gh_token = os.environ['GITHUB_TOKEN']
+	for attempt in range(MAX_ATTEMPTS):
+		if(attempt != 0):
+			time.sleep(5 * (2 ** attempt))
+		try:
+			r = requests.get(url, headers={'Authorization': f'token {gh_token}'}, timeout=60)
+		except requests.exceptions.RequestException as e:
+			print(f"{url}: {e}")
+			continue
+		if(r.status_code == 200):
+			return r
+		print(f"{url}: status {r.status_code}")
+	raise SystemExit(f"Can't get {url}")
 
 def getStateLabels():
-	gh_token = os.environ['GITHUB_TOKEN']
-	r = requests.get("https://api.github.com/repos/jpd002/Play-compatibility/labels", headers={'Authorization': f'token {gh_token}'})
+	r = get("https://api.github.com/repos/jpd002/Play-compatibility/labels")
 
-	assert(r.status_code == 200)
 	assert(r.headers['content-type'] == "application/json; charset=utf-8")
 
 	res = []
@@ -24,16 +40,14 @@ def getStateLabels():
 	return res
 
 def requestGamesStateUpdates(url, res):
-	gh_token = os.environ['GITHUB_TOKEN']
-	r = requests.get(url, headers={'Authorization': f'token {gh_token}'})
+	r = get(url)
 
-	assert(r.status_code == 200)
 	assert(r.headers['content-type'] == "application/json; charset=utf-8")
 
 	if(not r.json()):
 		return False
 
-	pattern = re.compile("\w{4}-\d{5}")
+	pattern = re.compile(r"\w{4}-\d{5}")
 	for entry in r.json():
 		d = {}
 		d["discId"] = entry["title"].split(" ")[0][1:-1]
