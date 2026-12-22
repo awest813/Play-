@@ -102,6 +102,19 @@ from lowest to highest:
 A value of the wrong type is ignored, and so is a damaged file (with a log
 line). Keys this build does not know are kept when the file is saved.
 
+## Compatibility reports
+
+**Compatibility Report...**, in the Qt library's context menu, makes a text for
+a game's entry on the [compatibility tracker](https://github.com/jpd002/Play-compatibility)
+(`Source/ui_shared/CompatibilityReport`): the game, the version of Play!, the
+system, the game's overrides, and the global settings that aren't the defaults.
+Directories and files are left out, since they can hold the user's name. The
+user copies or saves it; nothing is sent. The game's part can be used as that
+game's settings file by someone else.
+
+**Look Up on Compatibility Tracker**, and *Compatibility* in Android's game
+details, open the tracker at the game's serial number.
+
 ## Settings screens
 
 Each setting carries what a screen needs to show it: a label, a longer help

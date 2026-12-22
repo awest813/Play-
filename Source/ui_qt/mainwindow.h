@@ -76,6 +76,7 @@ private:
 	void UpdateGSHandlerLabel();
 	void SetupBootableView();
 	void BootBootable(const BootablesDb::Bootable&);
+	void ReportBootable(const BootablesDb::Bootable&);
 	void EditBootableSettings(const BootablesDb::Bootable&);
 	void SetupDebugger();
 

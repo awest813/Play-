@@ -21,5 +21,6 @@ public class BootablesInterop
 	public static native boolean DoesBootableExist(String bootablePath);
 	public static native void UnregisterBootable(String bootablePath);
 	public static native void fetchGameTitles();
+	public static native String getCompatibilityUrl(String discId);
 	public static native void PurgeInexistingFiles();
 }

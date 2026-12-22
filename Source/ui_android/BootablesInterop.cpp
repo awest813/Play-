@@ -1,6 +1,7 @@
 #include "../ui_shared/BootablesProcesses.h"
 #include "../ui_shared/BootablesDbClient.h"
 #include "ui_shared/BootableUtils.h"
+#include "ui_shared/CompatibilityReport.h"
 #include "com_virtualapplications_play_Bootable.h"
 #include "NativeShared.h"
 
@@ -123,4 +124,9 @@ extern "C" JNIEXPORT void Java_com_virtualapplications_play_BootablesInterop_fet
 extern "C" JNIEXPORT void Java_com_virtualapplications_play_BootablesInterop_PurgeInexistingFiles(JNIEnv* env, jclass clazz)
 {
 	PurgeInexistingFiles();
+}
+
+extern "C" JNIEXPORT jstring JNICALL Java_com_virtualapplications_play_BootablesInterop_getCompatibilityUrl(JNIEnv* env, jclass clazz, jstring discId)
+{
+	return env->NewStringUTF(CompatibilityReport::GetTrackerUrl(GetStringFromJstring(env, discId)).c_str());
 }

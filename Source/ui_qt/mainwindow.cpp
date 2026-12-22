@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "QStringUtils.h"
 #include "settingsdialog.h"
+#include "compatibilityreportdialog.h"
 #include "gamesettingsdialog.h"
 #include "savestatemanagerdialog.h"
 #include "InputProviderQtKey.h"
@@ -969,7 +970,8 @@ void MainWindow::SetupBootableView()
 	bootablesView->AddMsgLabel(m_msgLabel);
 	bootablesView->SetupActions(
 	    [this](const BootablesDb::Bootable& bootable) { BootBootable(bootable); },
-	    [this](const BootablesDb::Bootable& bootable) { EditBootableSettings(bootable); });
+	    [this](const BootablesDb::Bootable& bootable) { EditBootableSettings(bootable); },
+	    [this](const BootablesDb::Bootable& bootable) { ReportBootable(bootable); });
 }
 
 void MainWindow::BootBootable(const BootablesDb::Bootable& bootable)
@@ -1002,6 +1004,16 @@ void MainWindow::EditBootableSettings(const BootablesDb::Bootable& bootable)
 		return;
 	}
 	EditGameSettings(gameId, QString::fromStdString(bootable.title));
+}
+
+void MainWindow::ReportBootable(const BootablesDb::Bootable& bootable)
+{
+	CompatibilityReport::GAME game;
+	game.title = bootable.title;
+	game.discId = bootable.discId;
+	//Without an id, the report has the global settings only
+	BootableUtils::TryGetGameId(bootable.path, &game.gameId);
+	CompatibilityReportDialog(game, this).exec();
 }
 
 void MainWindow::SetupDebugger()

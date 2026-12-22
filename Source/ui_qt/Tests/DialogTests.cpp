@@ -1,11 +1,16 @@
 //The settings screens built from the registry.
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
+#include <QGuiApplication>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSpinBox>
 #include "AppConfig.h"
 #include "PreferenceDefs.h"
+#include "compatibilityreportdialog.h"
 #include "gamesettingsdialog.h"
 #include "settingsdialog.h"
 #include "TestApp.h"
@@ -113,4 +118,17 @@ TEST_CASE("The game settings dialog edits a game that isn't running")
 	}
 	CHECK(Settings::Get(Settings::RESOLUTION_FACTOR) == 1);
 	Settings::SetCurrentGame("");
+}
+
+TEST_CASE("The compatibility report can be copied")
+{
+	ResetPreferences();
+	Settings::Set(Settings::SCANLINES, 30);
+	CompatibilityReportDialog dialog({"Test Game", "SLUS-99993", "SLUS_999.93;1"});
+	auto report = dialog.findChild<QPlainTextEdit*>("report")->toPlainText();
+	CHECK(report.contains("Serial: SLUS-99993"));
+	CHECK(report.contains("Renderer: "));
+	CHECK(report.contains("\"renderer.postprocess.scanlines\" = 30"));
+	dialog.findChild<QPushButton*>("copy")->click();
+	CHECK(QGuiApplication::clipboard()->text() == report);
 }

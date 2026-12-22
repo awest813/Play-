@@ -19,6 +19,11 @@ import android.util.LruCache;
 import android.view.View;
 import android.view.View.OnLongClickListener;
 
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
+import android.widget.Toast;
+import com.virtualapplications.play.BootablesInterop;
 import com.virtualapplications.play.Bootable;
 import com.virtualapplications.play.GamesAdapter;
 import com.virtualapplications.play.ImageUtils;
@@ -282,7 +287,7 @@ public class GameInfo
 	public OnLongClickListener configureLongClick(final Bootable gameFile)
 	{
 		return view -> {
-			new AlertDialog.Builder(mContext)
+			final AlertDialog.Builder builder = new AlertDialog.Builder(mContext)
 					.setCancelable(true)
 					.setTitle(gameFile.title)
 					.setMessage(gameFile.overview)
@@ -294,9 +299,22 @@ public class GameInfo
 						{
 							((MainActivity)mContext).launchGame(gameFile);
 						}
-					})
-					.create()
-					.show();
+					});
+			if(!gameFile.discId.isEmpty())
+			{
+				builder.setNeutralButton(R.string.game_compatibility, (dialog, which) -> {
+					final Uri uri = Uri.parse(BootablesInterop.getCompatibilityUrl(gameFile.discId));
+					try
+					{
+						mContext.startActivity(new Intent(Intent.ACTION_VIEW, uri));
+					}
+					catch(ActivityNotFoundException e)
+					{
+						Toast.makeText(mContext, uri.toString(), Toast.LENGTH_LONG).show();
+					}
+				});
+			}
+			builder.create().show();
 			return true;
 		};
 	}

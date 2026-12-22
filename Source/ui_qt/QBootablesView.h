@@ -24,7 +24,7 @@ public:
 
 	using BootCallback = std::function<void(const BootablesDb::Bootable&)>;
 
-	void SetupActions(BootCallback bootCallback, BootCallback settingsCallback);
+	void SetupActions(BootCallback bootCallback, BootCallback settingsCallback, BootCallback reportCallback);
 	void AddMsgLabel(ElidedLabel*);
 	bool IsProcessing();
 
@@ -53,6 +53,7 @@ private:
 	void SelectionChange(const QModelIndex&);
 	void DisplayWarningMessage();
 	void BootBootables(const QModelIndex&);
+	void AddGameAction(QAction*, BootCallback);
 	void UpdateCoverDisplay();
 	void ToggleInterface(bool);
 
@@ -67,4 +68,5 @@ private:
 
 	std::atomic<bool> m_coverProcessing = false;
 	BootCallback m_bootCallback;
+	QAction* m_trackerAction = nullptr;
 };

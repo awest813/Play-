@@ -2,9 +2,11 @@
 #include "ui_bootableview.h"
 
 #include <QAction>
+#include <QDesktopServices>
 #include <QFileDialog>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QUrl>
 
 #include "AppConfig.h"
 #include "CoverUtils.h"
@@ -13,6 +15,7 @@
 #include "QStringUtils.h"
 #include "QtUtils.h"
 #include "ui_shared/BootablesProcesses.h"
+#include "ui_shared/CompatibilityReport.h"
 
 #ifdef HAS_AMAZON_S3
 #include "S3FileBrowser.h"
@@ -98,7 +101,7 @@ void QBootablesView::AddMsgLabel(ElidedLabel* msgLabel)
 	m_msgLabel = msgLabel;
 }
 
-void QBootablesView::SetupActions(BootCallback bootCallback, BootCallback settingsCallback)
+void QBootablesView::SetupActions(BootCallback bootCallback, BootCallback settingsCallback, BootCallback reportCallback)
 {
 	auto bootAction = new QAction("Boot", this);
 	auto listViewBoundCallback = [this, listView = ui->listView]() {
@@ -109,14 +112,15 @@ void QBootablesView::SetupActions(BootCallback bootCallback, BootCallback settin
 	ui->listView->addAction(bootAction);
 	m_bootCallback = bootCallback;
 
-	auto settingsAction = new QAction(tr("Settings for This Game..."), this);
-	connect(settingsAction, &QAction::triggered, this, [this, settingsCallback]() {
-		auto indexes = ui->listView->selectionModel()->selectedIndexes();
-		if(indexes.empty()) return;
-		auto sourceIndex = m_proxyModel->mapToSource(indexes.at(0));
-		settingsCallback(static_cast<BootableModel*>(m_proxyModel->sourceModel())->GetBootable(sourceIndex));
+	AddGameAction(new QAction(tr("Settings for This Game..."), this), settingsCallback);
+
+	m_trackerAction = new QAction(tr("Look Up on Compatibility Tracker"), this);
+	AddGameAction(m_trackerAction, [](const BootablesDb::Bootable& bootable) {
+		QDesktopServices::openUrl(QUrl(QString::fromStdString(CompatibilityReport::GetTrackerUrl(bootable.discId))));
 	});
-	ui->listView->addAction(settingsAction);
+	//Until a game with a serial number is selected
+	m_trackerAction->setEnabled(false);
+	AddGameAction(new QAction(tr("Compatibility Report..."), this), reportCallback);
 
 	auto removeAction = new QAction("Remove", this);
 	auto removeGameCallback = [listView = ui->listView, proxyModel = m_proxyModel](bool) {
@@ -130,6 +134,18 @@ void QBootablesView::SetupActions(BootCallback bootCallback, BootCallback settin
 	};
 	connect(removeAction, &QAction::triggered, removeGameCallback);
 	ui->listView->addAction(removeAction);
+}
+
+//Adds an entry to the games' context menu
+void QBootablesView::AddGameAction(QAction* action, BootCallback callback)
+{
+	connect(action, &QAction::triggered, this, [this, callback]() {
+		auto indexes = ui->listView->selectionModel()->selectedIndexes();
+		if(indexes.empty()) return;
+		auto sourceIndex = m_proxyModel->mapToSource(indexes.at(0));
+		callback(static_cast<BootableModel*>(m_proxyModel->sourceModel())->GetBootable(sourceIndex));
+	});
+	ui->listView->addAction(action);
 }
 
 void QBootablesView::AsyncPopulateCache()
@@ -329,11 +345,13 @@ void QBootablesView::SelectionChange(const QModelIndex& index)
 		auto bootable = static_cast<BootableModel*>(m_proxyModel->sourceModel())->GetBootable(src_index);
 		ui->pathLineEdit->setText(PathToQString(bootable.path));
 		ui->serialLineEdit->setText(bootable.discId.c_str());
+		if(m_trackerAction) m_trackerAction->setEnabled(!bootable.discId.empty());
 	}
 	else
 	{
 		ui->pathLineEdit->clear();
 		ui->serialLineEdit->clear();
+		if(m_trackerAction) m_trackerAction->setEnabled(false);
 	}
 }
 

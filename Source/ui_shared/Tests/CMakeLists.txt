@@ -7,6 +7,7 @@ if(NOT TARGET doctest)
 endif()
 
 add_executable(UiSharedTests
+	CompatibilityReportTests.cpp
 	LibraryTests.cpp
 	Main.cpp
 	SettingsSchemaTests.cpp

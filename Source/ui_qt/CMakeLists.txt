@@ -122,6 +122,8 @@ set(QT_SOURCES
 	SettingEditor.h
 	settingsdialog.cpp
 	settingsdialog.h
+	compatibilityreportdialog.cpp
+	compatibilityreportdialog.h
 	gamesettingsdialog.cpp
 	gamesettingsdialog.h
 	openglwindow.cpp
@@ -205,6 +207,7 @@ set(QT_MOC_HEADERS
 	SessionController.h
 	SettingEditor.h
 	settingsdialog.h
+	compatibilityreportdialog.h
 	gamesettingsdialog.h
 	openglwindow.h
 	outputwindow.h
