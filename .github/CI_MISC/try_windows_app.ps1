@@ -40,6 +40,21 @@ function Show-Crash
 	}
 }
 
+# Saves a picture of the screen, and tells if the app's window shows the program
+function Test-Picture($app, $name)
+{
+	$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+	$picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+	[System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+	$picture.Save("$PWD\app_$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+	$rect = New-Object Native.User32+RECT
+	$null = [Native.User32]::GetWindowRect($app.MainWindowHandle, [ref]$rect)
+	$middle = New-Object System.Drawing.Rectangle ([int](($rect.Left + $rect.Right) / 2) - 200), ([int](($rect.Top + $rect.Bottom) / 2) - 150), 400, 300
+	$picture.Clone($middle, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb).Save("$PWD\app.bmp", [System.Drawing.Imaging.ImageFormat]::Bmp)
+	python .github/CI_MISC/check_picture.py app.bmp | Write-Host
+	return $LASTEXITCODE -eq 0
+}
+
 function Try-App($name, $renderer, $mustDraw)
 {
 	Write-Host "== $name"
@@ -63,26 +78,21 @@ function Try-App($name, $renderer, $mustDraw)
 
 	# On top of the runner's own windows (don't move, don't resize)
 	$null = [Native.User32]::SetWindowPos($app.MainWindowHandle, [IntPtr](-1), 0, 0, 0, 0, 3)
-	if($StartsPaused)
-	{
-		$null = (New-Object -ComObject WScript.Shell).AppActivate($app.Id)
-		Start-Sleep 1
-		[System.Windows.Forms.SendKeys]::SendWait("^r")
-		Start-Sleep 8
-	}
 	Start-Sleep 2
-	$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-	$picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
-	[System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
-	$picture.Save("$PWD\app_$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
-	if($mustDraw)
+	# The key can be lost, if another window takes the focus
+	$tries = if($StartsPaused) { 4 } else { 1 }
+	for($try = 1; $try -le $tries; $try++)
 	{
-		$rect = New-Object Native.User32+RECT
-		$null = [Native.User32]::GetWindowRect($app.MainWindowHandle, [ref]$rect)
-		$middle = New-Object System.Drawing.Rectangle ([int](($rect.Left + $rect.Right) / 2) - 200), ([int](($rect.Top + $rect.Bottom) / 2) - 150), 400, 300
-		$picture.Clone($middle, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb).Save("$PWD\app.bmp", [System.Drawing.Imaging.ImageFormat]::Bmp)
-		python .github/CI_MISC/check_picture.py app.bmp
-		if($LASTEXITCODE -ne 0) { throw "${name}: no picture" }
+		if($StartsPaused)
+		{
+			$null = (New-Object -ComObject WScript.Shell).AppActivate($app.Id)
+			Start-Sleep 1
+			[System.Windows.Forms.SendKeys]::SendWait("^r")
+			Start-Sleep 6
+		}
+		if(Test-Picture $app $name) { break }
+		if($mustDraw -and ($try -eq $tries)) { throw "${name}: no picture" }
+		if(!$mustDraw) { break }
 	}
 
 	$null = $app.CloseMainWindow()
