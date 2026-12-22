@@ -313,7 +313,7 @@ const uint8* CGSHandler::ReadRam()
 
 void CGSHandler::SaveState(Framework::CZipArchiveWriter& archive)
 {
-	SendGSCall([&]() { SyncMemoryCache(); }, true);
+	SendGSCall([&]() { SyncMemoryCache(); }, true, true);
 
 	archive.InsertFile(std::make_unique<CMemoryStateFile>(STATE_RAM, GetRam(), RAMSIZE));
 	archive.InsertFile(std::make_unique<CMemoryStateFile>(STATE_REGS, m_nReg, sizeof(uint64) * CGSHandler::REGISTER_MAX));
@@ -720,7 +720,9 @@ void CGSHandler::ReadImageData(void* data, uint32 length)
 {
 	assert(m_writeBufferProcessIndex == m_writeBufferSize);
 	SubmitWriteBuffer();
-	SendGSCall([this, data, length]() { ReadImageDataImpl(data, length); }, true);
+	//The caller uses the data next: wait even when the host runs the GS on its
+	//own thread
+	SendGSCall([this, data, length]() { ReadImageDataImpl(data, length); }, true, true);
 }
 
 void CGSHandler::ProcessWriteBuffer(const CGsPacketMetadata* metadata)

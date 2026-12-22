@@ -60,6 +60,11 @@ call from that thread would then deadlock. Such a host:
   `LoadStateFromStream`, which the core calls repeatedly while it waits;
 - boots only while paused. The boot functions' own pause then does nothing.
 
+A libretro frontend takes pictures only from `retro_run`. When the core serves
+the video handler at any other time, it drops the pictures: handing one over
+can deadlock the frontend. When the frontend destroys its graphics context, as
+it does for full screen, the machine pauses until there is a new one.
+
 See `PauseCore()` and `ServeVideoHandler()` in
 `Source/ui_libretro/main_libretro.cpp`.
 

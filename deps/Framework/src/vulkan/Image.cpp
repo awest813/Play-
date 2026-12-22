@@ -7,14 +7,14 @@
 using namespace Framework::Vulkan;
 
 CImage::CImage(CDevice& device, const VkPhysicalDeviceMemoryProperties& memoryProperties,
-	VkImageUsageFlags usage, VkFormat format, uint32 width, uint32 height, VkMemoryPropertyFlags properties)
+	VkImageUsageFlags usage, VkFormat format, uint32 width, uint32 height, VkMemoryPropertyFlags properties, VkImageCreateFlags flags)
 : m_device(&device)
 , m_properties(properties)
 , m_format(format)
 , m_width(width)
 , m_height(height)
 {
-	Create(memoryProperties, usage, format, width, height);
+	Create(memoryProperties, usage, format, width, height, flags);
 }
 
 CImage::CImage(CImage&& rhs)
@@ -325,10 +325,11 @@ void CImage::Fill(VkQueue queue, CCommandBufferPool& commandBufferPool,
 }
 
 void CImage::Create(const VkPhysicalDeviceMemoryProperties& memoryProperties,
-	VkImageUsageFlags usage, VkFormat format, uint32 width, uint32 height)
+	VkImageUsageFlags usage, VkFormat format, uint32 width, uint32 height, VkImageCreateFlags flags)
 {
 	{
 		auto imageCreateInfo = Framework::Vulkan::ImageCreateInfo();
+		imageCreateInfo.flags         = flags;
 		imageCreateInfo.imageType     = VK_IMAGE_TYPE_2D;
 		imageCreateInfo.format        = format;
 		imageCreateInfo.extent.width  = width;

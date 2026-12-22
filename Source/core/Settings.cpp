@@ -99,10 +99,12 @@ namespace
 		if constexpr(std::is_same_v<ValueType, bool>)
 		{
 			description.type = TYPE::BOOLEAN;
+			description.defaultValue = setting.defaultValue ? 1 : 0;
 		}
 		else if constexpr(std::is_same_v<ValueType, int32>)
 		{
 			description.type = TYPE::INTEGER;
+			description.defaultValue = setting.defaultValue;
 		}
 		else
 		{

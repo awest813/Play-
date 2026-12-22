@@ -163,6 +163,11 @@ void CInstance::GetProcAddrs()
 	SET_PROC_ADDR(vkGetPhysicalDeviceProperties);
 	SET_PROC_ADDR(vkGetPhysicalDeviceProperties2);
 	SET_PROC_ADDR(vkGetPhysicalDeviceFeatures2KHR);
+	if(!vkGetPhysicalDeviceFeatures2KHR)
+	{
+		//Part of Vulkan 1.1, for instances made without the extension
+		vkGetPhysicalDeviceFeatures2KHR = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2KHR>(CLoader::GetInstance().vkGetInstanceProcAddr(m_handle, "vkGetPhysicalDeviceFeatures2"));
+	}
 	SET_PROC_ADDR(vkGetPhysicalDeviceQueueFamilyProperties);
 	
 	SET_PROC_ADDR(vkDestroySurfaceKHR);

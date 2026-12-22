@@ -14,6 +14,24 @@ Play! has two renderers (GS handlers). The Qt frontend's setting is `video.gshan
 Both use the same presentation: the viewport (`GsViewport`) and the
 post-processing shader (`GsPostProcess`).
 
+## In libretro
+
+The core has both renderers. By default it uses the one the frontend prefers;
+the `play_renderer` option can force one. If the frontend can't, the core uses
+the other. On Apple platforms it has only OpenGL.
+
+With Vulkan, the core draws with the frontend's device. The frontend lets the
+core create it (the context negotiation interface), so it has the features the
+faster draw path needs; on a device the frontend made itself, the core uses
+the basic path. The frontend samples each picture from the core's image,
+without a copy. `CGSH_Vulkan::HOST_DEVICE` is what a host passes to share a
+device. When the context goes away, the core keeps a copy of GS memory and
+puts it on the next device.
+
+`LibretroTest` (`tools/LibretroTest`) is a small Vulkan frontend that checks
+the options, the pictures, save states, a lost context and loading another
+game.
+
 ## How the renderers are compared
 
 GS memory can't be compared between them: OpenGL keeps what it draws in its

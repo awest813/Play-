@@ -93,6 +93,12 @@ if(BUILD_TESTS)
 	add_subdirectory(tools/SpuTest/)
 	add_subdirectory(tools/VuTest/)
 	add_subdirectory(deps/Framework/build_cmake/Tests)
+	if(BUILD_LIBRETRO_CORE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+		find_package(Vulkan)
+		if(Vulkan_FOUND)
+			add_subdirectory(tools/LibretroTest)
+		endif()
+	endif()
 
 	# Phase 1: hosts use Play::CCore, not the machine's internals.
 	find_package(Python3 COMPONENTS Interpreter)

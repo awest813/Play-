@@ -4,19 +4,8 @@
 
 #define LOG_NAME "LIBRETRO"
 
-extern int g_res_factor;
-extern CGSHandler::PRESENTATION_MODE g_presentation_mode;
 extern retro_video_refresh_t g_video_cb;
 extern struct retro_hw_render_callback g_hw_render;
-
-CGSH_OpenGL_Libretro::CGSH_OpenGL_Libretro()
-    : CGSH_OpenGL(false)
-{
-}
-
-CGSH_OpenGL_Libretro::~CGSH_OpenGL_Libretro()
-{
-}
 
 CGSH_OpenGL::FactoryFunction CGSH_OpenGL_Libretro::GetFactoryFunction()
 {
@@ -25,92 +14,55 @@ CGSH_OpenGL::FactoryFunction CGSH_OpenGL_Libretro::GetFactoryFunction()
 
 void CGSH_OpenGL_Libretro::InitializeImpl()
 {
-	fprintf(stderr, "%s\n", __FUNCTION__);
-
 #if defined(USE_GLEW)
 	glewExperimental = GL_TRUE;
 	auto result = glewInit();
-	CLog::GetInstance().Warn(LOG_NAME, "glewInit %d\n", result == GLEW_OK);
 	assert(result == GLEW_OK);
 	if(result != GLEW_OK)
 	{
-		fprintf(stderr, "Error: %s\n", glewGetErrorString(result));
-		CLog::GetInstance().Warn(LOG_NAME, "Error: %s\n", glewGetErrorString(result));
+		CLog::GetInstance().Warn(LOG_NAME, "glewInit failed: %s\n", glewGetErrorString(result));
 		return;
 	}
-
 #endif
 
 	if(g_hw_render.get_current_framebuffer)
 		m_presentFramebuffer = g_hw_render.get_current_framebuffer();
 
-	UpdatePresentationImpl();
-
+	m_picture = FitPicture();
 	CGSH_OpenGL::InitializeImpl();
 }
 
-void CGSH_OpenGL_Libretro::UpdatePresentation()
+void CGSH_OpenGL_Libretro::ReleaseContext()
 {
-	SendGSCall([this]() { UpdatePresentationImpl(); });
-}
-
-void CGSH_OpenGL_Libretro::UpdatePresentationImpl()
-{
-	PRESENTATION_PARAMS presentationParams;
-	presentationParams.mode = g_presentation_mode;
-	presentationParams.windowWidth = GetCrtWidth() * g_res_factor;
-	presentationParams.windowHeight = GetCrtHeight() * g_res_factor;
-
-	SetPresentationParams(presentationParams);
-	NotifyPreferencesChanged();
-}
-
-void CGSH_OpenGL_Libretro::FlushMailBox()
-{
-	bool isFlushed = false;
-	SendGSCall([&]() {
-		isFlushed = true;
-		m_flipped = true;
-	},
-	           true);
-	while(!isFlushed)
-	{
-		// Wait for flush to complete
-		ProcessSingleFrame();
-	}
-}
-
-void CGSH_OpenGL_Libretro::Reset()
-{
-	FlushMailBox();
-	ResetBase();
+	if(!m_hasContext) return;
+	ServeCalls();
 	CGSH_OpenGL::ReleaseImpl();
+	m_hasContext = false;
+}
+
+void CGSH_OpenGL_Libretro::RestoreContext()
+{
+	if(m_hasContext) return;
+	m_hasContext = true;
 	InitializeImpl();
-}
-
-void CGSH_OpenGL_Libretro::Release()
-{
-	FlushMailBox();
-	ResetBase();
-	CGSH_OpenGL::ReleaseImpl();
 }
 
 void CGSH_OpenGL_Libretro::FlipImpl(const DISPLAY_INFO& dispInfo)
 {
-	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
-
 	if(g_hw_render.get_current_framebuffer)
 		m_presentFramebuffer = g_hw_render.get_current_framebuffer();
 	else
 		return;
 
+	//The console's video mode or the settings may have changed. Not while the
+	//frontend can't be told: it still has the previous picture.
+	if(!m_serving) m_picture = FitPicture();
 	CGSH_OpenGL::FlipImpl(dispInfo);
 }
 
 void CGSH_OpenGL_Libretro::PresentBackbuffer()
 {
-	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
-
-	if(g_video_cb)
-		g_video_cb(RETRO_HW_FRAME_BUFFER_VALID, GetCrtWidth() * g_res_factor, GetCrtHeight() * g_res_factor, 0);
+	if(!g_video_cb || m_serving) return;
+	SetPicture(m_picture);
+	g_video_cb(RETRO_HW_FRAME_BUFFER_VALID, m_picture.width, m_picture.height, 0);
 }

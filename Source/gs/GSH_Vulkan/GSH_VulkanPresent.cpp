@@ -270,6 +270,22 @@ void CPresent::UpdateBackbuffer(VkImage swapChainImage, VkFramebuffer framebuffe
 
 	m_context->device.vkCmdEndRenderPass(commandBuffer);
 
+	if(m_context->hostSamplesImage)
+	{
+		auto imageMemoryBarrier = Framework::Vulkan::ImageMemoryBarrier();
+		imageMemoryBarrier.image = swapChainImage;
+		imageMemoryBarrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+		imageMemoryBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+		imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		imageMemoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+		imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		imageMemoryBarrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+
+		m_context->device.vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+		                                       0, 0, nullptr, 0, nullptr, 1, &imageMemoryBarrier);
+	}
+
 	m_context->annotations.PopCommandLabel(commandBuffer);
 
 	m_context->device.vkEndCommandBuffer(commandBuffer);
@@ -585,8 +601,12 @@ void CPresent::CreateOffscreenTarget()
 	assert(m_offscreenFramebuffer == VK_NULL_HANDLE);
 
 	m_offscreenImage = Framework::Vulkan::CImage(m_context->device, m_context->physicalDeviceMemoryProperties,
-	                                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-	                                             m_context->surfaceFormat.format, m_surfaceExtents.width, m_surfaceExtents.height);
+	                                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+	                                                 (m_context->hostSamplesImage ? VK_IMAGE_USAGE_SAMPLED_BIT : 0),
+	                                             m_context->surfaceFormat.format, m_surfaceExtents.width, m_surfaceExtents.height,
+	                                             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+	                                             //The host may view it as sRGB
+	                                             m_context->hostSamplesImage ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0);
 	m_offscreenImageView = m_offscreenImage.CreateImageView();
 
 	auto frameBufferCreateInfo = Framework::Vulkan::FramebufferCreateInfo();
@@ -613,9 +633,25 @@ void CPresent::DestroyOffscreenTarget()
 	m_offscreenDrawn = false;
 }
 
+CPresent::HOST_IMAGE CPresent::GetHostImage() const
+{
+	HOST_IMAGE result;
+	if(!m_context->hostSamplesImage || !m_offscreenDrawn) return result;
+	result.imageView = m_offscreenImageView;
+	result.imageViewCreateInfo = Framework::Vulkan::ImageViewCreateInfo();
+	result.imageViewCreateInfo.image = m_offscreenImage;
+	result.imageViewCreateInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	result.imageViewCreateInfo.format = m_context->surfaceFormat.format;
+	result.imageViewCreateInfo.components = {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_B, VK_COMPONENT_SWIZZLE_A};
+	result.imageViewCreateInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+	result.width = m_surfaceExtents.width;
+	result.height = m_surfaceExtents.height;
+	return result;
+}
+
 Framework::CBitmap CPresent::ReadOffscreenImage()
 {
-	if(!m_offscreen || !m_offscreenDrawn) return Framework::CBitmap();
+	if(!m_offscreen || !m_offscreenDrawn || m_context->hostSamplesImage) return Framework::CBitmap();
 
 	uint32 width = m_surfaceExtents.width;
 	uint32 height = m_surfaceExtents.height;
@@ -697,6 +733,11 @@ void CPresent::CreateRenderPass()
 	colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 	colorAttachment.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 	colorAttachment.finalLayout = m_offscreen ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+	if(m_context->hostSamplesImage)
+	{
+		//UpdateBackbuffer hands it over
+		colorAttachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	}
 
 	VkAttachmentReference colorRef = {};
 	colorRef.attachment = 0;

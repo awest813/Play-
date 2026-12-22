@@ -169,6 +169,8 @@ namespace Play
 			PLATFORMS platforms = PLATFORMS::ALL;
 			//A path to a file rather than a directory. An empty one is valid.
 			bool isFile = false;
+			//A boolean's (0 or 1) or an integer's
+			int32 defaultValue = 0;
 			//An integer that takes one of these values, shown as a list...
 			std::vector<CHOICE> choices;
 			//...or any value in this range, by steps of `step`.

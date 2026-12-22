@@ -24,6 +24,9 @@ namespace GSH_Vulkan
 		Framework::Vulkan::CDevice device;
 		Framework::Vulkan::CAnnotations<GSH_VULKAN_USE_ANNOTATIONS> annotations;
 		VkSurfaceKHR surface = VK_NULL_HANDLE;
+		//Without a surface, the presented image goes to a host that samples it
+		//(CGSH_Vulkan::HOST_DEVICE), rather than being read back.
+		bool hostSamplesImage = false;
 		VkSurfaceFormatKHR surfaceFormat = {VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
 		//Device features the renderer uses where they are present
 		//(CGSH_Vulkan::GetDeviceCaps).

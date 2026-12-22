@@ -26,7 +26,7 @@
 class CGSH_Vulkan : public CGSHandler, public CGsDebuggerInterface
 {
 public:
-	CGSH_Vulkan();
+	CGSH_Vulkan(bool gsThreaded = true);
 	virtual ~CGSH_Vulkan() = default;
 
 	static Framework::Vulkan::CInstance CreateInstance(bool);
@@ -38,6 +38,24 @@ public:
 	};
 	//What the renderer can use on a device of an instance made by CreateInstance.
 	static DEVICE_CAPS GetDeviceCaps(Framework::Vulkan::CInstance&, VkPhysicalDevice);
+
+	//A device shared with the host (a libretro frontend), which samples what
+	//the renderer presents. Whoever creates it destroys it, after the
+	//renderer's release.
+	struct HOST_DEVICE
+	{
+		VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+		VkDevice device = VK_NULL_HANDLE;
+		VkQueue queue = VK_NULL_HANDLE;
+		uint32 queueFamily = 0;
+		DEVICE_CAPS caps;
+	};
+	//Creates one with what the renderer needs and the host's extensions. Picks
+	//the first suitable physical device if there's none in `physicalDevice`.
+	//With a surface, the queue can present to it. Returns nothing if no device
+	//can be used.
+	static std::optional<HOST_DEVICE> CreateHostDevice(Framework::Vulkan::CInstance&, VkPhysicalDevice physicalDevice, VkSurfaceKHR,
+	                                                   const std::vector<const char*>& extensions);
 
 	void SetPresentationParams(const CGSHandler::PRESENTATION_PARAMS&) override;
 
@@ -86,9 +104,16 @@ protected:
 	void WriteBackMemoryCache() override;
 	void SyncMemoryCache() override;
 	void SyncCLUT(const TEX0&) override;
+	//Lets a host wrap functions of the device it shares
+	virtual void OverrideDeviceFunctions(Framework::Vulkan::CDevice&)
+	{
+	}
 
 	Framework::Vulkan::CInstance m_instance;
+	//Set before InitializeImpl to use the host's device
+	std::optional<HOST_DEVICE> m_hostDevice;
 	GSH_Vulkan::ContextPtr m_context;
+	GSH_Vulkan::PresentPtr m_present;
 
 private:
 	struct CLUTKEY : public convertible<uint64>
@@ -133,7 +158,9 @@ private:
 	std::vector<uint32_t> GetRenderQueueFamilies(VkPhysicalDevice);
 	std::vector<VkSurfaceFormatKHR> GetDeviceSurfaceFormats(VkPhysicalDevice);
 
-	void CreateDevice(VkPhysicalDevice);
+	static VkResult CreateDevice(Framework::Vulkan::CInstance&, VkPhysicalDevice, uint32 queueFamily, const DEVICE_CAPS&,
+	                             const std::vector<const char*>& extensions, VkDevice&);
+	void InitializeDeviceProperties();
 	void CreateDescriptorPool();
 	void CreateMemoryBuffer();
 	void CreateClutBuffer();
@@ -259,7 +286,6 @@ private:
 	void SavePipelines();
 	//Notes what the upscaled draw has, before it's dropped
 	void KeepScaledPipelines();
-	GSH_Vulkan::PresentPtr m_present;
 	GSH_Vulkan::TransferHostPtr m_transferHost;
 	GSH_Vulkan::TransferLocalPtr m_transferLocal;
 

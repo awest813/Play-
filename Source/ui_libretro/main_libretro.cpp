@@ -5,9 +5,12 @@
 #include "core/Core.h"
 #include "ui_shared/BootableUtils.h"
 
-#include "PS2VM_Preferences.h"
 #include "core/Settings.h"
+#include "CoreOptions.h"
 #include "GSH_OpenGL_Libretro.h"
+#ifdef HAS_GSH_VULKAN
+#include "GSH_Vulkan_Libretro.h"
+#endif
 #include "SH_LibreAudio.h"
 #include "PH_Libretro_Input.h"
 
@@ -25,8 +28,14 @@
 
 #define LOG_NAME "LIBRETRO"
 
+#define MAX_PICTURE_WIDTH (640 * 8)
+#define MAX_PICTURE_HEIGHT (512 * 8)
+
 static std::unique_ptr<Play::CCore> m_core;
 static bool first_run = false;
+//The machine was running when the graphics context went away
+static bool g_resumeWithContext = false;
+static bool g_originalFrameRateLimit = true;
 
 bool libretro_supports_bitmasks = false;
 retro_video_refresh_t g_video_cb;
@@ -36,21 +45,7 @@ retro_input_state_t g_input_state_cb;
 retro_audio_sample_batch_t g_set_audio_sample_batch_cb;
 
 std::map<int, int> g_ds2_to_retro_btn_map;
-struct retro_hw_render_callback g_hw_render
-{
-};
-
-int g_res_factor = 1;
-CGSHandler::PRESENTATION_MODE g_presentation_mode = CGSHandler::PRESENTATION_MODE::PRESENTATION_MODE_FIT;
-bool g_forceBilinearTextures = false;
-
-static std::vector<struct retro_variable> m_vars =
-    {
-        {"play_res_multi", "Resolution Multiplier; 1x|2x|4x|8x"},
-        {"play_presentation_mode", "Presentation Mode; Fit Screen|Fill Screen|Original Size"},
-        {"play_bilinear_filtering", "Force Bilinear Filtering; false|true"},
-        {NULL, NULL},
-};
+struct retro_hw_render_callback g_hw_render = {};
 
 enum class BootType
 {
@@ -77,30 +72,24 @@ unsigned retro_api_version()
 	return RETRO_API_VERSION;
 }
 
-void SetupVideoHandler()
+static CLibretroVideo* GetVideo()
 {
-	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+	return m_core ? dynamic_cast<CLibretroVideo*>(m_core->GetVideoHandler()) : nullptr;
+}
 
-	auto gsHandler = m_core->GetVideoHandler();
-	if(!gsHandler)
-	{
-		m_core->SetVideoHandler(CGSH_OpenGL_Libretro::GetFactoryFunction());
-	}
-	else
-	{
-		auto retro_gs = static_cast<CGSH_OpenGL_Libretro*>(gsHandler);
-		retro_gs->Reset();
-	}
+static bool IsVulkan()
+{
+	return g_hw_render.context_type == RETRO_HW_CONTEXT_VULKAN;
 }
 
 //The video handler runs on this thread, and the emulation thread can wait
-//on it in the middle of a command. While waiting on the core, keep draining
-//the GS mailbox.
+//on it in the middle of a command. While waiting on the core, keep serving
+//its calls.
 static void ServeVideoHandler()
 {
-	if(auto gsHandler = static_cast<CGSH_OpenGL_Libretro*>(m_core->GetVideoHandler()))
+	if(auto video = GetVideo())
 	{
-		gsHandler->FlushMailBox();
+		video->ServeCalls();
 	}
 }
 
@@ -108,9 +97,6 @@ static void ServeVideoHandler()
 static void PauseCore()
 {
 	m_core->PauseAsync();
-	// Leave GL programs alive until the VM has stopped queueing flips.
-	// Releasing inside the loop frees those programs while a later
-	// FlushMailBox still executes FlipImpl.
 	while(m_core->IsRunning())
 	{
 		std::this_thread::yield();
@@ -118,19 +104,71 @@ static void PauseCore()
 	}
 }
 
+//The frontend destroys its context when it changes video modes, and before
+//it unloads the core. The machine stops until there's another one: it can't
+//draw meanwhile.
 static void retro_context_destroy()
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+
+	auto video = GetVideo();
+	if(!video) return;
+	g_resumeWithContext = m_core->IsRunning();
+	PauseCore();
+	video->ReleaseContext();
 }
 
 static void retro_context_reset()
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
-	if(m_core)
+	if(!m_core) return;
+
+#ifdef HAS_GSH_VULKAN
+	if(IsVulkan())
 	{
-		SetupVideoHandler();
+		const retro_hw_render_interface* renderInterface = nullptr;
+		if(!g_environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, &renderInterface) || !CGSH_Vulkan_Libretro::SetRenderInterface(renderInterface))
+		{
+			CLog::GetInstance().Warn(LOG_NAME, "The frontend's Vulkan interface can't be used.\n");
+			return;
+		}
 	}
+#endif
+
+	if(auto video = GetVideo())
+	{
+		//The frontend may lose a context without destroying it first
+		video->ReleaseContext();
+		video->RestoreContext();
+		if(g_resumeWithContext)
+		{
+			g_resumeWithContext = false;
+			m_core->Resume();
+		}
+		return;
+	}
+
+#ifdef HAS_GSH_VULKAN
+	if(IsVulkan())
+	{
+		m_core->SetVideoHandler(CGSH_Vulkan_Libretro::GetFactoryFunction());
+		return;
+	}
+#endif
+	m_core->SetVideoHandler(CGSH_OpenGL_Libretro::GetFactoryFunction());
+}
+
+void SetPicture(const LIBRETRO_PICTURE& picture)
+{
+	static LIBRETRO_PICTURE currentPicture;
+	if((picture.width == currentPicture.width) && (picture.height == currentPicture.height) && (picture.aspect == currentPicture.aspect)) return;
+	currentPicture = picture;
+	retro_game_geometry geometry = {};
+	geometry.base_width = picture.width;
+	geometry.base_height = picture.height;
+	geometry.aspect_ratio = picture.aspect;
+	g_environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
 }
 
 void SetupSoundHandler()
@@ -216,8 +254,9 @@ void retro_get_system_av_info(struct retro_system_av_info* info)
 	info->timing.sample_rate = 44100;
 	info->geometry.base_width = 640;
 	info->geometry.base_height = 448;
-	info->geometry.max_width = 640 * 8;
-	info->geometry.max_height = 448 * 8;
+	//The largest video mode at the largest resolution factor
+	info->geometry.max_width = MAX_PICTURE_WIDTH;
+	info->geometry.max_height = MAX_PICTURE_HEIGHT;
 	info->geometry.aspect_ratio = 4.0 / 3.0;
 }
 
@@ -230,6 +269,7 @@ void retro_set_video_refresh(retro_video_refresh_t cb)
 void retro_set_environment(retro_environment_t cb)
 {
 	g_environ_cb = cb;
+	CoreOptions::Declare(cb);
 }
 
 void retro_set_input_poll(retro_input_poll_t cb)
@@ -267,6 +307,32 @@ unsigned retro_get_region(void)
 	return RETRO_REGION_NTSC;
 }
 
+//Boots the loaded game, the first time and after a reset. The machine is
+//paused then (see retro_reset), so booting does not wait on the video
+//handler, which runs on this thread.
+//Returns false before there's a graphics context.
+static bool BootGame()
+{
+	if(!GetVideo()) return false;
+	if(first_run) return true;
+	first_run = true;
+	//Before anything reads GS memory, the handler has to have some
+	ServeVideoHandler();
+	auto result = (m_bootCommand.type == BootType::CD)
+	                  ? m_core->BootDisc(m_bootCommand.path)
+	                  : m_core->BootElf(m_bootCommand.path);
+	if(result)
+	{
+		m_core->Resume();
+		CLog::GetInstance().Print(LOG_NAME, "%s\n", "Start Game");
+	}
+	else
+	{
+		CLog::GetInstance().Warn(LOG_NAME, "Failed to boot: %s\n", result.error.c_str());
+	}
+	return true;
+}
+
 size_t retro_serialize_size(void)
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
@@ -278,6 +344,7 @@ bool retro_serialize(void* data, size_t size)
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
+	if(!BootGame()) return false;
 	try
 	{
 		Framework::CMemStream stateStream;
@@ -306,6 +373,8 @@ bool retro_unserialize(const void* data, size_t size)
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
+	//A frontend can load a state before the first retro_run
+	if(!BootGame()) return false;
 	Framework::CPtrStream stateStream(data, size);
 	if(!m_core->LoadStateFromStream(stateStream, ServeVideoHandler))
 	{
@@ -351,114 +420,25 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code)
 	(void)code;
 }
 
-void updateVars()
+static void ApplyOptions()
 {
-	for(int i = 0; i < m_vars.size() - 1; ++i)
+	if(!CoreOptions::Apply(g_environ_cb) || !m_core) return;
+	m_core->ReloadSettings();
+	if(auto video = GetVideo())
 	{
-		auto item = m_vars[i];
-		if(!item.key)
-			continue;
-
-		struct retro_variable var = {nullptr};
-		var.key = item.key;
-		if(g_environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-		{
-			bool videoUpdate = false;
-			switch(i)
-			{
-			case 0:
-			{
-				std::string val = var.value;
-				auto res_factor = std::atoi(val.substr(0, -1).c_str());
-				if(res_factor != g_res_factor)
-				{
-					g_res_factor = res_factor;
-					CAppConfig::GetInstance().SetPreferenceInteger(PREF_CGSH_OPENGL_RESOLUTION_FACTOR, res_factor);
-					videoUpdate = true;
-				}
-			}
-			break;
-			case 1:
-			{
-				CGSHandler::PRESENTATION_MODE presentation_mode = CGSHandler::PRESENTATION_MODE::PRESENTATION_MODE_FIT;
-
-				std::string val(var.value);
-				if(val == "Fill Screen")
-					presentation_mode = CGSHandler::PRESENTATION_MODE::PRESENTATION_MODE_FILL;
-				else if(val == "Original Size")
-					presentation_mode = CGSHandler::PRESENTATION_MODE::PRESENTATION_MODE_ORIGINAL;
-
-				if(presentation_mode != g_presentation_mode)
-				{
-					g_presentation_mode = presentation_mode;
-					CAppConfig::GetInstance().SetPreferenceInteger(PREF_CGSHANDLER_PRESENTATION_MODE, presentation_mode);
-					videoUpdate = true;
-				}
-			}
-			break;
-			case 2:
-			{
-				bool forceBilinearTextures = (std::string(var.value) == "true");
-				if(forceBilinearTextures != g_forceBilinearTextures)
-				{
-					g_forceBilinearTextures = forceBilinearTextures;
-					CAppConfig::GetInstance().SetPreferenceBoolean(PREF_CGSH_OPENGL_FORCEBILINEARTEXTURES, forceBilinearTextures);
-					videoUpdate = true;
-				}
-			}
-			break;
-			}
-
-			if(videoUpdate)
-			{
-				if(m_core)
-					if(m_core->GetVideoHandler())
-						static_cast<CGSH_OpenGL_Libretro*>(m_core->GetVideoHandler())->UpdatePresentation();
-			}
-		}
+		video->UpdatePresentation();
 	}
-}
-
-void checkVarsUpdates()
-{
-	static bool updates = true;
-	if(!updates)
-		g_environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updates);
-
-	if(updates)
-	{
-		updateVars();
-	}
-	updates = false;
 }
 
 void retro_run()
 {
-	// CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
-
-	checkVarsUpdates();
-
-	if(!first_run)
+	bool updated = false;
+	if(g_environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
 	{
-		if(m_core)
-		{
-			//The machine is paused here (see retro_reset), so booting does not
-			//wait on the video handler, which runs on this thread.
-			auto result = (m_bootCommand.type == BootType::CD)
-			                  ? m_core->BootDisc(m_bootCommand.path)
-			                  : m_core->BootElf(m_bootCommand.path);
-			first_run = true;
-			if(result)
-			{
-				m_core->Resume();
-				CLog::GetInstance().Print(LOG_NAME, "%s\n", "Start Game");
-			}
-			else
-			{
-				CLog::GetInstance().Warn(LOG_NAME, "Failed to boot: %s\n", result.error.c_str());
-			}
-		}
+		ApplyOptions();
 	}
+
+	BootGame();
 
 	if(m_core)
 	{
@@ -469,7 +449,8 @@ void retro_run()
 		if(m_core->GetAudioHandler())
 			static_cast<CSH_LibreAudio*>(m_core->GetAudioHandler())->ProcessBuffer();
 
-		if(m_core->GetVideoHandler())
+		//Nothing would end the frame if the machine isn't running
+		if(m_core->GetVideoHandler() && m_core->IsRunning())
 			m_core->GetVideoHandler()->ProcessSingleFrame();
 	}
 }
@@ -480,13 +461,67 @@ void retro_reset(void)
 
 	if(m_core)
 	{
-		if(!m_core->GetVideoHandler())
-			SetupVideoHandler();
 		//The next retro_run boots the game again.
 		PauseCore();
 		CLog::GetInstance().Print(LOG_NAME, "%s\n", "Reset Game");
 	}
 	first_run = false;
+}
+
+static void StartCore();
+static void StopCore();
+
+static bool SetupOpenGL()
+{
+	g_hw_render = {};
+#ifdef GLES_COMPATIBILITY
+	g_hw_render.context_type = RETRO_HW_CONTEXT_OPENGLES3;
+#else
+	g_hw_render.context_type = RETRO_HW_CONTEXT_OPENGL_CORE;
+#endif
+	g_hw_render.version_major = 3;
+	g_hw_render.version_minor = 2;
+	g_hw_render.context_reset = retro_context_reset;
+	g_hw_render.context_destroy = retro_context_destroy;
+	g_hw_render.bottom_left_origin = true;
+	g_hw_render.depth = true;
+	g_environ_cb(RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT, nullptr);
+	return g_environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &g_hw_render);
+}
+
+static bool SetupVulkan()
+{
+#ifdef HAS_GSH_VULKAN
+	auto negotiationInterface = CGSH_Vulkan_Libretro::GetNegotiationInterface();
+	g_hw_render = {};
+	g_hw_render.context_type = RETRO_HW_CONTEXT_VULKAN;
+	//What GetApplicationInfo asks for, and the least that works
+	g_hw_render.version_major = VK_API_VERSION_1_0;
+	g_hw_render.context_reset = retro_context_reset;
+	g_hw_render.context_destroy = retro_context_destroy;
+	if(!g_environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &g_hw_render)) return false;
+	g_environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, const_cast<retro_hw_render_context_negotiation_interface_vulkan*>(negotiationInterface));
+	return true;
+#else
+	return false;
+#endif
+}
+
+//The renderer the option asks for, or the other if the frontend can't.
+static bool SetupRenderer()
+{
+	auto renderer = CoreOptions::GetRenderer(g_environ_cb);
+	if(renderer == CoreOptions::RENDERER::AUTOMATIC)
+	{
+		unsigned int preferred = RETRO_HW_CONTEXT_NONE;
+		g_environ_cb(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred);
+		renderer = (preferred == RETRO_HW_CONTEXT_VULKAN) ? CoreOptions::RENDERER::VULKAN : CoreOptions::RENDERER::OPENGL;
+	}
+	if(renderer == CoreOptions::RENDERER::VULKAN)
+	{
+		return SetupVulkan() || SetupOpenGL();
+	}
+	return SetupOpenGL() || SetupVulkan();
 }
 
 bool retro_load_game(const retro_game_info* info)
@@ -506,6 +541,9 @@ bool retro_load_game(const retro_game_info* info)
 	}
 #endif
 
+	StopCore();
+	StartCore();
+
 	fs::path filePath = info->path;
 	if(BootableUtils::IsBootableExecutablePath(filePath))
 	{
@@ -515,40 +553,27 @@ bool retro_load_game(const retro_game_info* info)
 	{
 		m_bootCommand = LastOpenCommand(BootType::CD, filePath);
 		Play::Settings::Set(Play::Settings::DISC_IMAGE_PATH, filePath);
-		CAppConfig::GetInstance().Save();
 	}
-	first_run = false;
 
 	auto rgb = RETRO_PIXEL_FORMAT_XRGB8888;
 	g_environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &rgb);
 
-#ifdef GLES_COMPATIBILITY
-	g_hw_render.context_type = RETRO_HW_CONTEXT_OPENGLES3;
-#else
-	g_hw_render.context_type = RETRO_HW_CONTEXT_OPENGL_CORE;
-#endif
-
-	g_hw_render.version_major = 3;
-	g_hw_render.version_minor = 2;
-	g_hw_render.context_reset = retro_context_reset;
-	g_hw_render.context_destroy = retro_context_destroy;
-	g_hw_render.cache_context = false;
-	g_hw_render.bottom_left_origin = true;
-	g_hw_render.depth = true;
-	g_environ_cb(RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT, nullptr);
-
-	g_environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &g_hw_render);
-
-	g_environ_cb(RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT, nullptr);
-
-	g_environ_cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void*)m_vars.data());
-
+	ApplyOptions();
+	if(!SetupRenderer())
+	{
+		retro_message message = {"Play! needs a video driver with Vulkan or OpenGL.", 300};
+		g_environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
+		StopCore();
+		return false;
+	}
 	return true;
 }
 
 void retro_unload_game(void)
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+
+	StopCore();
 }
 
 bool retro_load_game_special(unsigned game_type, const struct retro_game_info* info, size_t num_info)
@@ -567,33 +592,50 @@ void retro_init()
 
 	if(g_environ_cb(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS, NULL))
 		libretro_supports_bitmasks = true;
+}
 
-	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_AUDIO_SPUBLOCKCOUNT, 22);
-
+//The machine lasts as long as its game
+static void StartCore()
+{
 	m_core = std::make_unique<Play::CCore>();
 
 	//Disable frame limiter, RetroArch handles this on its own
+	g_originalFrameRateLimit = Play::Settings::Get(Play::Settings::LIMIT_FRAMERATE);
 	m_core->SetFrameRateUnlimited(true);
 
 	SetupInputHandler();
 	SetupSoundHandler();
 	first_run = false;
+	g_resumeWithContext = false;
+}
+
+static void StopCore()
+{
+	if(!m_core) return;
+	//The context may be gone, and ServeVideoHandler does nothing then:
+	//retro_context_destroy paused the machine
+	PauseCore();
+	if(IsVulkan())
+	{
+		//Its objects have to go before the frontend's device
+		if(auto video = GetVideo())
+		{
+			video->ReleaseContext();
+		}
+	}
+	//Already paused: the core's destructor does not wait on the video
+	//handler.
+	m_core.reset();
+
+	//These are the core's own, and the configuration is saved on exit
+	Play::Settings::Set(Play::Settings::LIMIT_FRAMERATE, g_originalFrameRateLimit);
+	CoreOptions::RestoreSettings();
 }
 
 void retro_deinit()
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
-	if(m_core)
-	{
-		PauseCore();
-		if(auto gsHandler = m_core->GetVideoHandler())
-		{
-			gsHandler->Release();
-		}
-		//Already paused: the core's destructor does not wait on the video
-		//handler.
-		m_core.reset();
-	}
+	StopCore();
 	libretro_supports_bitmasks = false;
 }

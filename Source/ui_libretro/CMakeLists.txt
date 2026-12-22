@@ -34,7 +34,30 @@ if(NOT TARGET gsh_opengl)
 endif()
 list(INSERT UI_LIBRETRO_PROJECT_LIBS 0 gsh_opengl)
 
+set(USE_GSH_VULKAN OFF)
+find_package(Vulkan)
+# On Apple platforms the core would link its own MoltenVK, which can't use a
+# device made by the frontend's.
+if(Vulkan_FOUND AND NOT APPLE AND NOT EMSCRIPTEN)
+	set(USE_GSH_VULKAN ON)
+	if(NOT TARGET gsh_vulkan)
+		add_subdirectory(
+			${CMAKE_CURRENT_SOURCE_DIR}/../gs/GSH_Vulkan
+			${CMAKE_CURRENT_BINARY_DIR}/gs/GSH_Vulkan
+		)
+	endif()
+	list(INSERT UI_LIBRETRO_PROJECT_LIBS 0 gsh_vulkan)
+	set(GSH_VULKAN_LIBRETRO_SRC
+		GSH_Vulkan_Libretro.cpp
+		GSH_Vulkan_Libretro.h
+	)
+endif()
+
 set(SRC
+	${GSH_VULKAN_LIBRETRO_SRC}
+	CoreOptions.cpp
+	CoreOptions.h
+	GSH_Libretro.h
 	main_libretro.cpp
 	GSH_OpenGL_Libretro.cpp
 	GSH_OpenGL_Libretro.h
@@ -61,9 +84,13 @@ endif()
 add_library(play_libretro SHARED ${SRC})
 target_include_directories(play_libretro PRIVATE
 	./
+	./ext
 	../../
 	${CMAKE_CURRENT_BINARY_DIR}
 )
+if(USE_GSH_VULKAN)
+	target_compile_definitions(play_libretro PRIVATE HAS_GSH_VULKAN=1)
+endif()
 
 if(TARGET_PLATFORM_ANDROID)
 	set_target_properties(play_libretro PROPERTIES SUFFIX "_android.so")

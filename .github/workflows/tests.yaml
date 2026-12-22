@@ -1,7 +1,8 @@
 name: Tests
 
 # Overhaul plan steps 0.5 and 0.6: the regression suite, sanitizer builds,
-# fuzzing and the benchmarks on Linux. These jobs build only the headless core and tests, not the frontends.
+# fuzzing and the benchmarks on Linux. These jobs build only the headless core
+# and tests, and no frontend but the libretro core (in regression).
 #
 # On every push and pull request:
 #   regression  unit tests, AutoTest golden records and the fuzz corpus replay
@@ -49,14 +50,18 @@ jobs:
         # doesn't matter for the Ubuntu packages installed here.
         sudo apt-get update || echo "::warning::apt-get update reported errors"
         sudo apt-get install -y $APT_PACKAGES
-        # A software Vulkan device (lavapipe), for the VulkanDrawPaths test.
+        # A software Vulkan device (lavapipe), for the Vulkan and
+        # libretro tests.
         sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers
+        # OpenGL for the libretro core, and for the tests that compare the renderers.
+        sudo apt-get install -y libglew-dev libgl1-mesa-dev libegl1 libgl1-mesa-dri
     - name: Configure
       run: >
         cmake -S . -B build -G Ninja
         -DCMAKE_BUILD_TYPE=Release
         -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
         -DBUILD_PLAY=OFF -DBUILD_PSFPLAYER=OFF -DBUILD_TESTS=ON
+        -DBUILD_LIBRETRO_CORE=ON
     - name: Build
       run: cmake --build build -j $(nproc)
     - name: Test

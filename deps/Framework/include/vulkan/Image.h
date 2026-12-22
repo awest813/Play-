@@ -14,7 +14,7 @@ namespace Framework
 		{
 		public:
 			        CImage() = default;
-			        CImage(CDevice&, const VkPhysicalDeviceMemoryProperties&, VkImageUsageFlags, VkFormat, uint32, uint32, VkMemoryPropertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+			        CImage(CDevice&, const VkPhysicalDeviceMemoryProperties&, VkImageUsageFlags, VkFormat, uint32, uint32, VkMemoryPropertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VkImageCreateFlags = 0);
 			        CImage(const CImage&) = delete;
 			        CImage(CImage&&);
 			virtual ~CImage();
@@ -39,7 +39,7 @@ namespace Framework
 			         operator VkImage() const;
 
 		private:
-			void Create(const VkPhysicalDeviceMemoryProperties&, VkImageUsageFlags, VkFormat, uint32, uint32);
+			void Create(const VkPhysicalDeviceMemoryProperties&, VkImageUsageFlags, VkFormat, uint32, uint32, VkImageCreateFlags);
 			void MoveFrom(CImage&&);
 			
 			CDevice* m_device = nullptr;

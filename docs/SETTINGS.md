@@ -126,8 +126,34 @@ Qt builds both its screens that way, with one control per setting
 A new setting appears in them without changes to the dialogs. A setting with
 `PAGE::NONE` appears in neither. `PlayQtTests` checks this.
 
+## libretro options
+
+The libretro core makes its options from the registry too
+(`Source/ui_libretro/CoreOptions`), in one category per page. Frontends
+without version 2 of the options interface get them as a plain list. An
+option's name is `play_` and the setting's key with underscores for dots, such
+as `play_system_language`. Two keep the names they had before:
+`play_res_multi` (`RESOLUTION_FACTOR`, up to 8x) and
+`play_bilinear_filtering` (`FORCE_BILINEAR_TEXTURES`). `play_renderer` chooses
+the renderer (`docs/RENDERERS.md`).
+
+These have no option:
+
+- the frame rate limit, the presentation mode and integer scaling: the
+  frontend keeps the speed and scales the picture. The core gives it the whole
+  picture and its shape (4:3, 16:9 with widescreen, or square pixels);
+- paths, which libretro has no option type for;
+- the arcade settings, and those that only matter on the desktop.
+
+Changes apply while the game runs, but for the renderer. The options are
+global values while a game is loaded. The core then puts back the values that
+were there, because the desktop frontend may use the same `config.xml`.
+A game's own overrides win over the options.
+
 ## Still to do
 
+- libretro always reports 60 frames a second, so PAL games (50) may run too
+  fast there.
 - Frontend-only preferences (UI, input bindings) stay in each frontend.
 - Android, iOS and the web have no per-game settings screen yet; the
   registry's descriptions are there for one.

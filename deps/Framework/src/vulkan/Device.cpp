@@ -11,6 +11,14 @@ CDevice::CDevice(const CInstance& instance, VkPhysicalDevice physicalDevice, con
 	Create(physicalDevice, deviceCreateInfo);
 }
 
+CDevice::CDevice(const CInstance& instance, VkDevice handle, bool ownsHandle)
+: m_instance(&instance)
+, m_handle(handle)
+, m_ownsHandle(ownsHandle)
+{
+	GetProcAddrs();
+}
+
 CDevice::~CDevice()
 {
 	Reset();
@@ -26,7 +34,11 @@ void CDevice::Reset()
 	if(m_handle != VK_NULL_HANDLE)
 	{
 		assert(m_instance != nullptr);
-		m_instance->vkDestroyDevice(m_handle, nullptr);
+		if(m_ownsHandle)
+		{
+			m_instance->vkDestroyDevice(m_handle, nullptr);
+		}
+		m_ownsHandle = false;
 		m_instance = nullptr;
 		m_handle = VK_NULL_HANDLE;
 	}
@@ -154,6 +166,7 @@ CDevice& CDevice::operator =(CDevice&& rhs)
 	
 	std::swap(m_handle, rhs.m_handle);
 	std::swap(m_instance, rhs.m_instance);
+	std::swap(m_ownsHandle, rhs.m_ownsHandle);
 	
 	std::swap(vkResetCommandPool, rhs.vkResetCommandPool);
 	std::swap(vkBeginCommandBuffer, rhs.vkBeginCommandBuffer);
@@ -285,7 +298,13 @@ void CDevice::Create(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo& 
 	
 	auto result = m_instance->vkCreateDevice(physicalDevice, &deviceCreateInfo, nullptr, &m_handle);
 	CHECKVULKANERROR(result);
+	m_ownsHandle = true;
 	
+	GetProcAddrs();
+}
+
+void CDevice::GetProcAddrs()
+{
 	SET_PROC_ADDR(vkResetCommandPool);
 	SET_PROC_ADDR(vkBeginCommandBuffer);
 	SET_PROC_ADDR(vkEndCommandBuffer);

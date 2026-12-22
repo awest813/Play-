@@ -15,6 +15,8 @@ namespace Framework
 		public:
 			        CDevice() = default;
 			        CDevice(const CInstance&, VkPhysicalDevice, const VkDeviceCreateInfo&);
+			        //Uses an existing device, which something else will destroy unless owned
+			        CDevice(const CInstance&, VkDevice, bool ownsHandle = false);
 			        CDevice(const CDevice&) = delete;
 			        CDevice(CDevice&&);
 			
@@ -167,9 +169,11 @@ namespace Framework
 
 		private:
 			void    Create(VkPhysicalDevice, const VkDeviceCreateInfo&);
+			void    GetProcAddrs();
 			
 			const CInstance* m_instance = nullptr;
 			VkDevice         m_handle = VK_NULL_HANDLE;
+			bool             m_ownsHandle = false;
 		};
 	}
 }

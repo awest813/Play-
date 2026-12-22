@@ -48,7 +48,8 @@ static Framework::Vulkan::CImage CreateSwizzleTable(Framework::Vulkan::CDevice& 
 	return result;
 }
 
-CGSH_Vulkan::CGSH_Vulkan()
+CGSH_Vulkan::CGSH_Vulkan(bool gsThreaded)
+    : CGSHandler(gsThreaded)
 {
 	m_context = std::make_shared<CContext>();
 }
@@ -122,19 +123,29 @@ void CGSH_Vulkan::InitializeImpl()
 	assert(!m_instance.IsEmpty());
 	m_context->instance = &m_instance;
 
-	auto physicalDevices = GetPhysicalDevices();
-	assert(!physicalDevices.empty());
-	auto physicalDeviceIndex = GetPhysicalDeviceIndex(physicalDevices);
-	m_context->physicalDevice = physicalDevices[physicalDeviceIndex];
+	uint32 renderQueueFamily = 0;
+	if(m_hostDevice)
+	{
+		m_context->physicalDevice = m_hostDevice->physicalDevice;
+		renderQueueFamily = m_hostDevice->queueFamily;
+	}
+	else
+	{
+		auto physicalDevices = GetPhysicalDevices();
+		assert(!physicalDevices.empty());
+		auto physicalDeviceIndex = GetPhysicalDeviceIndex(physicalDevices);
+		m_context->physicalDevice = physicalDevices[physicalDeviceIndex];
 
-	auto renderQueueFamilies = GetRenderQueueFamilies(m_context->physicalDevice);
-	assert(!renderQueueFamilies.empty());
-	auto renderQueueFamily = renderQueueFamilies[0];
+		auto renderQueueFamilies = GetRenderQueueFamilies(m_context->physicalDevice);
+		assert(!renderQueueFamilies.empty());
+		renderQueueFamily = renderQueueFamilies[0];
+	}
+	m_context->hostSamplesImage = m_hostDevice.has_value();
 
 	m_instance.vkGetPhysicalDeviceMemoryProperties(m_context->physicalDevice, &m_context->physicalDeviceMemoryProperties);
 
+	auto deviceCaps = m_hostDevice ? m_hostDevice->caps : GetDeviceCaps(m_instance, m_context->physicalDevice);
 	{
-		auto deviceCaps = GetDeviceCaps(m_instance, m_context->physicalDevice);
 		if(Play::Settings::Get(Play::Settings::VULKAN_BASIC_FEATURES))
 		{
 			deviceCaps = DEVICE_CAPS();
@@ -175,8 +186,22 @@ void CGSH_Vulkan::InitializeImpl()
 		m_context->surfaceFormat = {VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
 	}
 
-	CreateDevice(m_context->physicalDevice);
-	m_context->device.vkGetDeviceQueue(m_context->device, renderQueueFamily, 0, &m_context->queue);
+	assert(m_context->device.IsEmpty());
+	if(m_hostDevice)
+	{
+		m_context->device = Framework::Vulkan::CDevice(m_instance, m_hostDevice->device);
+		m_context->queue = m_hostDevice->queue;
+		OverrideDeviceFunctions(m_context->device);
+	}
+	else
+	{
+		VkDevice device = VK_NULL_HANDLE;
+		auto result = CreateDevice(m_instance, m_context->physicalDevice, renderQueueFamily, deviceCaps, {VK_KHR_SWAPCHAIN_EXTENSION_NAME}, device);
+		CHECKVULKANERROR(result);
+		m_context->device = Framework::Vulkan::CDevice(m_instance, device, true);
+		m_context->device.vkGetDeviceQueue(m_context->device, renderQueueFamily, 0, &m_context->queue);
+	}
+	InitializeDeviceProperties();
 	if(Play::Settings::Get(Play::Settings::PIPELINE_CACHE))
 	{
 		m_pipelineDiskCache = std::make_unique<CPipelineDiskCache>(m_context, CDraw::PIPELINE_CAPS_VERSION);
@@ -659,21 +684,22 @@ CGSH_Vulkan::DEVICE_CAPS CGSH_Vulkan::GetDeviceCaps(Framework::Vulkan::CInstance
 	return caps;
 }
 
-void CGSH_Vulkan::CreateDevice(VkPhysicalDevice physicalDevice)
+VkResult CGSH_Vulkan::CreateDevice(Framework::Vulkan::CInstance& instance, VkPhysicalDevice physicalDevice, uint32 queueFamily, const DEVICE_CAPS& caps,
+                                   const std::vector<const char*>& extensions, VkDevice& device)
 {
-	assert(m_context->device.IsEmpty());
-
 	float queuePriorities[] = {1.0f};
 
 	auto deviceQueueCreateInfo = Framework::Vulkan::DeviceQueueCreateInfo();
 	deviceQueueCreateInfo.flags = 0;
-	deviceQueueCreateInfo.queueFamilyIndex = 0;
+	deviceQueueCreateInfo.queueFamilyIndex = queueFamily;
 	deviceQueueCreateInfo.queueCount = 1;
 	deviceQueueCreateInfo.pQueuePriorities = queuePriorities;
 
-	std::vector<const char*> enabledExtensions;
-	enabledExtensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-	if(m_context->fragmentShaderInterlock)
+	auto enabledExtensions = extensions;
+	//The host may ask for it too
+	bool hasInterlock = std::any_of(extensions.begin(), extensions.end(),
+	                                [](const char* name) { return !strcmp(name, VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME); });
+	if(caps.fragmentShaderInterlock && !hasInterlock)
 	{
 		enabledExtensions.push_back(VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME);
 	}
@@ -682,7 +708,7 @@ void CGSH_Vulkan::CreateDevice(VkPhysicalDevice physicalDevice)
 
 	Framework::Vulkan::CStructChain createDeviceStructs;
 
-	if(m_context->fragmentShaderInterlock)
+	if(caps.fragmentShaderInterlock)
 	{
 		auto physicalDeviceFeaturesInvocationInterlock = Framework::Vulkan::PhysicalDeviceFragmentShaderInterlockFeaturesEXT();
 		physicalDeviceFeaturesInvocationInterlock.fragmentShaderPixelInterlock = VK_TRUE;
@@ -695,14 +721,14 @@ void CGSH_Vulkan::CreateDevice(VkPhysicalDevice physicalDevice)
 		//MoltenVK doesn't report this properly (probably due to mobile devices supporting buffer stores and not image stores)
 		physicalDeviceFeatures2.features.fragmentStoresAndAtomics = VK_TRUE;
 #endif
-		if(m_context->storage8And16Bit)
+		if(caps.storage8And16Bit)
 		{
 			physicalDeviceFeatures2.features.shaderInt16 = VK_TRUE;
 		}
 		createDeviceStructs.AddStruct(physicalDeviceFeatures2);
 	}
 
-	if(m_context->storage8And16Bit)
+	if(caps.storage8And16Bit)
 	{
 		auto physicalDeviceVulkan12Features = Framework::Vulkan::PhysicalDeviceVulkan12Features();
 		physicalDeviceVulkan12Features.shaderInt8 = VK_TRUE;
@@ -726,17 +752,70 @@ void CGSH_Vulkan::CreateDevice(VkPhysicalDevice physicalDevice)
 	deviceCreateInfo.queueCreateInfoCount = 1;
 	deviceCreateInfo.pQueueCreateInfos = &deviceQueueCreateInfo;
 
-	m_context->device = Framework::Vulkan::CDevice(m_instance, physicalDevice, deviceCreateInfo);
+	return instance.vkCreateDevice(physicalDevice, &deviceCreateInfo, nullptr, &device);
+}
 
+std::optional<CGSH_Vulkan::HOST_DEVICE> CGSH_Vulkan::CreateHostDevice(Framework::Vulkan::CInstance& instance, VkPhysicalDevice physicalDevice, VkSurfaceKHR surface,
+                                                                      const std::vector<const char*>& extensions)
+{
+	std::vector<VkPhysicalDevice> candidates;
+	if(physicalDevice != VK_NULL_HANDLE)
 	{
-		VkPhysicalDeviceProperties deviceProperties = {};
-		m_context->instance->vkGetPhysicalDeviceProperties(physicalDevice, &deviceProperties);
-		m_context->storageBufferAlignment = deviceProperties.limits.minStorageBufferOffsetAlignment;
-		m_context->computeWorkgroupInvocations = deviceProperties.limits.maxComputeWorkGroupInvocations;
-		m_context->maxDrawDimension = std::min({deviceProperties.limits.maxViewportDimensions[0], deviceProperties.limits.maxViewportDimensions[1],
-		                                        deviceProperties.limits.maxImageDimension2D, deviceProperties.limits.maxFramebufferWidth,
-		                                        deviceProperties.limits.maxFramebufferHeight});
+		candidates.push_back(physicalDevice);
 	}
+	else
+	{
+		uint32_t count = 0;
+		if(instance.vkEnumeratePhysicalDevices(instance, &count, nullptr) != VK_SUCCESS) return std::nullopt;
+		candidates.resize(count);
+		if(instance.vkEnumeratePhysicalDevices(instance, &count, candidates.data()) != VK_SUCCESS) return std::nullopt;
+		candidates.resize(count);
+	}
+
+	for(auto candidate : candidates)
+	{
+		uint32_t queueFamilyCount = 0;
+		instance.vkGetPhysicalDeviceQueueFamilyProperties(candidate, &queueFamilyCount, nullptr);
+		std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
+		instance.vkGetPhysicalDeviceQueueFamilyProperties(candidate, &queueFamilyCount, queueFamilies.data());
+		for(uint32 queueFamily = 0; queueFamily < queueFamilyCount; queueFamily++)
+		{
+			const VkQueueFlags neededFlags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+			if((queueFamilies[queueFamily].queueFlags & neededFlags) != neededFlags) continue;
+			if(surface != VK_NULL_HANDLE)
+			{
+				VkBool32 surfaceSupported = VK_FALSE;
+				auto result = instance.vkGetPhysicalDeviceSurfaceSupportKHR(candidate, queueFamily, surface, &surfaceSupported);
+				if((result != VK_SUCCESS) || !surfaceSupported) continue;
+			}
+
+			HOST_DEVICE hostDevice;
+			hostDevice.physicalDevice = candidate;
+			hostDevice.queueFamily = queueFamily;
+			hostDevice.caps = GetDeviceCaps(instance, candidate);
+			auto result = CreateDevice(instance, candidate, queueFamily, hostDevice.caps, extensions, hostDevice.device);
+			if(result != VK_SUCCESS)
+			{
+				CLog::GetInstance().Warn(LOG_NAME, "Failed to create a device for the host (%d).\r\n", result);
+				break;
+			}
+			auto getDeviceQueue = reinterpret_cast<PFN_vkGetDeviceQueue>(instance.vkGetDeviceProcAddr(hostDevice.device, "vkGetDeviceQueue"));
+			getDeviceQueue(hostDevice.device, queueFamily, 0, &hostDevice.queue);
+			return hostDevice;
+		}
+	}
+	return std::nullopt;
+}
+
+void CGSH_Vulkan::InitializeDeviceProperties()
+{
+	VkPhysicalDeviceProperties deviceProperties = {};
+	m_context->instance->vkGetPhysicalDeviceProperties(m_context->physicalDevice, &deviceProperties);
+	m_context->storageBufferAlignment = deviceProperties.limits.minStorageBufferOffsetAlignment;
+	m_context->computeWorkgroupInvocations = deviceProperties.limits.maxComputeWorkGroupInvocations;
+	m_context->maxDrawDimension = std::min({deviceProperties.limits.maxViewportDimensions[0], deviceProperties.limits.maxViewportDimensions[1],
+	                                        deviceProperties.limits.maxImageDimension2D, deviceProperties.limits.maxFramebufferWidth,
+	                                        deviceProperties.limits.maxFramebufferHeight});
 
 	m_context->annotations = decltype(m_context->annotations)(m_context->instance, &m_context->device);
 }

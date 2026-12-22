@@ -31,7 +31,19 @@ namespace GSH_Vulkan
 		//Without a surface, presentation draws into an image the size of the
 		//window given in the presentation parameters. This reads what the last
 		//presentation drew (empty with a surface, or before any presentation).
+		//Empty too when a host samples the image instead.
 		Framework::CBitmap ReadOffscreenImage();
+
+		//The image a host samples. Its layout is SHADER_READ_ONLY_OPTIMAL once
+		//presentation has drawn it, for commands submitted after that.
+		struct HOST_IMAGE
+		{
+			VkImageView imageView = VK_NULL_HANDLE;
+			VkImageViewCreateInfo imageViewCreateInfo = {};
+			uint32 width = 0;
+			uint32 height = 0;
+		};
+		HOST_IMAGE GetHostImage() const;
 		//Drops what refers to an image view about to be destroyed
 		void ForgetImageView(VkImageView);
 
