@@ -1,7 +1,9 @@
 package com.virtualapplications.play;
 
 import android.app.*;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.*;
 
 import androidx.drawerlayout.widget.DrawerLayout;
@@ -23,12 +25,29 @@ public class EmulatorActivity extends Activity
 	private TextView _profileTextView;
 	private boolean _surfaceCreated = false;
 	private boolean _activityRunning = false;
+	//While a keyboard or a controller is used, until the screen is touched
+	private boolean _virtualPadHidden = false;
+	private final HardwareInput _hardwareInput = new HardwareInput(new HardwareInput.Output()
+	{
+		@Override
+		public void setButtonState(int button, boolean pressed)
+		{
+			InputManager.setButtonState(button, pressed);
+		}
+
+		@Override
+		public void setAxisState(int axis, float value)
+		{
+			InputManager.setAxisState(axis, value);
+		}
+	});
 	protected EmulatorDrawerFragment _drawerFragment;
 
-	public static void RegisterPreferences()
+	public static void RegisterPreferences(Context context)
 	{
 		SettingsManager.registerPreferenceBoolean(PREF_EMU_GENERAL_SHOWFPS, false);
-		SettingsManager.registerPreferenceBoolean(PREF_EMU_GENERAL_SHOWVIRTUALPAD, true);
+		SettingsManager.registerPreferenceBoolean(PREF_EMU_GENERAL_SHOWVIRTUALPAD,
+				context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN));
 	}
 
 	@Override
@@ -166,6 +185,10 @@ public class EmulatorActivity extends Activity
 		{
 			setupWindow();
 		}
+		else
+		{
+			_hardwareInput.releaseAll();
+		}
 	}
 
 	@Override
@@ -202,49 +225,16 @@ public class EmulatorActivity extends Activity
 		if(action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP)
 		{
 			boolean pressed = action == KeyEvent.ACTION_DOWN;
-			switch(event.getKeyCode())
+			if(event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE)
 			{
-			case KeyEvent.KEYCODE_DPAD_UP:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_UP, pressed);
+				//Opens the menu, like the back button
+				if(!pressed) onBackPressed();
 				return true;
-			case KeyEvent.KEYCODE_DPAD_DOWN:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_DOWN, pressed);
-				return true;
-			case KeyEvent.KEYCODE_DPAD_LEFT:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_LEFT, pressed);
-				return true;
-			case KeyEvent.KEYCODE_DPAD_RIGHT:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_RIGHT, pressed);
-				return true;
-			case KeyEvent.KEYCODE_BUTTON_A:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_CROSS, pressed);
-				return true;
-			case KeyEvent.KEYCODE_BUTTON_B:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_CIRCLE, pressed);
-				return true;
-			case KeyEvent.KEYCODE_BUTTON_X:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_SQUARE, pressed);
-				return true;
-			case KeyEvent.KEYCODE_BUTTON_Y:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_TRIANGLE, pressed);
-				return true;
-			case KeyEvent.KEYCODE_BUTTON_L1:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_L1, pressed);
-				return true;
-			case KeyEvent.KEYCODE_BUTTON_L2:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_L2, pressed);
-				return true;
-			case KeyEvent.KEYCODE_BUTTON_R1:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_R1, pressed);
-				return true;
-			case KeyEvent.KEYCODE_BUTTON_R2:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_R2, pressed);
-				return true;
-			case KeyEvent.KEYCODE_BUTTON_START:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_START, pressed);
-				return true;
-			case KeyEvent.KEYCODE_BUTTON_SELECT:
-				InputManager.setButtonState(InputManagerConstants.BUTTON_SELECT, pressed);
+			}
+			boolean hasModifier = event.isCtrlPressed() || event.isAltPressed() || event.isMetaPressed();
+			if(_hardwareInput.onKey(event.getKeyCode(), pressed, hasModifier))
+			{
+				if(pressed) setVirtualPadHidden(true);
 				return true;
 			}
 		}
@@ -255,20 +245,31 @@ public class EmulatorActivity extends Activity
 	@Override
 	public boolean dispatchGenericMotionEvent(MotionEvent event)
 	{
-		int action = event.getActionMasked();
-		if(action == MotionEvent.ACTION_MOVE)
+		if(!_drawerFragment.isDrawerOpened() &&
+				event.isFromSource(InputDevice.SOURCE_JOYSTICK) &&
+				event.getActionMasked() == MotionEvent.ACTION_MOVE)
 		{
-			float lx = event.getAxisValue(MotionEvent.AXIS_X);
-			float ly = event.getAxisValue(MotionEvent.AXIS_Y);
-			float rx = event.getAxisValue(MotionEvent.AXIS_Z);
-			float ry = event.getAxisValue(MotionEvent.AXIS_RZ);
-			InputManager.setAxisState(InputManagerConstants.ANALOG_LEFT_X, lx);
-			InputManager.setAxisState(InputManagerConstants.ANALOG_LEFT_Y, ly);
-			InputManager.setAxisState(InputManagerConstants.ANALOG_RIGHT_X, rx);
-			InputManager.setAxisState(InputManagerConstants.ANALOG_RIGHT_Y, ry);
-			//Log.w(Constants.TAG, String.format("lx: %f, ly: %f, rx: %f, ry: %f", lx, ly, rx, ry));
+			_hardwareInput.onSticks(
+					event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y),
+					event.getAxisValue(MotionEvent.AXIS_Z), event.getAxisValue(MotionEvent.AXIS_RZ));
+			_hardwareInput.onHat(event.getAxisValue(MotionEvent.AXIS_HAT_X), event.getAxisValue(MotionEvent.AXIS_HAT_Y));
+			_hardwareInput.onTriggers(
+					Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE)),
+					Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS)));
+			//Handled: otherwise, Android presses the directional pad with the left stick
+			return true;
 		}
 		return super.dispatchGenericMotionEvent(event);
+	}
+
+	@Override
+	public boolean dispatchTouchEvent(MotionEvent event)
+	{
+		if(event.getActionMasked() == MotionEvent.ACTION_DOWN && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER)
+		{
+			setVirtualPadHidden(false);
+		}
+		return super.dispatchTouchEvent(event);
 	}
 
 	@Override
@@ -280,6 +281,7 @@ public class EmulatorActivity extends Activity
 		}
 		else
 		{
+			_hardwareInput.releaseAll();
 			_drawerFragment.openDrawer();
 		}
 	}
@@ -319,10 +321,24 @@ public class EmulatorActivity extends Activity
 		}
 	}
 
+	private void setVirtualPadHidden(boolean hidden)
+	{
+		if(_virtualPadHidden == hidden) return;
+		_virtualPadHidden = hidden;
+		updateVirtualPad();
+	}
+
+	private void updateVirtualPad()
+	{
+		boolean enabled = SettingsManager.getPreferenceBoolean(PREF_EMU_GENERAL_SHOWVIRTUALPAD);
+		//Invisible rather than gone keeps its layout: the touch that shows it counts
+		int visibility = !enabled ? View.GONE : (_virtualPadHidden ? View.INVISIBLE : View.VISIBLE);
+		findViewById(R.id.emulator_virtualpad).setVisibility(visibility);
+	}
+
 	private void updateOnScreenWidgets()
 	{
-		View virtualPadView = findViewById(R.id.emulator_virtualpad);
-		virtualPadView.setVisibility(SettingsManager.getPreferenceBoolean(PREF_EMU_GENERAL_SHOWVIRTUALPAD) ? View.VISIBLE : View.GONE);
+		updateVirtualPad();
 
 		boolean fpsVisible = SettingsManager.getPreferenceBoolean(PREF_EMU_GENERAL_SHOWFPS) || StatsManager.isProfiling();
 
@@ -358,6 +374,13 @@ public class EmulatorActivity extends Activity
 		public void surfaceDestroyed(SurfaceHolder holder)
 		{
 			Log.w(Constants.TAG, "surfaceDestroyed");
+			//A window can lose its surface without being paused (on a Chromebook,
+			//for example). The game goes on with the next one.
+			if(_surfaceCreated)
+			{
+				NativeInterop.pauseVirtualMachine();
+				_surfaceCreated = false;
+			}
 		}
 	}
 }

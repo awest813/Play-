@@ -18,6 +18,9 @@ namespace GSH_Vulkan
 		virtual ~CPresent();
 
 		void ValidateSwapChain(const CGSHandler::PRESENTATION_PARAMS&);
+		//Must come before the surface is destroyed. The next presentation makes
+		//a new swap chain, for the surface the context has then.
+		void ReleaseSwapChain();
 		void SetPresentationViewport(const CGSHandler::PRESENTATION_VIEWPORT&);
 		//Where a layer's pixels come from, when not from GS memory: an
 		//upscaled image of its buffer (R32_UINT, in the buffer's format).

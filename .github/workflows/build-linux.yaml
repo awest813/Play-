@@ -3,13 +3,14 @@ name: Build Linux
 on: [push, pull_request]
 jobs:
   build_linux:
-    # gcc-9 is not available in Ubuntu 26.04, which ubuntu-latest now is
-    runs-on: ubuntu-24.04
+    # The oldest there is: the AppImage needs this system's glibc or a later one.
+    # Chromebooks' Linux can be Debian 12, with 2.36.
+    runs-on: ubuntu-22.04
     steps:
     - name: Install Vulkan SDK
       run: |
         cd $RUNNER_WORKSPACE
-        wget -q -O vulkansdk.tar.xz https://sdk.lunarg.com/sdk/download/${VULKAN_SDK_VERSION}/linux/vulkansdk-linux-x86_64-${VULKAN_SDK_VERSION}.tar.xz?Human=true
+        wget -q --tries=5 --retry-on-http-error=429,500,502,503,504 -O vulkansdk.tar.xz https://sdk.lunarg.com/sdk/download/${VULKAN_SDK_VERSION}/linux/vulkansdk-linux-x86_64-${VULKAN_SDK_VERSION}.tar.xz?Human=true
         tar -Jxf vulkansdk.tar.xz
         echo "VULKAN_SDK=$(pwd)/${VULKAN_SDK_VERSION}/x86_64" >> $GITHUB_ENV
       env:
@@ -64,6 +65,11 @@ jobs:
       run: |
         cd build
         ctest -C Release --output-on-failure
+    - name: Check glibc Version Needed
+      run: |
+        NEEDED=$(objdump -T build/Source/ui_qt/Play | grep -o 'GLIBC_2[0-9.]*' | sort -Vu | tail -1)
+        echo "Needs $NEEDED"
+        [ "$(printf '%s\nGLIBC_2.36\n' $NEEDED | sort -V | tail -1)" = "GLIBC_2.36" ]
     - name: Prepare AppImage Package
       run: |
         cd build

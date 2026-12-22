@@ -8,7 +8,7 @@ jobs:
     - name: Install Vulkan SDK
       run: |
         cd $RUNNER_WORKSPACE
-        curl -L --show-error --output vulkansdk.zip https://sdk.lunarg.com/sdk/download/${VULKAN_SDK_VERSION}/mac/vulkansdk-macos-${VULKAN_SDK_VERSION}.zip?Human=true
+        curl -L --fail --retry 5 --retry-all-errors --show-error --output vulkansdk.zip https://sdk.lunarg.com/sdk/download/${VULKAN_SDK_VERSION}/mac/vulkansdk-macos-${VULKAN_SDK_VERSION}.zip?Human=true
         unzip vulkansdk.zip
         sudo ./InstallVulkan-${VULKAN_SDK_VERSION}.app/Contents/MacOS/InstallVulkan-${VULKAN_SDK_VERSION} in --al --c
         echo "VULKAN_SDK=${HOME}/VulkanSDK/${VULKAN_SDK_VERSION}/macOS" >> $GITHUB_ENV
@@ -54,6 +54,35 @@ jobs:
         cp states.db build/Source/ui_qt/Release/Play.app/Contents/Resources/
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Sign for Local Use
+      # Anything added to the app must come before this: macOS reports an app
+      # with files its signature doesn't cover as damaged. Replaced by the
+      # developer's signature below, where there is one.
+      run: |
+        codesign --force --deep --sign - build/Source/ui_qt/Release/Play.app
+        codesign --verify --deep --strict --verbose=2 build/Source/ui_qt/Release/Play.app
+    - name: Try the App
+      run: |
+        APP=build/Source/ui_qt/Release/Play.app
+        plutil -lint $APP/Contents/Info.plist
+        # Must be what the bundled Qt needs
+        echo "App: $(plutil -extract LSMinimumSystemVersion raw $APP/Contents/Info.plist)"
+        vtool -show-build $APP/Contents/Frameworks/QtCore.framework/Versions/A/QtCore | grep minos
+        $APP/Contents/MacOS/Play --version
+        $APP/Contents/MacOS/Play --elf $PWD/tests/bench/gif_path3.elf > app.log 2>&1 &
+        PID=$!
+        sleep 15
+        screencapture -x app.png || true
+        kill -0 $PID || { cat app.log; exit 1; }
+        pmset -g assertions | grep Play || true
+        kill $PID
+        cat app.log
+    - name: Upload the App's Picture
+      uses: actions/upload-artifact@v7
+      with:
+        name: Play_MacOS_screenshot
+        path: app.png
+        if-no-files-found: ignore
     - name: Sign And Notarize
       if: ${{ env.MACOS_DEVID_CERTIFICATE != null }}
       run: |

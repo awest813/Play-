@@ -1,6 +1,8 @@
 #include "GSH_VulkanAndroid.h"
 #include <android/native_window.h>
+#include "AppConfig.h"
 #include "vulkan/StructDefs.h"
+#include "../gs/GSH_Vulkan/GSH_VulkanPresent.h"
 
 CGSH_VulkanAndroid::CGSH_VulkanAndroid(ANativeWindow* window)
     : m_window(window)
@@ -46,8 +48,13 @@ void CGSH_VulkanAndroid::SetWindow(ANativeWindow* window)
 	auto previousWindow = m_window;
 	m_window = window;
 	SendGSCall(
-	    [this]() {
-		    CreateSurface();
+	    [this, previousWindow]() {
+		    //A resize keeps the window
+		    if(m_window != previousWindow)
+		    {
+			    m_present->ReleaseSwapChain();
+			    CreateSurface();
+		    }
 		    UpdateViewport();
 	    },
 	    true);
@@ -76,7 +83,7 @@ void CGSH_VulkanAndroid::CreateSurface()
 void CGSH_VulkanAndroid::UpdateViewport()
 {
 	PRESENTATION_PARAMS presentationParams;
-	presentationParams.mode = PRESENTATION_MODE_FIT;
+	presentationParams.mode = static_cast<CGSHandler::PRESENTATION_MODE>(CAppConfig::GetInstance().GetPreferenceInteger(PREF_CGSHANDLER_PRESENTATION_MODE));
 	presentationParams.windowWidth = ANativeWindow_getWidth(m_window);
 	presentationParams.windowHeight = ANativeWindow_getHeight(m_window);
 

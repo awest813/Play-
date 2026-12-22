@@ -119,6 +119,9 @@ MainWindow::MainWindow(QWidget* parent)
 	connect(m_session, &SessionController::StateSlotChanged, this, &MainWindow::UpdateStateSlot);
 	connect(m_session, &SessionController::RunningChanged, this, [this](bool running) {
 		if(running) ui->stackedWidget->setCurrentIndex(1);
+#ifdef __APPLE__
+		m_displaySleepBlocker.SetBlocked(running);
+#endif
 	});
 
 	SetupGsHandler();
@@ -161,6 +164,13 @@ void MainWindow::SetupGsHandler()
 	{
 		gsHandlerId = GS_HANDLER_OPENGL;
 	}
+#ifdef __linux__
+	//The Vulkan window is an X11 one (see main.cpp)
+	if((gsHandlerId == GS_HANDLER_VULKAN) && (QGuiApplication::platformName() != "xcb"))
+	{
+		gsHandlerId = GS_HANDLER_OPENGL;
+	}
+#endif
 #endif
 	switch(gsHandlerId)
 	{
@@ -299,6 +309,20 @@ bool MainWindow::BootLastDisc()
 bool MainWindow::BootArcadeMachine(const fs::path& arcadeDefPath)
 {
 	return FinishBoot(m_session->BootArcade(arcadeDefPath));
+}
+
+bool MainWindow::OpenFile(const fs::path& path)
+{
+	switch(BootableUtils::GetBootableType(path))
+	{
+	case BootableUtils::PS2_ELF:
+		return BootElf(path);
+	case BootableUtils::PS2_ARCADE:
+		return BootArcadeMachine(path.filename());
+	default:
+		//Says so if it's not a disc image
+		return BootDisc(path);
+	}
 }
 
 bool MainWindow::FinishBoot(const Play::CCore::BOOT_RESULT& result)

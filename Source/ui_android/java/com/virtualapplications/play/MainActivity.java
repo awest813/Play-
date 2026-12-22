@@ -129,7 +129,7 @@ public class MainActivity extends AppCompatActivity implements NavigationDrawerF
 		NativeInterop.setAssetManager(getAssets());
 		NativeInterop.setContentResolver(getApplicationContext().getContentResolver());
 
-		EmulatorActivity.RegisterPreferences();
+		EmulatorActivity.RegisterPreferences(this);
 
 		if(!NativeInterop.isVirtualMachineCreated())
 		{

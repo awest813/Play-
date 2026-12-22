@@ -124,6 +124,8 @@ set(QT_SOURCES
 	settingsdialog.h
 	compatibilityreportdialog.cpp
 	compatibilityreportdialog.h
+	FileOpenFilter.cpp
+	FileOpenFilter.h
 	gamesettingsdialog.cpp
 	gamesettingsdialog.h
 	openglwindow.cpp
@@ -208,6 +210,7 @@ set(QT_MOC_HEADERS
 	SettingEditor.h
 	settingsdialog.h
 	compatibilityreportdialog.h
+	FileOpenFilter.h
 	gamesettingsdialog.h
 	openglwindow.h
 	outputwindow.h
@@ -263,6 +266,8 @@ add_library(play_qt STATIC ${QT_SOURCES} ${QT_MOC_SRCS} ${QT_UI_HEADERS})
 
 if(TARGET_PLATFORM_MACOS)
 	target_sources(play_qt PRIVATE
+		macos/DisplaySleepBlocker.cpp
+		macos/DisplaySleepBlocker.h
 		macos/LayerFromView.mm
 		macos/LayerFromView.h
 	)
@@ -283,7 +288,13 @@ if(TARGET_PLATFORM_MACOS)
 	# Set a custom plist file for the app bundle
 	# NOTE: for these values to be used Info.plist has to be edited
 	# NOTE: from cmake 3.7.0 you can use %b for month name abbreviations
-	string(TIMESTAMP DATE "%d-%m-%Y")
+	string(TIMESTAMP DATE "%Y.%m.%d")
+	# The bundled Qt can need a later system than the code does
+	set(PLAY_MACOS_MINIMUM_VERSION ${CMAKE_OSX_DEPLOYMENT_TARGET})
+	if(DEFINED QT_SUPPORTED_MIN_MACOS_VERSION AND (QT_SUPPORTED_MIN_MACOS_VERSION VERSION_GREATER PLAY_MACOS_MINIMUM_VERSION))
+		set(PLAY_MACOS_MINIMUM_VERSION ${QT_SUPPORTED_MIN_MACOS_VERSION})
+	endif()
+	message(STATUS "The app needs macOS ${PLAY_MACOS_MINIMUM_VERSION}")
 	set_target_properties(
 		Play
 		PROPERTIES
@@ -347,8 +358,7 @@ target_include_directories(play_qt PUBLIC
 )
 target_link_libraries(Play play_qt)
 
-# Only tried on Linux so far
-if(BUILD_TESTS AND UNIX AND NOT APPLE)
+if(BUILD_TESTS AND UNIX)
 	add_subdirectory(Tests)
 endif()
 

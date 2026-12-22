@@ -29,6 +29,14 @@ Please make sure you have the latest VC++ redistributable package installed on y
 - x86-64: https://aka.ms/vc14/vc_redist.x64.exe
 - x86-32: https://aka.ms/vc14/vc_redist.x86.exe
 
+## Running on macOS ##
+
+Copy the app from the disk image to the Applications folder. It runs natively on both Apple silicon and Intel Macs, and needs macOS 13 or later. Disc images can be opened with it from the Finder. See [docs/MACOS.md](docs/MACOS.md) for what to do if macOS refuses to open it.
+
+## Running on a Chromebook ##
+
+There are three ways: the web version, the Android app and the Linux version. See [docs/CHROMEBOOK.md](docs/CHROMEBOOK.md).
+
 ## Running on iOS ##
 
 This emulator uses JIT code generation to speed things up. This is not supported by default by iOS, thus, there are some extra requirements:

@@ -1,5 +1,6 @@
 //The session controller, and the dialogs that work on it.
 #include <QComboBox>
+#include <QFileOpenEvent>
 #include <QKeyEvent>
 #include <QListWidget>
 #include <QPushButton>
@@ -9,6 +10,7 @@
 #include "AppConfig.h"
 #include "ControllerConfig/controllerconfigdialog.h"
 #include "ControllerConfig/inputbindingmodel.h"
+#include "FileOpenFilter.h"
 #include "SessionController.h"
 #include "core/Settings.h"
 #include "gs/GSH_Null.h"
@@ -177,4 +179,17 @@ TEST_CASE("The controller dialog shows the pressed keys")
 	}
 	//A key held while the dialog closes doesn't stay pressed
 	CHECK(bindingManager->GetBindingValue(0, PS2::CControllerInfo::ANALOG_LEFT_X) == 0x7F);
+}
+
+TEST_CASE("Files the system asks to open are passed on, once out of the event")
+{
+	std::vector<fs::path> paths;
+	FileOpenFilter filter([&](const fs::path& path) { paths.push_back(path); });
+	qApp->installEventFilter(&filter);
+	QFileOpenEvent event(QString("/games/A game.iso"));
+	QCoreApplication::sendEvent(qApp, &event);
+	CHECK(paths.empty());
+	REQUIRE(WaitUntil([&]() { return !paths.empty(); }));
+	CHECK(paths == std::vector<fs::path>{"/games/A game.iso"});
+	qApp->removeEventFilter(&filter);
 }

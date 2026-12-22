@@ -688,14 +688,12 @@ CInputBindingManager::CMotorBinding::CMotorBinding(ProviderMap& providers)
 {
 }
 
-CInputBindingManager::CMotorBinding::CMotorBinding()
-    : CMotorBinding(BINDINGTARGET(), {})
-{
-}
-
 CInputBindingManager::CMotorBinding::~CMotorBinding()
 {
-	m_running = false;
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		m_running = false;
+	}
 	m_cv.notify_all();
 	if(m_thread.joinable())
 	{
@@ -705,18 +703,21 @@ CInputBindingManager::CMotorBinding::~CMotorBinding()
 
 void CInputBindingManager::CMotorBinding::ProcessEvent(uint8 largeMotor, uint8 smallMotor)
 {
-	for(auto& [id, provider] : m_providers)
+	std::lock_guard<std::mutex> lock(m_mutex);
+	SetVibration(largeMotor, smallMotor);
+	m_vibrating = (largeMotor != 0) || (smallMotor != 0);
+	if(m_vibrating)
 	{
-		if(id == m_binding.providerId)
-		{
-			provider->SetVibration(m_binding.deviceId, largeMotor, smallMotor);
-			if(largeMotor + smallMotor)
-			{
-				m_nextTimeout = std::chrono::steady_clock::now() + std::chrono::seconds(1);
-				m_cv.notify_all();
-			}
-		}
+		m_nextTimeout = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+		m_cv.notify_all();
 	}
+}
+
+void CInputBindingManager::CMotorBinding::SetVibration(uint8 largeMotor, uint8 smallMotor)
+{
+	auto providerIterator = m_providers.find(m_binding.providerId);
+	if(providerIterator == std::end(m_providers)) return;
+	providerIterator->second->SetVibration(m_binding.deviceId, largeMotor, smallMotor);
 }
 
 CInputBindingManager::BINDINGTYPE CInputBindingManager::CMotorBinding::GetBindingType() const
@@ -741,24 +742,23 @@ void CInputBindingManager::CMotorBinding::Load(Framework::CConfig& config, const
 	m_binding = LoadBindingTargetPreference(config, prefBase.c_str());
 }
 
+//Stops the motors when the game hasn't asked for vibration for a while
 void CInputBindingManager::CMotorBinding::ThreadProc()
 {
+	std::unique_lock<std::mutex> lock(m_mutex);
 	while(m_running)
 	{
-		std::unique_lock<std::mutex> lock(m_mutex);
-		m_cv.wait(lock);
-
-		while(m_running && m_nextTimeout.load() > std::chrono::steady_clock::now())
+		m_cv.wait(lock, [this]() { return !m_running || m_vibrating; });
+		//New events can push the timeout back while this waits
+		while(m_running && m_vibrating && (std::chrono::steady_clock::now() < m_nextTimeout))
 		{
-			std::this_thread::sleep_for(std::chrono::milliseconds(16));
+			auto timeout = m_nextTimeout;
+			m_cv.wait_until(lock, timeout);
 		}
-
-		for(auto& [id, provider] : m_providers)
+		if(m_vibrating)
 		{
-			if(id == m_binding.providerId)
-			{
-				provider->SetVibration(m_binding.deviceId, 0, 0);
-			}
+			SetVibration(0, 0);
+			m_vibrating = false;
 		}
 	}
 }

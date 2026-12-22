@@ -1,6 +1,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QtGlobal>
+#include "FileOpenFilter.h"
 #include "mainwindow.h"
 #include "PathUtils.h"
 #include "QStringUtils.h"
@@ -11,6 +12,14 @@ int main(int argc, char* argv[])
 {
 #if QT_VERSION >= QT_VERSION_CHECK(5, 6, 0)
 	QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+#endif
+#ifdef __linux__
+	//The Vulkan renderer draws to X11 windows, which Wayland desktops (and
+	//Chromebooks) have through XWayland. Without X11, OpenGL is used.
+	if(!qEnvironmentVariableIsSet("QT_QPA_PLATFORM") && !qEnvironmentVariableIsEmpty("DISPLAY") && !qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))
+	{
+		qputenv("QT_QPA_PLATFORM", "xcb;wayland");
+	}
 #endif
 	QApplication a(argc, argv);
 
@@ -53,6 +62,9 @@ int main(int argc, char* argv[])
 
 	MainWindow w;
 	w.show();
+
+	FileOpenFilter fileOpenFilter([&w](const fs::path& path) { w.OpenFile(path); });
+	a.installEventFilter(&fileOpenFilter);
 
 	if(parser.isSet(cdrom_image_option))
 	{

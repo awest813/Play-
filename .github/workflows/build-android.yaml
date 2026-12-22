@@ -37,6 +37,7 @@ jobs:
       run: |
         cd build_android
         ./gradlew
+        ./gradlew testDebugUnitTest
         ./gradlew assembleRelease
         ./gradlew bundleRelease
     - name: Build libretro Core

@@ -63,6 +63,7 @@ android {
 		implementation 'androidx.documentfile:documentfile:1.0.1'
 		api 'org.apache.commons:commons-lang3:3.4'
 		api 'commons-io:commons-io:2.13.0'
+		testImplementation 'junit:junit:4.13.2'
 	}
 
 	signingConfigs {

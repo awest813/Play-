@@ -242,6 +242,8 @@ The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in:
 - **CI:** the platform builds had been failing for some time, unnoticed. The causes are fixed: GCC 9 (Linux), NDK 25 and 32-bit Android, MSVC's `min` macro, the iOS unit test link, two undefined behaviours found by the sanitizers, and a rounding difference on 32-bit ARM (`docs/ACCURACY.md`).
 - **Not checked:** the Android and iOS apps on a device (they are only built, and Android's settings screen was run under Robolectric), Firefox and Safari, and commercial games.
 
+**After phase 7, macOS and Chromebooks:** the renderer and Qt tests also run on macOS, where they were skipped, and CI starts the packaged app (`docs/MACOS.md`). The Android app takes keyboards, all of a controller's buttons and window resizing, and the AppImage runs on Debian 12 (`docs/CHROMEBOOK.md`).
+
 ### Phase 8: Continuous hardening (ongoing)
 
 - Run fuzzers nightly, run sanitizer CI on every PR, and schedule clang-tidy and coverage reports.

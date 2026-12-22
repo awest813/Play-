@@ -62,7 +62,6 @@ public:
 	public:
 		CMotorBinding(const BINDINGTARGET&, const ProviderMap&);
 		CMotorBinding(ProviderMap& providers);
-		CMotorBinding();
 		~CMotorBinding();
 
 		void ProcessEvent(uint8 largeMotor, uint8 smallMotor);
@@ -75,15 +74,17 @@ public:
 
 	private:
 		void ThreadProc();
+		void SetVibration(uint8 largeMotor, uint8 smallMotor); //With m_mutex held
 
 		BINDINGTARGET m_binding;
 		const CInputBindingManager::ProviderMap& m_providers;
 
 		std::thread m_thread;
 		std::condition_variable m_cv;
-		std::mutex m_mutex;
+		std::mutex m_mutex; //For what follows
 		bool m_running = false;
-		std::atomic<std::chrono::steady_clock::time_point> m_nextTimeout;
+		bool m_vibrating = false;
+		std::chrono::steady_clock::time_point m_nextTimeout;
 	};
 
 	CInputBindingManager();

@@ -2226,6 +2226,7 @@ void CGSHandler::SetCallNotification(CMailBox::FunctionType notification)
 
 void CGSHandler::ThreadProc()
 {
+	Framework::ThreadUtils::SetCurrentThreadInteractive();
 	while(!m_threadDone)
 	{
 		m_mailBox.WaitForCall();

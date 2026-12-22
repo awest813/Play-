@@ -1202,6 +1202,7 @@ void CPS2VM::OnVBlankEvent()
 
 void CPS2VM::EmuThread()
 {
+	Framework::ThreadUtils::SetCurrentThreadInteractive();
 	CreateVM();
 	fesetround(FE_TOWARDZERO);
 	FpUtils::SetDenormalHandlingMode();

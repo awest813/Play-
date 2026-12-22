@@ -21,6 +21,10 @@ namespace Ui
 class OutputWindow;
 class SessionController;
 
+#ifdef __APPLE__
+#include "macos/DisplaySleepBlocker.h"
+#endif
+
 #ifdef DEBUGGER_INCLUDED
 class QtDebugger;
 class QtFramedebugger;
@@ -47,6 +51,8 @@ public:
 	bool BootDisc(const fs::path&);
 	bool BootLastDisc();
 	bool BootArcadeMachine(const fs::path& arcadeDefPath);
+	//Boots a file of any of the kinds above
+	bool OpenFile(const fs::path&);
 	void LoadState(unsigned int slot);
 
 #ifdef DEBUGGER_INCLUDED
@@ -95,6 +101,9 @@ private:
 	SessionController* m_session = nullptr;
 	Play::CCore* m_core = nullptr; //The session's
 	bool m_pauseFocusLost = true;
+#ifdef __APPLE__
+	CDisplaySleepBlocker m_displaySleepBlocker;
+#endif
 	fs::path m_lastPath;
 
 	CGSHandler::NewFrameEvent::Connection m_OnGsNewFrameConnection;

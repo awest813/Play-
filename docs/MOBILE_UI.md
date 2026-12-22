@@ -28,6 +28,13 @@ database (`BootablesDbClient`), brought up to date by `UpdateLibrary`
 
 Opening a game records the time, for the *recent* list.
 
+## Input on Android
+
+`HardwareInput` turns keyboard and controller events into the pad's state (keys
+in `docs/CHROMEBOOK.md`); `HardwareInputTest` covers it. Everything is released
+when the game loses the focus or the menu opens. The on-screen pad hides while
+these are used, until a finger touches the screen.
+
 ## Settings
 
 The settings screens are built from the settings registry (`docs/SETTINGS.md`),

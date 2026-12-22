@@ -74,6 +74,13 @@ void CPresent::ValidateSwapChain(const CGSHandler::PRESENTATION_PARAMS& presenta
 	    (presentationParams.windowHeight == m_surfaceExtents.height);
 }
 
+void CPresent::ReleaseSwapChain()
+{
+	if(m_offscreen || (m_swapChain == VK_NULL_HANDLE)) return;
+	m_context->device.vkQueueWaitIdle(m_context->queue);
+	DestroySwapChain();
+}
+
 void CPresent::SetPresentationViewport(const CGSHandler::PRESENTATION_VIEWPORT& presentationViewport)
 {
 	m_presentationViewport = presentationViewport;

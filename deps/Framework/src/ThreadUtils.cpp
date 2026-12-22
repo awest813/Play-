@@ -13,6 +13,11 @@ typedef HRESULT (WINAPI *SetThreadDescriptionFuncType)(HANDLE, PCWSTR);
 static SetThreadDescriptionFuncType SetThreadDescriptionFunc = nullptr;
 #endif
 
+#if defined(__APPLE__)
+#include <pthread.h>
+#include <pthread/qos.h>
+#endif
+
 using namespace Framework;
 
 void ThreadUtils::SetThreadName(std::thread& thread, const char* name)
@@ -34,5 +39,12 @@ void ThreadUtils::SetThreadName(std::thread& thread, const char* name)
 	}
 #elif defined(__ANDROID__)
 	pthread_setname_np(thread.native_handle(), name);
+#endif
+}
+
+void ThreadUtils::SetCurrentThreadInteractive()
+{
+#if defined(__APPLE__)
+	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 #endif
 }

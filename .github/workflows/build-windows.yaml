@@ -44,7 +44,7 @@ jobs:
         key: ${{ runner.os }}-VulkanSDK-${{ env.VULKAN_SDK_VERSION }}
     - name: Download Vulkan SDK
       if: steps.cache-vulkansdk.outputs.cache-hit != 'true'
-      run: curl -L --silent --show-error --output VulkanSDK.exe https://sdk.lunarg.com/sdk/download/${{ env.VULKAN_SDK_VERSION }}/windows/VulkanSDK-${{ env.VULKAN_SDK_VERSION }}-Installer.exe?Human=true
+      run: curl.exe -L --fail --retry 5 --retry-all-errors --silent --show-error --output VulkanSDK.exe https://sdk.lunarg.com/sdk/download/${{ env.VULKAN_SDK_VERSION }}/windows/VulkanSDK-${{ env.VULKAN_SDK_VERSION }}-Installer.exe?Human=true
     - name: Install Vulkan SDK
       run: |
         cmd.exe /c start /wait .\VulkanSDK.exe in --al --im -c com.lunarg.vulkan.32bit

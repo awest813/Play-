@@ -6,7 +6,9 @@
 #endif
 #include <stdexcept>
 #include <cassert>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 #include <algorithm>
 #include "vulkan/Loader.h"
@@ -81,12 +83,17 @@ void CLoader::LoadLibrary()
 #else
 	assert(m_vulkanDl == nullptr);
 	
-	std::vector<const char*> libPaths;
+	std::vector<std::string> libPaths;
 #ifdef __APPLE__
 	libPaths.push_back("@executable_path/../Resources/libMoltenVK.dylib");
 	libPaths.push_back("@executable_path/libMoltenVK.dylib");
 	libPaths.push_back("@executable_path/Frameworks/MoltenVK.framework/MoltenVK");
 	libPaths.push_back("@executable_path/Contents/Frameworks/MoltenVK.framework/MoltenVK");
+	//Programs outside an app bundle, such as the tests
+	if(auto sdkPath = getenv("VULKAN_SDK"))
+	{
+		libPaths.push_back(std::string(sdkPath) + "/lib/libMoltenVK.dylib");
+	}
 #else
 	libPaths.push_back("libvulkan.so");
 	libPaths.push_back("libvulkan.so.1");
@@ -94,12 +101,12 @@ void CLoader::LoadLibrary()
 	
 	for(const auto& libPath : libPaths)
 	{
-		m_vulkanDl = dlopen(libPath, RTLD_NOW | RTLD_LOCAL);
+		m_vulkanDl = dlopen(libPath.c_str(), RTLD_NOW | RTLD_LOCAL);
 		if(m_vulkanDl)
 		{
 			break;
 		}
-		printf("Warning: Failed attempt to load Vulkan library from '%s': %s.\n", libPath, dlerror());
+		printf("Warning: Failed attempt to load Vulkan library from '%s': %s.\n", libPath.c_str(), dlerror());
 	}
 
 	if(!m_vulkanDl)
