@@ -27,4 +27,4 @@ jobs:
     - name: Run Tests
       run: |
         cd build
-        ctest -C Release
+        ctest -C Release --output-on-failure

@@ -34,7 +34,7 @@ void CLleBios::Initialize(uint32)
 	const auto& rom0 = m_image->GetRom0();
 	memcpy(m_rom0, rom0.data(), std::min<size_t>(rom0.size(), PS2::EE_BIOS_SIZE));
 	auto copyExt = [this](const std::vector<uint8>& data, uint32 offset) {
-		if(offset >= EXTROM_SIZE) return;
+		if(data.empty() || (offset >= EXTROM_SIZE)) return;
 		memcpy(m_extRom + offset, data.data(), std::min<size_t>(data.size(), EXTROM_SIZE - offset));
 	};
 	copyExt(m_image->GetRom1(), ROM1_OFFSET);

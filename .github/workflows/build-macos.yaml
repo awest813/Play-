@@ -46,7 +46,7 @@ jobs:
     - name: Run Tests
       run: |
         cd build
-        ctest -C Release
+        ctest -C Release --output-on-failure
     - name: Prepare states DB
       run: |
         pip3 install requests

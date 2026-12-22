@@ -35,4 +35,4 @@ jobs:
             cmake ../.. -DCMAKE_UNAME=`pwd`/fake_uname.sh
             make -j $(nproc)
             # VuTest won't work on ARMv7 due to FP differences
-            ctest -C Release -E "(VuTest)"
+            ctest -C Release --output-on-failure -E "(VuTest)"

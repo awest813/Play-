@@ -2,6 +2,8 @@
 #include <chrono>
 #include <cstring>
 #include <ctime>
+#include <type_traits>
+#include <utility>
 #ifdef _MSC_VER
 #include <Windows.h>
 #endif
@@ -12,11 +14,25 @@ namespace
 	//that's exact. Otherwise both clocks are read to find the offset between
 	//them, from https://stackoverflow.com/a/58237530: the two reads are
 	//microseconds apart, so a time on a second boundary can land just before it.
+	//(found the C++17 way, for compilers without concepts: GCC 9)
+	template <typename CLOCK, typename = void>
+	struct ConvertsToSystemClock : std::false_type
+	{
+	};
+
+	template <typename CLOCK>
+	struct ConvertsToSystemClock<CLOCK, std::void_t<
+	                                        decltype(CLOCK::to_sys(std::declval<typename CLOCK::time_point>())),
+	                                        decltype(CLOCK::from_sys(std::declval<std::chrono::system_clock::time_point>()))>>
+	    : std::true_type
+	{
+	};
+
 	template <typename TP>
 	std::time_t to_time_t(TP tp)
 	{
 		using namespace std::chrono;
-		if constexpr(requires { TP::clock::to_sys(tp); })
+		if constexpr(ConvertsToSystemClock<typename TP::clock>::value)
 		{
 			return system_clock::to_time_t(time_point_cast<system_clock::duration>(TP::clock::to_sys(tp)));
 		}
@@ -32,7 +48,7 @@ namespace
 	{
 		using namespace std::chrono;
 		auto systemTime = system_clock::from_time_t(time);
-		if constexpr(requires { TP::clock::from_sys(systemTime); })
+		if constexpr(ConvertsToSystemClock<typename TP::clock>::value)
 		{
 			return time_point_cast<typename TP::duration>(TP::clock::from_sys(systemTime));
 		}

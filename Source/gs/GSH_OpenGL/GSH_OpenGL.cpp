@@ -2306,8 +2306,8 @@ Framework::CBitmap CGSH_OpenGL::GetScreenshot()
 	//Called on the GS thread (from OnFlipComplete), where the context is current.
 	if(!m_lastDisplayedFramebuffer) return Framework::CBitmap();
 	const auto& framebuffer = m_lastDisplayedFramebuffer;
-	uint32 width = std::min(m_lastDisplayedWidth * m_fbScale, framebuffer->m_width * m_fbScale);
-	uint32 height = std::min(m_lastDisplayedHeight * m_fbScale, framebuffer->m_height * m_fbScale);
+	uint32 width = std::min<uint32>(m_lastDisplayedWidth * m_fbScale, framebuffer->m_width * m_fbScale);
+	uint32 height = std::min<uint32>(m_lastDisplayedHeight * m_fbScale, framebuffer->m_height * m_fbScale);
 	if((width == 0) || (height == 0)) return Framework::CBitmap();
 
 	//The texture is attached to the resolve framebuffer when multisampled

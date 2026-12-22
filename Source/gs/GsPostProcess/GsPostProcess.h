@@ -1,6 +1,7 @@
 #pragma once
 
-#include <functional>
+#include <memory>
+#include <utility>
 #include "Types.h"
 #include "nuanceur/Builder.h"
 
@@ -30,7 +31,49 @@ namespace GsPostProcess
 	OPTIONS GetOptions();
 
 	//Reads the picture's texel at a position, which is always inside it
-	typedef std::function<Nuanceur::CFloat4Rvalue(const Nuanceur::CInt2Value&)> FetchFunction;
+	//(not a std::function: older versions of libc++, such as the NDK's, need
+	//its result to be movable, and shader values aren't)
+	class FetchFunction
+	{
+	public:
+		FetchFunction() = default;
+
+		template <typename FunctionType>
+		FetchFunction(FunctionType function)
+		    : m_holder(std::make_shared<HOLDER<FunctionType>>(std::move(function)))
+		{
+		}
+
+		Nuanceur::CFloat4Rvalue operator()(const Nuanceur::CInt2Value& position) const
+		{
+			return m_holder->Call(position);
+		}
+
+	private:
+		struct HOLDER_BASE
+		{
+			virtual ~HOLDER_BASE() = default;
+			virtual Nuanceur::CFloat4Rvalue Call(const Nuanceur::CInt2Value&) = 0;
+		};
+
+		template <typename FunctionType>
+		struct HOLDER : public HOLDER_BASE
+		{
+			explicit HOLDER(FunctionType function)
+			    : m_function(std::move(function))
+			{
+			}
+
+			Nuanceur::CFloat4Rvalue Call(const Nuanceur::CInt2Value& position) override
+			{
+				return m_function(position);
+			}
+
+			FunctionType m_function;
+		};
+
+		std::shared_ptr<HOLDER_BASE> m_holder;
+	};
 
 	//The colour of the window pixel at pictureCoord (0 to 1 across the
 	//picture). The picture is pictureSize texels: its lines are lineScale

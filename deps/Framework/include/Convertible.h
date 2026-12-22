@@ -1,5 +1,10 @@
 #pragma once
 
+#include <cstring>
+
+//These read and write the structure as an integer. The structure may be less
+//aligned than the integer, so its bytes are copied.
+
 template<typename IntType>
 struct convertible
 {
@@ -7,12 +12,14 @@ struct convertible
 
 	operator IntegerType() const
 	{
-		return *reinterpret_cast<const IntegerType*>(this);
+		IntegerType value;
+		memcpy(&value, static_cast<const void*>(this), sizeof(value));
+		return value;
 	}
 
 	convertible& operator <<=(IntegerType value)
 	{
-		*reinterpret_cast<IntegerType*>(this) = value;
+		memcpy(static_cast<void*>(this), &value, sizeof(value));
 		return (*this);
 	}
 };
@@ -22,6 +29,6 @@ inline ConvertibleType make_convertible(typename ConvertibleType::IntegerType va
 {
 	static_assert(sizeof(typename ConvertibleType::IntegerType) == sizeof(ConvertibleType), "Convertible structure size must be the same as integer type.");
 	ConvertibleType result = ConvertibleType();
-	*reinterpret_cast<typename ConvertibleType::IntegerType*>(&result) = value;
+	memcpy(static_cast<void*>(&result), &value, sizeof(value));
 	return result;
 }

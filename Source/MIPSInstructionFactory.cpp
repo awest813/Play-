@@ -2,9 +2,10 @@
 #include <stddef.h>
 #include "MIPSInstructionFactory.h"
 #include "MIPS.h"
-#include "offsetof_def.h"
 #include "BitManip.h"
 #include "COP_SCU.h"
+//Last: other headers define offsetof again
+#include "offsetof_def.h"
 
 extern "C" void TrapHandler(CMIPS* context)
 {
