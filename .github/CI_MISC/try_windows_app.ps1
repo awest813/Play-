@@ -2,8 +2,10 @@
 # picture, and removes it. Needs the software graphics drivers that
 # build-windows.yaml sets up (MESA_DIR, MESA_DRIVER and VULKAN_DRIVERS_KEY).
 #
-# Usage: try_windows_app.ps1 <installer.exe> <directory of Play.pdb>
-param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Symbols)
+# Usage: try_windows_app.ps1 <installer.exe> <directory of Play.pdb> [-StartsPaused]
+#
+# -StartsPaused: builds with the debugger don't run the program by themselves
+param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Symbols, [switch]$StartsPaused)
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -61,6 +63,13 @@ function Try-App($name, $renderer, $mustDraw)
 
 	# On top of the runner's own windows (don't move, don't resize)
 	$null = [Native.User32]::SetWindowPos($app.MainWindowHandle, [IntPtr](-1), 0, 0, 0, 0, 3)
+	if($StartsPaused)
+	{
+		$null = (New-Object -ComObject WScript.Shell).AppActivate($app.Id)
+		Start-Sleep 1
+		[System.Windows.Forms.SendKeys]::SendWait("^r")
+		Start-Sleep 8
+	}
 	Start-Sleep 2
 	$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 	$picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height

@@ -132,7 +132,7 @@ jobs:
         cd ..
         makensis.exe ./installer_win32/${{ matrix.installer-script }}
     - name: Try the Installed App
-      run: ./.github/CI_MISC/try_windows_app.ps1 (Get-ChildItem installer_win32\*.exe).FullName build\Source\ui_qt\Release
+      run: ./.github/CI_MISC/try_windows_app.ps1 (Get-ChildItem installer_win32\*.exe).FullName build\Source\ui_qt\Release -StartsPaused:$${{ matrix.has-debugger }}
     - name: Upload the App's Pictures
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@v7

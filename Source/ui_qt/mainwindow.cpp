@@ -637,7 +637,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
 		event->accept();
 #ifdef DEBUGGER_INCLUDED
 		m_debugger->close();
-		m_frameDebugger->close();
+		if(m_frameDebugger) m_frameDebugger->close();
 #endif
 		if(m_core)
 		{
@@ -892,6 +892,16 @@ void MainWindow::ShowDebugger()
 
 void MainWindow::ShowFrameDebugger()
 {
+	if(!m_frameDebugger)
+	{
+		//Its views always draw with OpenGL
+		if(!OpenGLWindow::IsSupported())
+		{
+			QMessageBox::warning(this, tr("Frame Debugger"), tr("The frame debugger needs OpenGL 3.2."));
+			return;
+		}
+		m_frameDebugger = std::make_unique<QtFramedebugger>();
+	}
 	m_frameDebugger->show();
 	m_frameDebugger->raise();
 	m_frameDebugger->activateWindow();
@@ -1068,7 +1078,6 @@ void MainWindow::SetupDebugger()
 	CDebugSupportSettings::GetInstance().Initialize(&CAppConfig::GetInstance());
 
 	m_debugger = std::make_unique<QtDebugger>(m_core->GetVirtualMachine());
-	m_frameDebugger = std::make_unique<QtFramedebugger>();
 
 	{
 		auto debugMenu = new QMenu(this);
