@@ -113,13 +113,6 @@
 		<item>Vulkan</item>
 	</string-array>
 
-	<string-array name="pref_emu_video_res_factor_entries">
-		<item>1倍</item>
-		<item>2倍</item>
-		<item>4倍</item>
-		<item>8倍</item>
-	</string-array>
-
 	<string-array name="pref_emu_video_presentation_mode_entries">
 		<item>填充</item>
 		<item>适应（默认）</item>

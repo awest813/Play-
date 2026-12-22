@@ -13,8 +13,7 @@ public class BootablesInterop
 	public static final int SORT_NONE = 1;
 	public static final int SORT_HOMEBREW = 2;
 
-	public static native void scanBootables(String[] rootDirectories);
-	public static native void fullScanBootables(String[] rootDirectories);
+	public static native void updateLibrary(String[] searchRoots, boolean fullScan);
 	public static native Bootable[] getBootables(int sortingMethod);
 	public static native boolean tryRegisterBootable(String bootablePath);
 	public static native void setLastBootedTime(String bootablePath, long lastBootedTime);

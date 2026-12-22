@@ -226,23 +226,25 @@ void QBootablesView::on_refresh_button_clicked()
 {
 	ToggleInterface(false);
 	auto refreshFuture = std::async(std::launch::async, [&]() {
-		auto bootables_paths = GetActiveBootableDirectories();
-		for(auto path : bootables_paths)
-		{
-			QString msg = QString("Scanning '%1'.").arg(PathToQString(path));
-			AsyncUpdateStatus(msg.toStdString().c_str());
-			try
+		LIBRARY_UPDATE update;
+		update.fetchCovers = true;
+		update.onProgress = [this](LIBRARY_UPDATE::STEP step, const fs::path& path) {
+			switch(step)
 			{
-				ScanBootables(path, false);
+			case LIBRARY_UPDATE::STEP::SCANNING:
+				AsyncUpdateStatus(QString("Scanning '%1'.").arg(PathToQString(path)).toStdString());
+				break;
+			case LIBRARY_UPDATE::STEP::FETCHING_TITLES:
+				AsyncUpdateStatus("Retrieving Game Titles.");
+				break;
+			case LIBRARY_UPDATE::STEP::FETCHING_COVERS:
+				AsyncUpdateStatus("Downloading Game Covers.");
+				break;
+			default:
+				break;
 			}
-			catch(...)
-			{
-			}
-		}
-		AsyncUpdateStatus("Retrieving Game Titles.");
-		FetchGameTitles();
-		AsyncUpdateStatus("Downloading Game Covers.");
-		FetchGameCovers();
+		};
+		UpdateLibrary(update);
 
 		return true;
 	});

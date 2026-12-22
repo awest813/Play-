@@ -103,6 +103,10 @@ if(BUILD_TESTS)
 		endif()
 	endif()
 
+	if(TARGET ui_shared AND NOT (TARGET_PLATFORM_IOS OR TARGET_PLATFORM_ANDROID OR TARGET_PLATFORM_JS))
+		add_subdirectory(Source/ui_shared/Tests)
+	endif()
+
 	# Phase 1: hosts use Play::CCore, not the machine's internals.
 	find_package(Python3 COMPONENTS Interpreter)
 	if(Python3_Interpreter_FOUND)

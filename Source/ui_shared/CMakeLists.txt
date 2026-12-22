@@ -56,6 +56,8 @@ set(SHARED_UI_SRC_FILES
 	BootablesProcesses.h
 	BootableUtils.cpp
 	BootableUtils.h
+	SettingsSchema.cpp
+	SettingsSchema.h
 	TheGamesDbClient.cpp
 	TheGamesDbClient.h
 	StatsManager.cpp

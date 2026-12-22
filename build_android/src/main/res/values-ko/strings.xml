@@ -113,13 +113,6 @@
 		<item>Vulkan</item>
 	</string-array>
 
-	<string-array name="pref_emu_video_res_factor_entries">
-		<item>1x</item>
-		<item>2x</item>
-		<item>4x</item>
-		<item>8x</item>
-	</string-array>
-
 	<string-array name="pref_emu_video_presentation_mode_entries">
 		<item>화면 채우기</item>
 		<item>화면 맞춤(기본값)</item>

@@ -5,12 +5,10 @@ import android.os.Environment;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.io.IOUtils;
 
-import java.io.File;
 import java.io.InputStream;
 import java.util.HashSet;
 
-import static com.virtualapplications.play.BootablesInterop.fullScanBootables;
-import static com.virtualapplications.play.BootablesInterop.scanBootables;
+import static com.virtualapplications.play.BootablesInterop.updateLibrary;
 
 public class GameIndexer
 {
@@ -71,38 +69,8 @@ public class GameIndexer
 		return result;
 	}
 
-	public static void startupScan()
+	public static void update(boolean fullScan)
 	{
-		HashSet<String> scanDirs = getScanDirectories();
-		scanBootables(scanDirs.toArray(new String[0]));
-	}
-
-	public static void fullScan()
-	{
-		HashSet<String> scanDirs = getScanDirectories();
-		if(!scanDirs.isEmpty())
-		{
-			fullScanBootables(scanDirs.toArray(new String[0]));
-		}
-	}
-
-	private boolean isNoMedia(File[] files)
-	{
-		for(File file : files)
-		{
-			if(file.getName().equalsIgnoreCase(".nomedia"))
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	public static boolean isNoMediaFolder(File file, String storage)
-	{
-		return file.getAbsolutePath().contains(storage + "/Android") ||
-				file.getAbsolutePath().contains(storage + "/LOST.DIR") ||
-				file.getAbsolutePath().contains(storage + "/data");
+		updateLibrary(getScanDirectories().toArray(new String[0]), fullScan);
 	}
 }

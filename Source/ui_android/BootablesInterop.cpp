@@ -4,53 +4,21 @@
 #include "com_virtualapplications_play_Bootable.h"
 #include "NativeShared.h"
 
-void fullScan(JNIEnv* env, jobjectArray rootDirectories)
+//Titles are left for fetchGameTitles, once the folders that only Java can read
+//have been scanned too.
+extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_BootablesInterop_updateLibrary(JNIEnv* env, jclass clazz, jobjectArray searchRoots, jboolean fullScan)
 {
-	auto rootDirectoryCount = env->GetArrayLength(rootDirectories);
-	for(int i = 0; i < rootDirectoryCount; i++)
+	LIBRARY_UPDATE update;
+	update.fullScan = (fullScan == JNI_TRUE);
+	update.fetchTitles = false;
+	auto rootCount = env->GetArrayLength(searchRoots);
+	for(int i = 0; i < rootCount; i++)
 	{
-		auto rootDirectoryString = static_cast<jstring>(env->GetObjectArrayElement(rootDirectories, i));
-		auto rootDirectory = GetStringFromJstring(env, rootDirectoryString);
-		env->DeleteLocalRef(rootDirectoryString);
-		ScanBootables(rootDirectory, true);
+		auto rootString = static_cast<jstring>(env->GetObjectArrayElement(searchRoots, i));
+		update.searchRoots.push_back(GetStringFromJstring(env, rootString));
+		env->DeleteLocalRef(rootString);
 	}
-}
-
-extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_BootablesInterop_scanBootables(JNIEnv* env, jclass clazz, jobjectArray rootDirectories)
-{
-	try
-	{
-		auto activeDirectories = GetActiveBootableDirectories();
-		if(activeDirectories.empty())
-		{
-			fullScan(env, rootDirectories);
-		}
-		else
-		{
-			for(const auto& activeDirectory : activeDirectories)
-			{
-				ScanBootables(activeDirectory, false);
-			}
-		}
-	}
-	catch(const std::exception& exception)
-	{
-		Log_Error("Caught an exception: '%s'\r\n", exception.what());
-	}
-	FetchGameTitles();
-}
-
-extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_BootablesInterop_fullScanBootables(JNIEnv* env, jclass clazz, jobjectArray rootDirectories)
-{
-	try
-	{
-		fullScan(env, rootDirectories);
-	}
-	catch(const std::exception& exception)
-	{
-		Log_Error("Caught an exception in fullScan: '%s'\r\n", exception.what());
-	}
-	FetchGameTitles();
+	UpdateLibrary(update);
 }
 
 extern "C" JNIEXPORT jobjectArray Java_com_virtualapplications_play_BootablesInterop_getBootables(JNIEnv* env, jclass clazz, jint sortedMethod)

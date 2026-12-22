@@ -1,21 +1,49 @@
 #import "SettingsListSelectorViewController.h"
 
+@interface SettingsListSelectorViewController ()
+@property(nonatomic, copy) NSArray<NSString*>* choices;
+@property(nonatomic) NSInteger selected;
+@property(nonatomic, copy) void (^completion)(NSInteger);
+@end
+
 @implementation SettingsListSelectorViewController
 
-- (void)viewDidAppear:(BOOL)animated
+- (instancetype)initWithTitle:(NSString*)title
+                      choices:(NSArray<NSString*>*)choices
+                     selected:(NSInteger)selected
+                   completion:(void (^)(NSInteger))completion
 {
-	UITableViewCell* cell = [self.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:self.value inSection:0]];
-	if(cell != nil)
+	if(self = [super initWithStyle:UITableViewStyleGrouped])
 	{
-		cell.accessoryType = UITableViewCellAccessoryCheckmark;
+		self.title = title;
+		self.choices = choices;
+		self.selected = selected;
+		self.completion = completion;
 	}
+	return self;
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section
+{
+	return self.choices.count;
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath
+{
+	UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"choice"];
+	if(cell == nil)
+	{
+		cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"choice"];
+	}
+	cell.textLabel.text = self.choices[indexPath.row];
+	cell.accessoryType = (indexPath.row == self.selected) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+	return cell;
 }
 
 - (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath
 {
-	self.value = [indexPath row];
-	[tableView deselectRowAtIndexPath:indexPath animated:YES];
-	[self performSegueWithIdentifier:@"returnToSettings" sender:self];
+	self.completion(indexPath.row);
+	[self.navigationController popViewControllerAnimated:YES];
 }
 
 @end

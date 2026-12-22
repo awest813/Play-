@@ -514,14 +514,7 @@ public class MainActivity extends AppCompatActivity implements NavigationDrawerF
 			if(Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
 			{
 				updateProgressText(getString(R.string.search_games_scanning));
-				if(fullscan)
-				{
-					GameIndexer.fullScan();
-				}
-				else
-				{
-					GameIndexer.startupScan();
-				}
+				GameIndexer.update(fullscan);
 			}
 
 			List<UriPermission> uriPermissions = getContentResolver().getPersistedUriPermissions();
@@ -534,10 +527,10 @@ public class MainActivity extends AppCompatActivity implements NavigationDrawerF
 					DocumentFile folderDoc = DocumentFile.fromTreeUri(MainActivity.this, uriPermission.getUri());
 					scanContentFolder(folderDoc);
 				}
-
-				updateProgressText(getString(R.string.search_games_fetching_titles));
-				BootablesInterop.fetchGameTitles();
 			}
+
+			updateProgressText(getString(R.string.search_games_fetching_titles));
+			BootablesInterop.fetchGameTitles();
 
 			updateProgressText(getString(R.string.search_games_fetching));
 			Bootable[] bootables = getBootables(sortMethod);

@@ -77,11 +77,9 @@ SettingsDialog::SettingsDialog(QWidget* parent)
 		auto form = AddPage(page);
 		if(page == Settings::PAGE::VIDEO) AddRendererRows(form);
 		if(page == Settings::PAGE::AUDIO) AddPreferenceCheckBox(form, PREFERENCE_AUDIO_ENABLEOUTPUT, tr("Enable audio output"));
-		for(const auto& description : Settings::GetAll())
+		for(auto description : Settings::GetPageSettings(page, Settings::PLATFORMS::DESKTOP))
 		{
-			if(description.page != page) continue;
-			if(description.platforms == Settings::PLATFORMS::NOT_DESKTOP) continue;
-			AddSetting(form, description);
+			AddSetting(form, *description);
 		}
 		if(page == Settings::PAGE::GENERAL) AddPreferenceCheckBox(form, PREF_UI_SHOWEECPUUSAGE, tr("Show EE CPU usage"));
 	}

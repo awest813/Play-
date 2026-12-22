@@ -2,6 +2,8 @@
 #include "SettingsManager.h"
 #include "NativeShared.h"
 #include "AppConfig.h"
+#include "core/Settings.h"
+#include "ui_shared/SettingsSchema.h"
 
 void CSettingsManager::Save()
 {
@@ -36,6 +38,17 @@ void CSettingsManager::SetPreferenceInteger(const std::string& name, int value)
 extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_SettingsManager_save(JNIEnv* env, jobject obj)
 {
 	CSettingsManager::GetInstance().Save();
+}
+
+extern "C" JNIEXPORT jstring JNICALL Java_com_virtualapplications_play_SettingsManager_getSchema(JNIEnv* env, jclass clazz)
+{
+	return env->NewStringUTF(GetMobileSettingsSchema().c_str());
+}
+
+extern "C" JNIEXPORT jint JNICALL Java_com_virtualapplications_play_SettingsManager_getNearestValue(JNIEnv* env, jclass clazz, jstring name, jint value)
+{
+	auto description = Play::Settings::Find(GetStringFromJstring(env, name).c_str());
+	return description ? Play::Settings::GetNearestValue(*description, value) : value;
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_virtualapplications_play_SettingsManager_registerPreferenceBoolean(JNIEnv* env, jobject obj, jstring name, jboolean value)

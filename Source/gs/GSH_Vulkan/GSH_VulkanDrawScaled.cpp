@@ -20,7 +20,7 @@ using namespace GSH_Vulkan;
 #define DESCRIPTOR_LOCATION_UNIFORM_MIPPARAMS 7
 
 static constexpr uint32 UPSCALE_LOCAL_SIZE = 8;
-static constexpr uint32 PAGE_SIZE = 8192;
+static constexpr uint32 GS_PAGE_SIZE = 8192;
 static constexpr uint32 PAGE_WIDTH = 64;
 //Targets not displayed for this many flips are dropped
 static constexpr uint32 TARGET_MAX_IDLE_FLIPS = 120;
@@ -98,7 +98,7 @@ CDrawScaled::PageSet CDrawScaled::GetPages(uint32 address, uint32 width, uint32 
 	if((x0 >= x1) || (y0 >= y1)) return result;
 	uint32 pageHeight = GetPageHeight(psm);
 	uint32 columns = std::max<uint32>(width / PAGE_WIDTH, 1);
-	uint32 basePage = address / PAGE_SIZE;
+	uint32 basePage = address / GS_PAGE_SIZE;
 	uint32 pageX0 = x0 / PAGE_WIDTH;
 	uint32 pageX1 = (x1 - 1) / PAGE_WIDTH;
 	uint32 pageY0 = y0 / pageHeight;
@@ -454,8 +454,8 @@ void CDrawScaled::InvalidateMemory(uint32 address, uint32 size)
 {
 	if(size == 0) return;
 	PageSet pages;
-	uint32 pageBegin = address / PAGE_SIZE;
-	uint32 pageEnd = (address + size + PAGE_SIZE - 1) / PAGE_SIZE;
+	uint32 pageBegin = address / GS_PAGE_SIZE;
+	uint32 pageEnd = (address + size + GS_PAGE_SIZE - 1) / GS_PAGE_SIZE;
 	for(uint32 page = pageBegin; (page < pageEnd) && (page < pageBegin + PAGE_COUNT); page++)
 	{
 		pages.set(page % PAGE_COUNT);
@@ -636,7 +636,7 @@ void CDrawScaled::Validate(TARGET& target)
 		//One dispatch per run of invalid pages in a row of pages
 		uint32 pageHeight = GetPageHeight(target.psm);
 		uint32 columns = std::max<uint32>(target.width / PAGE_WIDTH, 1);
-		uint32 basePage = target.address / PAGE_SIZE;
+		uint32 basePage = target.address / GS_PAGE_SIZE;
 		for(uint32 pageY = 0; (pageY * pageHeight) < target.height; pageY++)
 		{
 			uint32 pageX = 0;

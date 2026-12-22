@@ -31,7 +31,6 @@ public class SettingsActivity extends AppCompatActivity
 		setSupportActionBar(toolbar);
 		toolbar.setNavigationOnClickListener(v -> onBackPressed());
 
-		setDefaultValues(R.xml.preferences_emu);
 		setDefaultValues(R.xml.preferences_ui);
 
 		if(savedInstanceState == null)

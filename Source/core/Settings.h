@@ -182,6 +182,11 @@ namespace Play
 		//Every setting above, for tools and settings screens.
 		const std::vector<DESCRIPTION>& GetAll();
 		const DESCRIPTION* Find(const char* key);
+		//The settings of a page that do something on a host's platform (DESKTOP
+		//or NOT_DESKTOP), in order.
+		std::vector<const DESCRIPTION*> GetPageSettings(PAGE, PLATFORMS host);
+		//The value an integer setting can take that is closest to this one.
+		int32 GetNearestValue(const DESCRIPTION&, int32);
 
 		//Registers every setting's default with the app's configuration.
 		//Safe to call more than once. Touches no files.

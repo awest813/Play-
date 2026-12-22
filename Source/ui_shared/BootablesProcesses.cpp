@@ -144,10 +144,10 @@ std::set<fs::path> GetActiveBootableDirectories()
 	auto bootables = BootablesDb::CClient::GetInstance().GetBootables();
 	for(const auto& bootable : bootables)
 	{
-		auto parentPath = bootable.path.parent_path();
-		static const char* s3ImagePathPrefix = "//s3/";
-		if(parentPath.string().find(s3ImagePathPrefix) == std::string::npos)
-			result.insert(parentPath);
+		//Only directories of the file system can be scanned
+		auto path = bootable.path.string();
+		if((path.find("//s3/") == 0) || (path.find("content:/") == 0)) continue;
+		result.insert(bootable.path.parent_path());
 	}
 	return result;
 }
@@ -271,5 +271,56 @@ void FetchGameCovers()
 		{
 			BootableLog("Caught an exception while trying to process cover: %s\r\n", exception.what());
 		}
+	}
+}
+
+void UpdateLibrary(const LIBRARY_UPDATE& update)
+{
+	typedef LIBRARY_UPDATE::STEP STEP;
+	auto report = [&](STEP step, const fs::path& path = fs::path()) {
+		if(update.onProgress) update.onProgress(step, path);
+	};
+	auto scan = [&](const fs::path& path, bool recursive) {
+		report(STEP::SCANNING, path);
+		ScanBootables(path, recursive);
+	};
+
+	try
+	{
+		auto activeDirectories = GetActiveBootableDirectories();
+		if(update.fullScan || activeDirectories.empty())
+		{
+			for(const auto& path : update.searchRoots)
+				scan(path, true);
+		}
+		if(!update.fullScan)
+		{
+			for(const auto& path : activeDirectories)
+				scan(path, false);
+		}
+		for(const auto& path : update.appRoots)
+			scan(path, true);
+
+		if(update.removeMissing)
+		{
+			report(STEP::REMOVING_MISSING);
+			PurgeInexistingFiles();
+		}
+	}
+	catch(const std::exception& exception)
+	{
+		//The library is still usable as it was
+		BootableLog("Caught an exception while updating the library: %s\r\n", exception.what());
+	}
+
+	if(update.fetchTitles)
+	{
+		report(STEP::FETCHING_TITLES);
+		FetchGameTitles();
+	}
+	if(update.fetchCovers)
+	{
+		report(STEP::FETCHING_COVERS);
+		FetchGameCovers();
 	}
 }

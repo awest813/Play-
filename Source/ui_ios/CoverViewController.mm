@@ -55,41 +55,22 @@ static NSString* const reuseIdentifier = @"coverCell";
 
 	dispatch_queue_t queue = dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
 	dispatch_async(queue, ^{
-	  auto activeDirs = GetActiveBootableDirectories();
-	  if(forceFullDeviceScan)
-	  {
+	  LIBRARY_UPDATE update;
+	  update.fullScan = forceFullDeviceScan;
+	  if(forceFullDeviceScan) update.searchRoots = {"/private/var/mobile"};
+	  //The app's path changes when it's reinstalled: games of the previous
+	  //installation are missing, and are found again here.
+	  update.appRoots = {Framework::PathUtils::GetPersonalDataPath()};
+	  update.removeMissing = true;
+	  update.onProgress = [alert](LIBRARY_UPDATE::STEP step, const fs::path&) {
+		  NSString* message = @"Scanning games...";
+		  if(step == LIBRARY_UPDATE::STEP::REMOVING_MISSING) message = @"Removing missing games...";
+		  if(step == LIBRARY_UPDATE::STEP::FETCHING_TITLES) message = @"Fetching game titles...";
 		  dispatch_async(dispatch_get_main_queue(), ^{
-			alert.message = @"Scanning games on filesystem...";
+			alert.message = message;
 		  });
-		  ScanBootables("/private/var/mobile");
-	  }
-	  else if(!activeDirs.empty())
-	  {
-		  dispatch_async(dispatch_get_main_queue(), ^{
-			alert.message = @"Scanning games in active directories...";
-		  });
-		  for(const auto& activeDir : activeDirs)
-		  {
-			  ScanBootables(activeDir, false);
-		  }
-	  }
-
-	  //Always scan games in app storage. The app's path change when it's reinstalled,
-	  //thus, games from the previous installation won't be found (will be deleted in PurgeInexistingFiles).
-	  dispatch_async(dispatch_get_main_queue(), ^{
-		alert.message = @"Scanning games in app storage...";
-	  });
-	  ScanBootables(Framework::PathUtils::GetPersonalDataPath());
-
-	  dispatch_async(dispatch_get_main_queue(), ^{
-		alert.message = @"Purging inexisting files...";
-	  });
-	  PurgeInexistingFiles();
-
-	  dispatch_async(dispatch_get_main_queue(), ^{
-		alert.message = @"Fetching game titles...";
-	  });
-	  FetchGameTitles();
+	  };
+	  UpdateLibrary(update);
 
 	  if(_bootables)
 	  {

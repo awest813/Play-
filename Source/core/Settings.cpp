@@ -1,4 +1,6 @@
 #include "Settings.h"
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <mutex>
@@ -397,6 +399,32 @@ const DESCRIPTION* Play::Settings::Find(const char* key)
 		if(!strcmp(setting.key, key)) return &setting;
 	}
 	return nullptr;
+}
+
+std::vector<const DESCRIPTION*> Play::Settings::GetPageSettings(PAGE page, PLATFORMS host)
+{
+	std::vector<const DESCRIPTION*> result;
+	for(const auto& setting : GetAll())
+	{
+		if(setting.page != page) continue;
+		if((setting.platforms != PLATFORMS::ALL) && (setting.platforms != host)) continue;
+		result.push_back(&setting);
+	}
+	return result;
+}
+
+int32 Play::Settings::GetNearestValue(const DESCRIPTION& setting, int32 value)
+{
+	if(!setting.choices.empty())
+	{
+		auto distance = [&](const CHOICE& choice) { return std::abs(static_cast<int64>(choice.value) - value); };
+		return std::min_element(setting.choices.begin(), setting.choices.end(),
+		                        [&](const CHOICE& a, const CHOICE& b) { return distance(a) < distance(b); })
+		    ->value;
+	}
+	int64 steps = (static_cast<int64>(value) - setting.minimum + setting.step / 2) / setting.step;
+	int64 nearest = setting.minimum + std::max<int64>(steps, 0) * setting.step;
+	return static_cast<int32>(std::min<int64>(nearest, setting.maximum));
 }
 
 void Play::Settings::RegisterAll()

@@ -126,6 +126,9 @@ Qt builds both its screens that way, with one control per setting
 A new setting appears in them without changes to the dialogs. A setting with
 `PAGE::NONE` appears in neither. `PlayQtTests` checks this.
 
+Android and iOS build theirs from it too, without the directories
+(`docs/MOBILE_UI.md`); Android gets it as JSON (`Source/ui_shared/SettingsSchema`).
+
 ## libretro options
 
 The libretro core makes its options from the registry too

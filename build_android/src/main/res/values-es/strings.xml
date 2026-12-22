@@ -113,25 +113,10 @@
 		<item>Vulkan</item>
 	</string-array>
 
-	<string-array name="pref_emu_video_res_factor_entries">
-		<item>1x</item>
-		<item>2x</item>
-		<item>4x</item>
-		<item>8x</item>
-	</string-array>
-
 	<string-array name="pref_emu_video_presentation_mode_entries">
 		<item>Pantalla Completa</item>
 		<item>Pantalla Ajustada (Opción Predeterminada)</item>
 		<item>Tamaño Original</item>
-	</string-array>
-
-	<string-array name="pref_emu_audio_spublockcount_entries">
-		<item>400</item>
-		<item>200</item>
-		<item>100</item>
-		<item>50</item>
-		<item>10</item>
 	</string-array>
 
 	<!-- Emulator Drawer -->
