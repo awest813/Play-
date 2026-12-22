@@ -9,6 +9,7 @@ env:
 jobs:
   build_windows:
     strategy:
+      fail-fast: false
       matrix:
         build-type: ['Visual Studio 17 2022']
         target-platform: ['x64', 'Win32']
@@ -69,7 +70,7 @@ jobs:
       run: |
         mkdir build
         cd build
-        cmake .. -G"${{ matrix.build-type }}" -A ${{ matrix.target-platform }} -DUSE_QT=on -DBUILD_LIBRETRO_CORE=yes -DBUILD_PSFPLAYER=yes -DDEBUGGER_INCLUDED=${{ matrix.has-debugger }}
+        cmake .. -G"${{ matrix.build-type }}" -A ${{ matrix.target-platform }} -DUSE_QT=on -DBUILD_LIBRETRO_CORE=yes -DBUILD_PSFPLAYER=yes -DDEBUGGER_INCLUDED=${{ matrix.has-debugger }} "-DCMAKE_CXX_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/INCREMENTAL:NO /DEBUG /OPT:REF /OPT:ICF"
     - name: Build
       run: |
         cd build
@@ -99,6 +100,10 @@ jobs:
     - name: Run Tests
       run: |
         cd build
+        Get-ChildItem C:\Windows\System32\vulkan-1.dll,C:\Windows\SysWOW64\vulkan-1.dll -ErrorAction Continue | Format-List FullName,VersionInfo
+        $env:VK_LOADER_DEBUG = "error,warn,driver"
+        & (Get-ChildItem -Recurse -Filter playbench.exe).FullName --gs vulkan --frames 5 ../tests/bench/gs_scenes.elf
+        $env:VK_LOADER_DEBUG = ""
         ctest -C Release --output-on-failure
     - name: Prepare states DB
       run: |
@@ -118,7 +123,7 @@ jobs:
         cd ..
         makensis.exe ./installer_win32/${{ matrix.installer-script }}
     - name: Try the Installed App
-      run: ./.github/CI_MISC/try_windows_app.ps1 (Get-ChildItem installer_win32\*.exe).FullName
+      run: ./.github/CI_MISC/try_windows_app.ps1 (Get-ChildItem installer_win32\*.exe).FullName build\Source\ui_qt\Release
     - name: Upload the App's Pictures
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@v7

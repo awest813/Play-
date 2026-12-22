@@ -227,6 +227,30 @@ TEST_CASE("CCore saves and loads states through streams")
 	CHECK(!fixture.m_core.GetLastStateError().empty());
 }
 
+TEST_CASE("CCore boots after the state it's still loading")
+{
+	CCoreFixture fixture;
+	auto programPath = GetBenchProgramPath("ee_int.elf");
+	auto statePath = GetTestDataPath() / "loading.st.zip";
+	REQUIRE(fixture.m_core.BootElf(programPath));
+	fixture.m_core.Resume();
+	REQUIRE(fixture.WaitForFrames(3));
+	REQUIRE(fixture.m_core.SaveState(statePath).get());
+	fixture.m_core.Pause();
+	for(int i = 0; i < 20; i++)
+	{
+		//Both change the whole machine: the boot must wait for the state,
+		//even when the machine was paused already.
+		auto loaded = fixture.m_core.LoadState(statePath);
+		REQUIRE(fixture.m_core.BootElf(programPath));
+		CHECK(loaded.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
+		CHECK(loaded.get());
+	}
+	fixture.m_core.Resume();
+	CHECK(fixture.WaitForFrames(fixture.m_frames + 3));
+	fs::remove(statePath);
+}
+
 TEST_CASE("Booting a program makes its settings current")
 {
 	CCoreFixture fixture;

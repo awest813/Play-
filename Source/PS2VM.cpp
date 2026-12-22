@@ -283,7 +283,13 @@ void CPS2VM::Resume()
 
 void CPS2VM::Pause()
 {
-	if(m_nStatus == PAUSED) return;
+	if(m_nStatus == PAUSED)
+	{
+		//The caller can change the machine once this returns: wait for the
+		//calls sent before, such as loading a state.
+		if(std::this_thread::get_id() != m_thread.get_id()) m_mailBox.FlushCalls();
+		return;
+	}
 	m_mailBox.SendCall(std::bind(&CPS2VM::PauseImpl, this), true);
 	OnMachineStateChange();
 	OnRunningStateChange();

@@ -2,8 +2,8 @@
 # picture, and removes it. Needs the software graphics drivers that
 # build-windows.yaml sets up (MESA_DIR, MESA_DRIVER and VULKAN_DRIVERS_KEY).
 #
-# Usage: try_windows_app.ps1 <installer.exe>
-param([Parameter(Mandatory)][string]$Installer)
+# Usage: try_windows_app.ps1 <installer.exe> <directory of Play.pdb>
+param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Symbols)
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -14,6 +14,25 @@ public struct RECT { public int Left, Top, Right, Bottom; }
 '@
 
 $programs = Resolve-Path "tests\bench"
+
+# Has Windows keep a dump of each crash
+$dumpsPath = "$env:RUNNER_TEMP\dumps"
+$dumpsKey = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Play.exe"
+New-Item -ItemType Directory -Force $dumpsPath | Out-Null
+New-Item $dumpsKey -Force | Out-Null
+New-ItemProperty $dumpsKey -Name DumpFolder -Value $dumpsPath -Force | Out-Null
+New-ItemProperty $dumpsKey -Name DumpType -Value 2 -PropertyType DWord -Force | Out-Null
+
+function Show-Crash
+{
+	Start-Sleep 5
+	$debugger = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+	foreach($dump in Get-ChildItem $dumpsPath)
+	{
+		if(Test-Path $debugger) { & $debugger -z $dump.FullName -y (Resolve-Path $Symbols) -lines -c ".ecxr;kc 60;lm;q" | Write-Host }
+		else { Write-Host "Crashed: no debugger to read $dump" }
+	}
+}
 
 function Try-App($name, $renderer, $mustDraw)
 {
@@ -31,7 +50,7 @@ function Try-App($name, $renderer, $mustDraw)
 	$null = $app.Handle # Or there's no exit code
 	Start-Sleep 15
 	$app.Refresh()
-	if($app.HasExited) { throw "${name}: stopped, exit code $($app.ExitCode)" }
+	if($app.HasExited) { Show-Crash; throw "${name}: stopped, exit code $($app.ExitCode)" }
 	if($app.MainWindowHandle -eq 0) { throw "${name}: no window" }
 	Write-Host "Window: $($app.MainWindowTitle)"
 	$app.Modules | Where-Object ModuleName -Match "^(vcruntime|msvcp|vulkan|opengl32)" | ForEach-Object { Write-Host "  $($_.FileName)" }
@@ -55,7 +74,7 @@ function Try-App($name, $renderer, $mustDraw)
 
 	$null = $app.CloseMainWindow()
 	if(!$app.WaitForExit(20000)) { $app.Kill(); throw "${name}: didn't quit" }
-	if($app.ExitCode -ne 0) { throw "${name}: exit code $($app.ExitCode)" }
+	if($app.ExitCode -ne 0) { Show-Crash; throw "${name}: exit code $($app.ExitCode)" }
 }
 
 Start-Process $Installer -ArgumentList "/S" -Wait
