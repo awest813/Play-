@@ -1,6 +1,11 @@
 #include "openglwindow.h"
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#ifndef GL_MAJOR_VERSION
+#define GL_MAJOR_VERSION 0x821B
+#define GL_MINOR_VERSION 0x821C
+#endif
 
 OpenGLWindow::OpenGLWindow(QWindow* parent)
     : OutputWindow(parent)
@@ -18,11 +23,19 @@ bool OpenGLWindow::IsSupported()
 	QOpenGLContext context;
 	context.setFormat(format);
 	if(!surface.isValid() || !context.create() || !context.makeCurrent(&surface)) return false;
-	//Drivers can give an older version than what was asked for: Windows has
-	//1.1 without a graphics driver.
-	bool supported = context.format().version() >= format.version();
+	//Windows has OpenGL 1.1 without a graphics driver, and Qt can use one that
+	//translates OpenGL ES to Direct3D there. The context's format can't be
+	//trusted: it may repeat what was asked for. These stay 0 before 3.0.
+	GLint major = 0, minor = 0;
+	context.functions()->glGetIntegerv(GL_MAJOR_VERSION, &major);
+	context.functions()->glGetIntegerv(GL_MINOR_VERSION, &minor);
 	context.doneCurrent();
-	return supported;
+#if defined(GLES_COMPATIBILITY)
+	bool rightKind = context.isOpenGLES();
+#else
+	bool rightKind = !context.isOpenGLES();
+#endif
+	return rightKind && (qMakePair(major, minor) >= format.version());
 }
 
 QSurfaceFormat OpenGLWindow::GetSurfaceFormat()

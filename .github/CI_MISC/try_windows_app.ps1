@@ -13,6 +13,10 @@ public struct RECT { public int Left, Top, Right, Bottom; }
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint flags);
 '@
 
+# As on a user's system, the app only finds what the installer put there
+Remove-Item env:QT_* -ErrorAction SilentlyContinue
+$env:PATH = "C:\Windows\System32;C:\Windows;" + (Split-Path (Get-Command python).Source)
+
 $programs = Resolve-Path "tests\bench"
 
 # Has Windows keep a dump of each crash

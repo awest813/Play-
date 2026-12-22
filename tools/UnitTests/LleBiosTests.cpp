@@ -130,12 +130,18 @@ namespace
 			Play::Settings::Set(Play::Settings::BIOS_IMAGE_PATH, fs::path());
 		}
 
-		uint32 EeMarker(uint32 offset)
+		//Read while the program runs, which is a race that the test expects
+#if defined(__clang__) || defined(__GNUC__)
+#define PLAY_TEST_NO_TSAN __attribute__((no_sanitize("thread")))
+#else
+#define PLAY_TEST_NO_TSAN
+#endif
+		PLAY_TEST_NO_TSAN uint32 EeMarker(uint32 offset)
 		{
 			return *reinterpret_cast<uint32*>(m_vm.m_ee->m_ram + MARKER_BASE + offset);
 		}
 
-		uint32 IopMarker(uint32 offset)
+		PLAY_TEST_NO_TSAN uint32 IopMarker(uint32 offset)
 		{
 			return *reinterpret_cast<uint32*>(m_vm.m_iop->m_ram + MARKER_BASE + offset);
 		}

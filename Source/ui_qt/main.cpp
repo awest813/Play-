@@ -13,6 +13,10 @@ int main(int argc, char* argv[])
 #if QT_VERSION >= QT_VERSION_CHECK(5, 6, 0)
 	QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
 #endif
+#if defined(_WIN32) && !defined(GLES_COMPATIBILITY)
+	//Not Qt's translation of OpenGL ES to Direct3D
+	QApplication::setAttribute(Qt::AA_UseDesktopOpenGL);
+#endif
 #ifdef __linux__
 	//The Vulkan renderer draws to X11 windows, which Wayland desktops (and
 	//Chromebooks) have through XWayland. Without X11, OpenGL is used.
