@@ -642,6 +642,9 @@ void MainWindow::closeEvent(QCloseEvent* event)
 		if(m_core)
 		{
 			m_core->Pause();
+			//Closing destroys the output window (at once with Qt 6), which the
+			//renderer may still be drawing to.
+			m_core->SetVideoHandler(CGSH_Null::GetFactoryFunction());
 		}
 	}
 }
