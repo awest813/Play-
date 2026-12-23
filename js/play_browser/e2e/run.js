@@ -256,9 +256,91 @@ async function play(page, screenshotPath) {
         await open(page, program);
         await checkRuns(page, `in ${program}`);
     }
+    await checkPad(page);
     await open(page, "gs_scenes.elf");
     await checkPicture(page, "after coming back");
     console.log(`  ${await checkRuns(page, "after coming back")}`);
+}
+
+// What pad_view.elf shows of the controller: the bits of the pressed buttons,
+// and where the sticks' dots are, from 0 to 1.
+async function readPadView(page) {
+    const picture = await page.locator("#outputCanvas").screenshot();
+    return page.evaluate(async (data) => {
+        const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + data)).blob());
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = canvas.getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        const { width, height, data: pixels } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+        const counts = new Array(16).fill(0);
+        const sticks = [0, 1].map(() => ({ x: 0, y: 0, count: 0 }));
+        for(let i = 0; i < pixels.length; i += 4) {
+            const [r, g, b] = pixels.subarray(i, i + 3);
+            const x = (i / 4) % width;
+            const y = Math.floor(i / 4 / width);
+            if(r >= 253 && b <= 2) {
+                const bit = Math.round(g / 16);
+                if(Math.abs(g - bit * 16) <= 2 && bit < 16) counts[bit]++;
+            } else if(r <= 2 && Math.abs(g - 224) <= 2 && b >= 253) {
+                const stick = sticks[x < width / 2 ? 0 : 1];
+                stick.x += x;
+                stick.y += y;
+                stick.count++;
+            }
+        }
+        // Colors between two squares' are only on their edges
+        const buttons = counts.flatMap((count, bit) => count > 100 ? [bit] : []);
+        return {
+            buttons,
+            left: { x: sticks[0].x / sticks[0].count / width, y: sticks[0].y / sticks[0].count / height },
+            right: { x: sticks[1].x / sticks[1].count / width, y: sticks[1].y / sticks[1].count / height },
+        };
+    }, picture.toString("base64"));
+}
+
+async function waitForPadView(page, what, condition) {
+    let view;
+    for(let i = 0; i < 40; i++) {
+        view = await readPadView(page);
+        if(condition(view)) return view;
+        await page.waitForTimeout(100);
+    }
+    throw new Error(`the program doesn't see ${what}: ${JSON.stringify(view)}`);
+}
+
+// From the keyboard to a program that reads the controller as games do
+async function checkPad(page) {
+    await open(page, "pad_view.elf");
+    const nothing = (view) => view.buttons.length === 0 && view.left.x > 0 && view.right.x > 0;
+    const rest = await waitForPadView(page, "a controller", nothing);
+    const BUTTONS = {
+        "z": 6, "x": 5, "a": 7, "s": 4, "Enter": 11, "Backspace": 8,
+        "ArrowUp": 12, "ArrowRight": 13, "ArrowDown": 14, "ArrowLeft": 15,
+    };
+    for(const [key, bit] of Object.entries(BUTTONS)) {
+        await page.keyboard.down(key);
+        await waitForPadView(page, key, (view) => view.buttons.length === 1 && view.buttons[0] === bit);
+        await page.keyboard.up(key);
+        await waitForPadView(page, `${key} go`, nothing);
+    }
+    const STICKS = {
+        "f": (view) => view.left.x < rest.left.x - 0.05,
+        "h": (view) => view.left.x > rest.left.x + 0.05,
+        "t": (view) => view.left.y < rest.left.y - 0.05,
+        "g": (view) => view.left.y > rest.left.y + 0.05,
+        "j": (view) => view.right.x < rest.right.x - 0.05,
+        "l": (view) => view.right.x > rest.right.x + 0.05,
+        "i": (view) => view.right.y < rest.right.y - 0.05,
+        "k": (view) => view.right.y > rest.right.y + 0.05,
+    };
+    for(const [key, condition] of Object.entries(STICKS)) {
+        await page.keyboard.down(key);
+        await waitForPadView(page, key, condition);
+        await page.keyboard.up(key);
+        await waitForPadView(page, `${key} go`, (view) => ["left", "right"].every((stick) => (
+            Math.abs(view[stick].x - rest[stick].x) < 0.01 && Math.abs(view[stick].y - rest[stick].y) < 0.01)));
+    }
+    console.log("  the program sees every key");
 }
 
 // A real file picker can't be used here: this one gives a file of the page's

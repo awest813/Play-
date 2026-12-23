@@ -312,7 +312,8 @@
             "targets": [
                 "Play",
                 "PsfPlayer",
-                "CodeGenTestSuite"
+                "CodeGenTestSuite",
+                "VuTest"
             ]
         },
         {
@@ -322,7 +323,8 @@
             "targets": [
                 "Play",
                 "PsfPlayer",
-                "CodeGenTestSuite"
+                "CodeGenTestSuite",
+                "VuTest"
             ]
         },
         {

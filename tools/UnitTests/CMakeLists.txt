@@ -53,6 +53,7 @@ add_executable(PlayUnitTests
 	TimerDeadlineTests.cpp
 	VuMacroTests.cpp
 	McServTests.cpp
+	PadViewTests.cpp
 	BiosImageTests.cpp
 	LleBiosTests.cpp
 	SdlAudioTests.cpp
