@@ -1,23 +1,32 @@
-// Runs the built page (npm run build) in Chrome: opens programs, looks at the
+// Runs the built page (npm run build) in a browser: opens programs, looks at the
 // picture, pauses, saves, loads, changes settings and starts over, as a player
 // would.
 //
-// Usage: node e2e/run.js [screenshot.png] [rounds]
+// Usage: node e2e/run.js [screenshot.png] [rounds] [chromium|firefox]
 //
 // Needs playwright, or playwright-core and an installed Chrome:
 //   npm install --no-save playwright-core
+// and for Firefox, Playwright's own:
+//   npx playwright-core install --with-deps firefox
 
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
 
 let playwright;
-let launchOptions = {};
+const LAUNCH_OPTIONS = {
+    chromium: {
+        args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"],
+    },
+    firefox: {
+        firefoxUserPrefs: { "webgl.force-enabled": true, "media.autoplay.default": 0 },
+    },
+};
 try {
     playwright = require("playwright");
 } catch {
     playwright = require("playwright-core");
-    launchOptions = { channel: "chrome" };
+    LAUNCH_OPTIONS.chromium.channel = "chrome";
 }
 
 const BUILD_PATH = path.join(__dirname, "..", "build");
@@ -286,11 +295,11 @@ async function checkRecentGames(page) {
 async function main() {
     const screenshotPath = process.argv[2];
     const rounds = parseInt(process.argv[3] || "2");
+    const browserName = process.argv[4] || "chromium";
+    check(browserName in LAUNCH_OPTIONS, `unknown browser: ${browserName}`);
     const server = await serve();
-    const browser = await playwright.chromium.launch({
-        ...launchOptions,
-        args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"],
-    });
+    const browser = await playwright[browserName].launch(LAUNCH_OPTIONS[browserName]);
+    console.log(`${browserName} ${browser.version()}`);
     const errors = [];
     let page = null;
     try {
@@ -309,13 +318,16 @@ async function main() {
             check(errors.length === 0, errors.join("\n"));
             await page.close();
         }
-        console.log("Recent games");
-        page = await context.newPage();
-        page.on("pageerror", (error) => errors.push(`page error: ${error}`));
-        page.on("dialog", (dialog) => dialog.accept());
-        await page.goto(`http://127.0.0.1:${server.address().port}/`);
-        await checkRecentGames(page);
-        check(errors.length === 0, errors.join("\n"));
+        // Only Chrome's family lets a page keep a file
+        if(browserName === "chromium") {
+            console.log("Recent games");
+            page = await context.newPage();
+            page.on("pageerror", (error) => errors.push(`page error: ${error}`));
+            page.on("dialog", (dialog) => dialog.accept());
+            await page.goto(`http://127.0.0.1:${server.address().port}/`);
+            await checkRecentGames(page);
+            check(errors.length === 0, errors.join("\n"));
+        }
     } catch(error) {
         if(page && !page.isClosed()) {
             console.log(`Status: ${await status(page).catch(() => "none")}`);

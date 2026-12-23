@@ -51,12 +51,17 @@ jobs:
         cd js/play_browser
         npm install --no-save playwright-core@1
         node e2e/run.js web.png 3
+    - name: Try Play Browser in Firefox
+      run: |
+        cd js/play_browser
+        npx playwright-core install --with-deps firefox
+        node e2e/run.js web_firefox.png 2 firefox
     - name: Upload the Page's Picture
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@v7
       with:
         name: Play_JavaScript_screenshot
-        path: js/play_browser/web.png
+        path: js/play_browser/web*.png
         if-no-files-found: ignore
     - name: Build PsfPlayer Browser
       run: |
