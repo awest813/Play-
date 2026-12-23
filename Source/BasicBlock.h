@@ -112,6 +112,13 @@ protected:
 
 private:
 	void HandleExternalFunctionReference(uintptr_t, uint32, Jitter::CCodeGen::SYMBOL_REF_TYPE);
+#if !defined(AOT_BUILD_CACHE) && !defined(AOT_USE_CACHE)
+	void SetLinkTarget(LINK_SLOT, uintptr_t);
+	void ResetLinkTarget(LINK_SLOT);
+#endif
+#ifdef __EMSCRIPTEN__
+	void InitializeLinkTargets();
+#endif
 
 #ifdef DEBUGGER_INCLUDED
 	bool HasBreakpoint() const;

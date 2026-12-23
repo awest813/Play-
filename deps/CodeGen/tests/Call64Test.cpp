@@ -28,10 +28,10 @@ extern "C" uint64 CCall64Test_AddMul64_2(uint32 v1, uint64 v2, uint32 v3)
 
 void CCall64Test::PrepareExternalFunctions()
 {
-	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&CCall64Test_Add64), "_CCall64Test_Add64", "jjj");
-	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&CCall64Test_Sub64), "_CCall64Test_Sub64", "jjj");
-	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&CCall64Test_AddMul64), "_CCall64Test_AddMul64", "jijj");
-	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&CCall64Test_AddMul64_2), "_CCall64Test_AddMul64_2", "jiji");
+	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&CCall64Test_Add64), "jjj");
+	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&CCall64Test_Sub64), "jjj");
+	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&CCall64Test_AddMul64), "jijj");
+	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&CCall64Test_AddMul64_2), "jiji");
 }
 
 void CCall64Test::Compile(Jitter::CJitter& jitter)

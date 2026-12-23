@@ -157,6 +157,13 @@ void CEeBasicBlock::CompileProlog(CMipsJitter* jitter)
 	{
 		jitter->FP_SetRoundingMode(m_fpRoundingMode);
 	}
+#ifdef __EMSCRIPTEN__
+	//Vector operations round to nearest by default there (see WasmFunctions)
+	else if(m_blockCompileHints & CMA_EE::COMPILEHINT_VU_ACCURATE_ADD)
+	{
+		jitter->FP_SetRoundingMode(Jitter::CJitter::ROUND_TRUNCATE);
+	}
+#endif
 	CBasicBlock::CompileProlog(jitter);
 }
 

@@ -18,8 +18,8 @@ extern "C" uint32 CCrc32Test_GetTableValue(uint32 index)
 
 void CCrc32Test::PrepareExternalFunctions()
 {
-	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&CCrc32Test_GetNextByte), "_CCrc32Test_GetNextByte", "ii");
-	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&CCrc32Test_GetTableValue), "_CCrc32Test_GetTableValue", "ii");
+	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&CCrc32Test_GetNextByte), "ii");
+	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&CCrc32Test_GetTableValue), "ii");
 }
 
 CCrc32Test::CCrc32Test(const char* input, uint32 result)

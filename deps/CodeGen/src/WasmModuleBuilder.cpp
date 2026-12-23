@@ -122,9 +122,9 @@ void CWasmModuleBuilder::WriteModule(Framework::CStream& stream)
 
 	//Section "Import"
 	{
-		WriteSectionHeader(stream, Wasm::SECTION_ID_IMPORT, 0x23);
+		WriteSectionHeader(stream, Wasm::SECTION_ID_IMPORT, 0x34);
 
-		stream.Write8(2); //Import vector size
+		stream.Write8(3); //Import vector size
 
 		//Import 0
 		WriteName(stream, "env");    //Import module name
@@ -141,6 +141,13 @@ void CWasmModuleBuilder::WriteModule(Framework::CStream& stream)
 		stream.Write8(0x70); //Funcref
 		stream.Write8(0x00); //Flags
 		stream.Write8(0x01); //Initial
+
+		//Import 2 (address of this instance's link slots, see CMemoryFunction)
+		WriteName(stream, "env");
+		WriteName(stream, "linkSlots");
+		stream.Write8(Wasm::IMPORT_EXPORT_TYPE_GLOBAL);
+		stream.Write8(Wasm::TYPE_I32);
+		stream.Write8(0x00); //Immutable
 	}
 
 	//Section "Function"
@@ -169,17 +176,22 @@ void CWasmModuleBuilder::WriteModule(Framework::CStream& stream)
 	{
 		const auto& function = m_functions[0];
 
-		assert(function.localI32Count < 0x80);
-		assert(function.localI64Count < 0x80);
-		assert(function.localF32Count < 0x80);
-		assert(function.localV128Count < 0x80);
+		const std::pair<uint32, uint8> localDecls[] =
+		    {
+		        {function.localI32Count, Wasm::TYPE_I32},
+		        {function.localI64Count, Wasm::TYPE_I64},
+		        {function.localF32Count, Wasm::TYPE_F32},
+		        {function.localV128Count, Wasm::TYPE_V128},
+		    };
 
 		uint32 localDeclCount = 0;
-		if(function.localI32Count != 0) localDeclCount++;
-		if(function.localI64Count != 0) localDeclCount++;
-		if(function.localF32Count != 0) localDeclCount++;
-		if(function.localV128Count != 0) localDeclCount++;
-		uint32 localDeclSize = (localDeclCount * 2) + 1;
+		uint32 localDeclSize = 1;
+		for(const auto& [count, type] : localDecls)
+		{
+			if(count == 0) continue;
+			localDeclCount++;
+			localDeclSize += GetULeb128Size(count) + 1;
+		}
 		uint32 functionBodySize = function.code.size() + localDeclSize;
 
 		uint32 sectionSize =
@@ -194,25 +206,11 @@ void CWasmModuleBuilder::WriteModule(Framework::CStream& stream)
 		//Function 0
 		WriteULeb128(stream, functionBodySize); //Function body size
 		WriteULeb128(stream, localDeclCount);   //Local declaration count
-		if(function.localI32Count != 0)
+		for(const auto& [count, type] : localDecls)
 		{
-			WriteULeb128(stream, function.localI32Count); //Local type count
-			stream.Write8(Wasm::TYPE_I32);
-		}
-		if(function.localI64Count != 0)
-		{
-			WriteULeb128(stream, function.localI64Count);
-			stream.Write8(Wasm::TYPE_I64);
-		}
-		if(function.localF32Count != 0)
-		{
-			WriteULeb128(stream, function.localF32Count);
-			stream.Write8(Wasm::TYPE_F32);
-		}
-		if(function.localV128Count != 0)
-		{
-			WriteULeb128(stream, function.localV128Count);
-			stream.Write8(Wasm::TYPE_V128);
+			if(count == 0) continue;
+			WriteULeb128(stream, count); //Local type count
+			stream.Write8(type);
 		}
 
 		stream.Write(function.code.data(), function.code.size());

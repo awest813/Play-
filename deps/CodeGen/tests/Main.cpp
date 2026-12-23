@@ -15,8 +15,10 @@
 #include "AliasTest2.h"
 #include "FpSingleTest.h"
 #include "FpIntMixTest.h"
+#include "FpDenormalTest.h"
 #include "FpRoundModeTest.h"
 #include "FpClampTest.h"
+#include "FpTruncateTest.h"
 #include "SimpleMdTest.h"
 #include "MdLogicTest.h"
 #include "MdTest.h"
@@ -125,6 +127,12 @@ static const TestFactoryFunction s_factories[] =
 	[] () { return new CAliasTest(); },
 	[] () { return new CAliasTest2(); },
 	[] () { return new CFpRoundModeTest(); },
+#ifdef __EMSCRIPTEN__
+	[] () { return new CFpDenormalTest(); },
+#endif
+#if defined(__EMSCRIPTEN__) || defined(__x86_64__) || defined(__aarch64__)
+	[] () { return new CFpTruncateTest(); },
+#endif
 	[] () { return new CFpSingleTest(); },
 	[] () { return new CFpIntMixTest(); },
 	[] () { return new CSimpleMdTest(); },

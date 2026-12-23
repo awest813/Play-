@@ -35,7 +35,7 @@ void CCodeGen_Wasm::Emit_Mul_Tmp64AnyAny(const STATEMENT& statement)
 
 	assert(dst->m_type == SYM_TEMPORARY64);
 
-	uint32 localIdx = GetTemporaryLocation(dst);
+	uint32 localIdx = GetLocalIndex(dst);
 
 	PrepareSymbolUse(src1);
 	m_functionStream.Write8(isSigned ? Wasm::INST_I64_EXTEND_I32_S : Wasm::INST_I64_EXTEND_I32_U);
@@ -58,7 +58,7 @@ void CCodeGen_Wasm::Emit_Div_Tmp64AnyAny(const STATEMENT& statement)
 
 	assert(dst->m_type == SYM_TEMPORARY64);
 
-	uint32 localIdx = GetTemporaryLocation(dst);
+	uint32 localIdx = GetLocalIndex(dst);
 
 	//Compute dividend
 	PrepareSymbolUse(src1);
@@ -94,6 +94,9 @@ CCodeGen_Wasm::CONSTMATCHER CCodeGen_Wasm::g_constMatchers[] =
 
 	{ OP_MOV,            MATCH_VARIABLE,       MATCH_ANY,            MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Mov_VarAny                             },
 
+	{ OP_MOV,            MATCH_REG_REF,        MATCH_VAR_REF,        MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Mov_VarAny                             },
+	{ OP_MOV,            MATCH_VAR_REF,        MATCH_REG_REF,        MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Mov_VarAny                             },
+
 	{ OP_RELTOREF,       MATCH_VAR_REF,        MATCH_CONSTANT,       MATCH_ANY,           MATCH_NIL,      &CCodeGen_Wasm::Emit_RelToRef_VarCst                        },
 
 	{ OP_ADDREF,         MATCH_ANY,            MATCH_ANY,            MATCH_ANY,           MATCH_NIL,      &CCodeGen_Wasm::Emit_AddRef_AnyAnyAny                       },
@@ -127,6 +130,7 @@ CCodeGen_Wasm::CONSTMATCHER CCodeGen_Wasm::g_constMatchers[] =
 	{ OP_RETVAL,         MATCH_TEMPORARY,      MATCH_NIL,            MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_RetVal_Tmp                             },
 
 	{ OP_EXTERNJMP,      MATCH_NIL,            MATCH_CONSTANTPTR,    MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_ExternJmp                              },
+	{ OP_EXTERNJMP_DYN,  MATCH_NIL,            MATCH_CONSTANTPTR,    MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_ExternJmpDynamic                       },
 
 	{ OP_JMP,            MATCH_NIL,            MATCH_NIL,            MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Jmp                                    },
 
@@ -168,44 +172,39 @@ CCodeGen_Wasm::CONSTMATCHER CCodeGen_Wasm::g_constMatchers[] =
 #ifdef __EMSCRIPTEN__
 
 #include <emscripten.h>
+#include "MemoryFunction.h"
+
 // clang-format off
-EM_JS_DEPS(WasmRegisterExternFunction, "$convertJsFunctionToWasm");
-EM_JS(int, RegisterExternFunction, (const char* functionName, const char* functionSig), {
-	let fctName = UTF8ToString(functionName);
-	let fctSig = UTF8ToString(functionSig);
-	let fct = Module[fctName];
-	if(fct === undefined)
-	{
-		out(`Warning: Could not find function '${fctName}' (missing export?).`);
-	}
-	if(Module.codeGenImportTable === undefined) {
-		out("Creating import table...");
-		Module.codeGenImportTable = new WebAssembly.Table({
-			element: 'anyfunc',
-			initial: 32
-		});
-		Module.codeGenImportTableNextIndex = 0;
-	}
-	//TODO: Check how we can use the export from the WASM module directly
-	//instead of having to wrap the wrapper
-	let wrappedFct = convertJsFunctionToWasm(fct, fctSig);
-	let fctId = Module.codeGenImportTableNextIndex++;
-	Module.codeGenImportTable.set(fctId, wrappedFct);
-	out(`Registered function '${fctName}(${fctSig})' = > id = ${fctId}.`);
-	return fctId;
+//Chrome 112, Firefox 121 and Safari 18.2 are the first ones to have tail calls
+EM_JS(bool, WasmSupportsTailCalls, (), {
+	//A module with one function that ends with "return_call 0"
+	return WebAssembly.validate(new Uint8Array([
+		0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00,
+		0x01, 0x04, 0x01, 0x60, 0x00, 0x00,
+		0x03, 0x02, 0x01, 0x00,
+		0x0A, 0x06, 0x01, 0x04, 0x00, 0x12, 0x00, 0x0B
+	]));
 });
 // clang-format on
 
+static bool SupportsTailCalls()
+{
+	static const bool result = WasmSupportsTailCalls();
+	return result;
+}
+
 std::map<uintptr_t, CWasmFunctionRegistry::WASM_FUNCTION_INFO> CWasmFunctionRegistry::m_functions;
 
-void CWasmFunctionRegistry::RegisterFunction(uintptr_t functionPtr, const char* functionName, const char* functionSig)
+void CWasmFunctionRegistry::RegisterFunction(uintptr_t functionPtr, const char* functionSig)
 {
 	{
 		auto fctIterator = m_functions.find(functionPtr);
 		assert(fctIterator == m_functions.end());
 	}
 	WASM_FUNCTION_INFO functionInfo;
-	functionInfo.id = RegisterExternFunction(functionName, functionSig);
+	//Generated modules import the main module's table, where a function pointer
+	//is the function's index: calls go straight from WebAssembly to WebAssembly.
+	functionInfo.id = static_cast<int32>(functionPtr);
 	functionInfo.signature = functionSig;
 	m_functions.insert(std::make_pair(functionPtr, functionInfo));
 }
@@ -219,7 +218,7 @@ const CWasmFunctionRegistry::WASM_FUNCTION_INFO* CWasmFunctionRegistry::FindFunc
 
 #else
 
-void CWasmFunctionRegistry::RegisterFunction(uintptr_t functionPtr, const char* functionName, const char* functionSig)
+void CWasmFunctionRegistry::RegisterFunction(uintptr_t functionPtr, const char* functionSig)
 {
 }
 
@@ -229,7 +228,15 @@ const CWasmFunctionRegistry::WASM_FUNCTION_INFO* CWasmFunctionRegistry::FindFunc
 	return &fctInfo;
 }
 
+static bool SupportsTailCalls()
+{
+	return true;
+}
+
 #endif
+
+CJitter::ROUNDINGMODE CCodeGen_Wasm::m_defaultRoundingMode = CJitter::ROUND_NEAREST;
+CJitter::ROUNDINGMODE CCodeGen_Wasm::m_defaultVectorRoundingMode = CJitter::ROUND_NEAREST;
 
 CCodeGen_Wasm::CCodeGen_Wasm()
 {
@@ -263,7 +270,7 @@ void CCodeGen_Wasm::GenerateCode(const StatementList& statements, unsigned int s
 	m_functionStream.ResetBuffer();
 	m_signatures.clear();
 	m_labelFlows.clear();
-	m_temporaryLocations.clear();
+	m_localLocations.clear();
 	m_localI32Count = 0;
 	m_localI64Count = 0;
 	m_localF32Count = 0;
@@ -272,6 +279,9 @@ void CCodeGen_Wasm::GenerateCode(const StatementList& statements, unsigned int s
 	m_isInsideLoop = false;
 	m_currentBlockDepth = 0;
 	m_loopBlock = -1;
+	m_linkSlotCount = 0;
+	m_roundingMode = m_defaultRoundingMode;
+	m_vectorRoundingMode = m_defaultVectorRoundingMode;
 
 	BuildLabelFlows(statements);
 	PrepareSignatures(moduleBuilder, statements);
@@ -326,6 +336,12 @@ void CCodeGen_Wasm::GenerateCode(const StatementList& statements, unsigned int s
 	assert(m_params.empty());
 }
 
+void CCodeGen_Wasm::SetDefaultRoundingModes(CJitter::ROUNDINGMODE scalar, CJitter::ROUNDINGMODE vector)
+{
+	m_defaultRoundingMode = scalar;
+	m_defaultVectorRoundingMode = vector;
+}
+
 void CCodeGen_Wasm::SetStream(Framework::CStream* stream)
 {
 	m_stream = stream;
@@ -335,14 +351,20 @@ void CCodeGen_Wasm::RegisterExternalSymbols(CObjectFile*) const
 {
 }
 
+//Registers are WebAssembly locals: the engine's own compiler assigns the real ones.
 unsigned int CCodeGen_Wasm::GetAvailableRegisterCount() const
 {
-	return 0;
+	return 32;
 }
 
 unsigned int CCodeGen_Wasm::GetAvailableMdRegisterCount() const
 {
-	return 0;
+	return 32;
+}
+
+bool CCodeGen_Wasm::HoldsTemporariesInRegisters() const
+{
+	return true;
 }
 
 bool CCodeGen_Wasm::Has128BitsCallOperands() const
@@ -587,6 +609,22 @@ void CCodeGen_Wasm::RegisterSignature(CWasmModuleBuilder& moduleBuilder, std::st
 	m_signatures.insert(std::make_pair(signature, static_cast<uint32>(m_signatures.size())));
 }
 
+CCodeGen_Wasm::LocalKey CCodeGen_Wasm::GetLocalKey(const CSymbol* symbol)
+{
+	switch(symbol->m_type)
+	{
+	case SYM_REGISTER:
+	case SYM_REG_REFERENCE:
+		return std::make_pair(SYM_REGISTER, symbol->m_valueLow);
+	case SYM_FP_REGISTER32:
+	case SYM_REGISTER128:
+		return std::make_pair(symbol->m_type, symbol->m_valueLow);
+	default:
+		assert(symbol->IsTemporary());
+		return std::make_pair(symbol->m_type, symbol->m_stackLocation);
+	}
+}
+
 void CCodeGen_Wasm::PrepareLocalVars(const StatementList& statements)
 {
 	for(const auto& statement : statements)
@@ -594,66 +632,82 @@ void CCodeGen_Wasm::PrepareLocalVars(const StatementList& statements)
 		statement.VisitOperands(
 		    [this](const SymbolRefPtr& symbolRef, bool isDef) {
 			    auto symbol = symbolRef->GetSymbol();
-			    if(!symbol->IsTemporary()) return;
-			    auto temporaryInstance = std::make_pair(symbol->m_type, symbol->m_stackLocation);
-			    if(m_temporaryLocations.find(temporaryInstance) != std::end(m_temporaryLocations)) return;
-			    switch(symbol->m_type)
-			    {
-			    case SYM_TEMPORARY:
-			    case SYM_TMP_REFERENCE:
-				    m_temporaryLocations[temporaryInstance] = m_localI32Count;
-				    m_localI32Count++;
-				    break;
-			    case SYM_TEMPORARY64:
-				    m_temporaryLocations[temporaryInstance] = m_localI64Count;
-				    m_localI64Count++;
-				    break;
-			    case SYM_FP_TEMPORARY32:
-				    m_temporaryLocations[temporaryInstance] = m_localF32Count;
-				    m_localF32Count++;
-				    break;
-			    case SYM_TEMPORARY128:
-				    m_temporaryLocations[temporaryInstance] = m_localV128Count;
-				    m_localV128Count++;
-				    break;
-			    case SYM_TEMPORARY256:
-				    //Allocate 2 v128 for a 256-bit temp
-				    m_temporaryLocations[temporaryInstance] = m_localV128Count;
-				    m_localV128Count += 2;
-				    break;
-			    default:
-				    assert(false);
-				    break;
-			    }
+			    if(!symbol->IsTemporary() && !symbol->IsRegister()) return;
+			    AddLocal(symbol.get());
 		    });
+		if(CanMakeDenormal(statement.op))
+		{
+			bool isVector = SymbolMatches(MATCH_VARIABLE128, statement.dst);
+			CSymbol scratch(isVector ? SYM_REGISTER128 : SYM_FP_REGISTER32, SCRATCH_REGISTER, 0);
+			AddLocal(&scratch);
+		}
 	}
 }
 
-uint32 CCodeGen_Wasm::GetTemporaryLocation(CSymbol* symbol) const
+void CCodeGen_Wasm::AddLocal(const CSymbol* symbol)
 {
-	assert(symbol->IsTemporary());
-	auto temporaryLocationIterator = m_temporaryLocations.find(std::make_pair(symbol->m_type, symbol->m_stackLocation));
-	assert(temporaryLocationIterator != std::end(m_temporaryLocations));
-	uint32 temporaryLocation = temporaryLocationIterator->second;
+	auto localKey = GetLocalKey(symbol);
+	if(m_localLocations.find(localKey) != std::end(m_localLocations)) return;
+	switch(symbol->m_type)
+	{
+	case SYM_REGISTER:
+	case SYM_REG_REFERENCE:
+	case SYM_TEMPORARY:
+	case SYM_TMP_REFERENCE:
+		m_localLocations[localKey] = m_localI32Count;
+		m_localI32Count++;
+		break;
+	case SYM_TEMPORARY64:
+		m_localLocations[localKey] = m_localI64Count;
+		m_localI64Count++;
+		break;
+	case SYM_FP_REGISTER32:
+	case SYM_FP_TEMPORARY32:
+		m_localLocations[localKey] = m_localF32Count;
+		m_localF32Count++;
+		break;
+	case SYM_REGISTER128:
+	case SYM_TEMPORARY128:
+		m_localLocations[localKey] = m_localV128Count;
+		m_localV128Count++;
+		break;
+	case SYM_TEMPORARY256:
+		//Allocate 2 v128 for a 256-bit temp
+		m_localLocations[localKey] = m_localV128Count;
+		m_localV128Count += 2;
+		break;
+	default:
+		assert(false);
+		break;
+	}
+}
+
+uint32 CCodeGen_Wasm::GetLocalIndex(const CSymbol* symbol) const
+{
+	auto localIterator = m_localLocations.find(GetLocalKey(symbol));
+	assert(localIterator != std::end(m_localLocations));
 
 	//First local is the function's parameter
-	uint32 localIdx = 0;
+	uint32 localIdx = localIterator->second + 1;
 
 	switch(symbol->m_type)
 	{
+	case SYM_REGISTER:
+	case SYM_REG_REFERENCE:
 	case SYM_TEMPORARY:
 	case SYM_TMP_REFERENCE:
-		localIdx = temporaryLocation + 1;
 		break;
 	case SYM_TEMPORARY64:
-		localIdx = temporaryLocation + m_localI32Count + 1;
+		localIdx += m_localI32Count;
 		break;
+	case SYM_FP_REGISTER32:
 	case SYM_FP_TEMPORARY32:
-		localIdx = temporaryLocation + m_localI32Count + m_localI64Count + 1;
+		localIdx += m_localI32Count + m_localI64Count;
 		break;
+	case SYM_REGISTER128:
 	case SYM_TEMPORARY128:
 	case SYM_TEMPORARY256:
-		localIdx = temporaryLocation + m_localI32Count + m_localI64Count + m_localF32Count + 1;
+		localIdx += m_localI32Count + m_localI64Count + m_localF32Count;
 		break;
 	default:
 		assert(false);
@@ -663,6 +717,30 @@ uint32 CCodeGen_Wasm::GetTemporaryLocation(CSymbol* symbol) const
 	return localIdx;
 }
 
+//The PS2 has no denormals: results that small are zero. Other platforms set the
+//host's flush-to-zero mode, but WebAssembly doesn't have one. Besides being wrong,
+//denormals are very slow on many CPUs, and values that decay (such as a velocity)
+//would stay denormal for good.
+bool CCodeGen_Wasm::CanMakeDenormal(OPERATION op)
+{
+	switch(op)
+	{
+	case OP_FP_ADD_S:
+	case OP_FP_SUB_S:
+	case OP_FP_MUL_S:
+	case OP_FP_DIV_S:
+	case OP_FP_RCPL_S:
+	case OP_FP_RSQRT_S:
+	case OP_MD_ADD_S:
+	case OP_MD_SUB_S:
+	case OP_MD_MUL_S:
+	case OP_MD_DIV_S:
+		return true;
+	default:
+		return false;
+	}
+}
+
 void CCodeGen_Wasm::PushContext()
 {
 	//Context is the first param
@@ -670,88 +748,24 @@ void CCodeGen_Wasm::PushContext()
 	m_functionStream.Write8(0x00);
 }
 
-void CCodeGen_Wasm::PushRelativeAddress(CSymbol* symbol)
+void CCodeGen_Wasm::PushLocal(const CSymbol* symbol)
 {
-	assert(
-	    (symbol->m_type == SYM_RELATIVE) ||
-	    (symbol->m_type == SYM_RELATIVE64) ||
-	    (symbol->m_type == SYM_FP_RELATIVE32) ||
-	    (symbol->m_type == SYM_RELATIVE128));
-
-	PushContext();
-
-	m_functionStream.Write8(Wasm::INST_I32_CONST);
-	CWasmModuleBuilder::WriteSLeb128(m_functionStream, symbol->m_valueLow);
-
-	m_functionStream.Write8(Wasm::INST_I32_ADD);
-}
-
-void CCodeGen_Wasm::PushRelative(CSymbol* symbol)
-{
-	PushRelativeAddress(symbol);
-
-	m_functionStream.Write8(Wasm::INST_I32_LOAD);
-	m_functionStream.Write8(0x02);
-	m_functionStream.Write8(0x00);
-}
-
-void CCodeGen_Wasm::PushTemporary(CSymbol* symbol)
-{
-	uint32 localIdx = GetTemporaryLocation(symbol);
-
 	m_functionStream.Write8(Wasm::INST_LOCAL_GET);
-	CWasmModuleBuilder::WriteULeb128(m_functionStream, localIdx);
+	CWasmModuleBuilder::WriteULeb128(m_functionStream, GetLocalIndex(symbol));
 }
 
-void CCodeGen_Wasm::PullTemporary(CSymbol* symbol)
+void CCodeGen_Wasm::PullLocal(const CSymbol* symbol)
 {
-	assert(symbol->m_type == SYM_TEMPORARY);
-
-	uint32 localIdx = GetTemporaryLocation(symbol);
-
 	m_functionStream.Write8(Wasm::INST_LOCAL_SET);
-	CWasmModuleBuilder::WriteULeb128(m_functionStream, localIdx);
+	CWasmModuleBuilder::WriteULeb128(m_functionStream, GetLocalIndex(symbol));
 }
 
-void CCodeGen_Wasm::PushRelativeRefAddress(CSymbol* symbol)
+//Writes the operands of a load or a store that has the context as its address
+void CCodeGen_Wasm::WriteRelativeMemArg(const CSymbol* symbol, uint8 align)
 {
-	assert(symbol->m_type == SYM_REL_REFERENCE);
-
-	PushContext();
-
-	m_functionStream.Write8(Wasm::INST_I32_CONST);
-	CWasmModuleBuilder::WriteSLeb128(m_functionStream, symbol->m_valueLow);
-
-	m_functionStream.Write8(Wasm::INST_I32_ADD);
-}
-
-void CCodeGen_Wasm::PushRelativeRef(CSymbol* symbol)
-{
-	PushRelativeRefAddress(symbol);
-
-	m_functionStream.Write8(Wasm::INST_I32_LOAD);
-	m_functionStream.Write8(0x02);
-	m_functionStream.Write8(0x00);
-}
-
-void CCodeGen_Wasm::PushTemporaryRef(CSymbol* symbol)
-{
-	assert(symbol->m_type == SYM_TMP_REFERENCE);
-
-	uint32 localIdx = GetTemporaryLocation(symbol);
-
-	m_functionStream.Write8(Wasm::INST_LOCAL_GET);
-	CWasmModuleBuilder::WriteULeb128(m_functionStream, localIdx);
-}
-
-void CCodeGen_Wasm::PullTemporaryRef(CSymbol* symbol)
-{
-	assert(symbol->m_type == SYM_TMP_REFERENCE);
-
-	uint32 localIdx = GetTemporaryLocation(symbol);
-
-	m_functionStream.Write8(Wasm::INST_LOCAL_SET);
-	CWasmModuleBuilder::WriteULeb128(m_functionStream, localIdx);
+	assert(symbol->IsRelative());
+	m_functionStream.Write8(align);
+	CWasmModuleBuilder::WriteULeb128(m_functionStream, symbol->m_valueLow);
 }
 
 void CCodeGen_Wasm::PrepareSymbolUse(CSymbol* symbol)
@@ -759,42 +773,45 @@ void CCodeGen_Wasm::PrepareSymbolUse(CSymbol* symbol)
 	switch(symbol->m_type)
 	{
 	case SYM_RELATIVE:
-		PushRelative(symbol);
-		break;
 	case SYM_REL_REFERENCE:
-		PushRelativeRef(symbol);
-		break;
-	case SYM_TEMPORARY:
-		PushTemporary(symbol);
-		break;
-	case SYM_TMP_REFERENCE:
-		PushTemporaryRef(symbol);
+		PushContext();
+		m_functionStream.Write8(Wasm::INST_I32_LOAD);
+		WriteRelativeMemArg(symbol, 0x02);
 		break;
 	case SYM_CONSTANT:
 		m_functionStream.Write8(Wasm::INST_I32_CONST);
 		CWasmModuleBuilder::WriteSLeb128(m_functionStream, static_cast<int32>(symbol->m_valueLow));
 		break;
 	case SYM_RELATIVE64:
-		PushRelative64(symbol);
-		break;
-	case SYM_TEMPORARY64:
-		PushTemporary64(symbol);
+		PushContext();
+		m_functionStream.Write8(Wasm::INST_I64_LOAD);
+		WriteRelativeMemArg(symbol, 0x03);
 		break;
 	case SYM_CONSTANT64:
 		m_functionStream.Write8(Wasm::INST_I64_CONST);
 		CWasmModuleBuilder::WriteSLeb128(m_functionStream, symbol->GetConstant64());
 		break;
 	case SYM_FP_RELATIVE32:
-		PushRelativeFp32(symbol);
-		break;
-	case SYM_FP_TEMPORARY32:
-		PushTemporaryFp32(symbol);
+		PushContext();
+		m_functionStream.Write8(Wasm::INST_F32_LOAD);
+		WriteRelativeMemArg(symbol, 0x02);
 		break;
 	case SYM_RELATIVE128:
-		PushRelative128(symbol);
+		PushContext();
+		m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+		m_functionStream.Write8(Wasm::INST_V128_LOAD);
+		WriteRelativeMemArg(symbol, 0x04);
 		break;
+	case SYM_REGISTER:
+	case SYM_REG_REFERENCE:
+	case SYM_FP_REGISTER32:
+	case SYM_REGISTER128:
+	case SYM_TEMPORARY:
+	case SYM_TMP_REFERENCE:
+	case SYM_TEMPORARY64:
+	case SYM_FP_TEMPORARY32:
 	case SYM_TEMPORARY128:
-		PushTemporary128(symbol);
+		PushLocal(symbol);
 		break;
 	default:
 		assert(false);
@@ -804,23 +821,10 @@ void CCodeGen_Wasm::PrepareSymbolUse(CSymbol* symbol)
 
 void CCodeGen_Wasm::PrepareSymbolDef(CSymbol* symbol)
 {
-	switch(symbol->m_type)
+	//Stores want their address below the value
+	if(symbol->IsRelative())
 	{
-	case SYM_RELATIVE:
-	case SYM_RELATIVE64:
-	case SYM_RELATIVE128:
-	case SYM_FP_RELATIVE32:
-		PushRelativeAddress(symbol);
-		break;
-	case SYM_TEMPORARY:
-	case SYM_TEMPORARY64:
-	case SYM_TEMPORARY128:
-	case SYM_TMP_REFERENCE:
-	case SYM_FP_TEMPORARY32:
-		break;
-	default:
-		assert(false);
-		break;
+		PushContext();
 	}
 }
 
@@ -829,40 +833,33 @@ void CCodeGen_Wasm::CommitSymbol(CSymbol* symbol)
 	switch(symbol->m_type)
 	{
 	case SYM_RELATIVE:
+	case SYM_REL_REFERENCE:
 		m_functionStream.Write8(Wasm::INST_I32_STORE);
-		m_functionStream.Write8(0x02);
-		m_functionStream.Write8(0x00);
-		break;
-	case SYM_TEMPORARY:
-		PullTemporary(symbol);
-		break;
-	case SYM_TMP_REFERENCE:
-		PullTemporaryRef(symbol);
+		WriteRelativeMemArg(symbol, 0x02);
 		break;
 	case SYM_RELATIVE64:
 		m_functionStream.Write8(Wasm::INST_I64_STORE);
-		m_functionStream.Write8(0x03);
-		m_functionStream.Write8(0x00);
-		break;
-	case SYM_TEMPORARY64:
-		PullTemporary64(symbol);
+		WriteRelativeMemArg(symbol, 0x03);
 		break;
 	case SYM_FP_RELATIVE32:
 		m_functionStream.Write8(Wasm::INST_F32_STORE);
-		m_functionStream.Write8(0x02);
-		m_functionStream.Write8(0x00);
-		break;
-	case SYM_FP_TEMPORARY32:
-		PullTemporaryFp32(symbol);
+		WriteRelativeMemArg(symbol, 0x02);
 		break;
 	case SYM_RELATIVE128:
 		m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
 		m_functionStream.Write8(Wasm::INST_V128_STORE);
-		m_functionStream.Write8(0x04);
-		m_functionStream.Write8(0x00);
+		WriteRelativeMemArg(symbol, 0x04);
 		break;
+	case SYM_REGISTER:
+	case SYM_REG_REFERENCE:
+	case SYM_FP_REGISTER32:
+	case SYM_REGISTER128:
+	case SYM_TEMPORARY:
+	case SYM_TMP_REFERENCE:
+	case SYM_TEMPORARY64:
+	case SYM_FP_TEMPORARY32:
 	case SYM_TEMPORARY128:
-		PullTemporary128(symbol);
+		PullLocal(symbol);
 		break;
 	default:
 		assert(false);
@@ -1117,7 +1114,7 @@ void CCodeGen_Wasm::Emit_Call(const STATEMENT& statement)
 	auto sigIdx = sigIdxIterator->second;
 
 	m_functionStream.Write8(Wasm::INST_I32_CONST);
-	CWasmModuleBuilder::WriteULeb128(m_functionStream, fctInfo->id);
+	CWasmModuleBuilder::WriteSLeb128(m_functionStream, fctInfo->id);
 
 	m_functionStream.Write8(Wasm::INST_CALL_INDIRECT);
 	m_functionStream.Write8(sigIdx); //Signature index
@@ -1126,8 +1123,9 @@ void CCodeGen_Wasm::Emit_Call(const STATEMENT& statement)
 
 void CCodeGen_Wasm::Emit_RetVal_Tmp(const STATEMENT& statement)
 {
+	//The value is already on the stack, a store's address can't be put below it
 	auto dst = statement.dst->GetSymbol().get();
-	PullTemporary(dst);
+	PullLocal(dst);
 }
 
 void CCodeGen_Wasm::Emit_ExternJmp(const STATEMENT& statement)
@@ -1149,11 +1147,42 @@ void CCodeGen_Wasm::Emit_ExternJmp(const STATEMENT& statement)
 	auto sigIdx = sigIdxIterator->second;
 
 	m_functionStream.Write8(Wasm::INST_I32_CONST);
-	CWasmModuleBuilder::WriteULeb128(m_functionStream, fctInfo->id);
+	CWasmModuleBuilder::WriteSLeb128(m_functionStream, fctInfo->id);
 
 	m_functionStream.Write8(Wasm::INST_CALL_INDIRECT);
 	m_functionStream.Write8(sigIdx); //Signature index
 	m_functionStream.Write8(0x00);   //Table index
+}
+
+void CCodeGen_Wasm::Emit_ExternJmpDynamic(const STATEMENT& statement)
+{
+	//The destination is in one of the function's link slots (see CMemoryFunction).
+	//The handler gets the slot's index instead of an offset in the code.
+	uint32 slot = m_linkSlotCount++;
+
+	auto src1 = statement.src1->GetSymbol().get();
+	assert(src1->m_type == SYM_CONSTANTPTR);
+	if(m_externalSymbolReferencedHandler)
+	{
+		m_externalSymbolReferencedHandler(src1->GetConstantPtr(), slot, SYMBOL_REF_TYPE::NATIVE_POINTER);
+	}
+
+	//This has to be a tail call, or the stack would grow with every jump.
+	//Without them, return to the caller, who has to find where to go next.
+	if(!SupportsTailCalls()) return;
+
+	PushContext();
+
+	m_functionStream.Write8(Wasm::INST_GLOBAL_GET);
+	m_functionStream.Write8(0x00);
+	m_functionStream.Write8(Wasm::INST_I32_LOAD);
+	m_functionStream.Write8(0x02);
+	CWasmModuleBuilder::WriteULeb128(m_functionStream, slot * 4);
+
+	//The destination has the same signature as this function
+	m_functionStream.Write8(Wasm::INST_RETURN_CALL_INDIRECT);
+	m_functionStream.Write8(m_signatures.at("vi"));
+	m_functionStream.Write8(0x00); //Table index
 }
 
 void CCodeGen_Wasm::Emit_Jmp(const STATEMENT& statement)
@@ -1362,7 +1391,7 @@ void CCodeGen_Wasm::Emit_ExtLow64VarMem64(const STATEMENT& statement)
 
 	PrepareSymbolDef(dst);
 
-	uint32 localIdx = GetTemporaryLocation(src1);
+	uint32 localIdx = GetLocalIndex(src1);
 
 	m_functionStream.Write8(Wasm::INST_LOCAL_GET);
 	CWasmModuleBuilder::WriteULeb128(m_functionStream, localIdx);
@@ -1379,7 +1408,7 @@ void CCodeGen_Wasm::Emit_ExtHigh64VarMem64(const STATEMENT& statement)
 
 	PrepareSymbolDef(dst);
 
-	uint32 localIdx = GetTemporaryLocation(src1);
+	uint32 localIdx = GetLocalIndex(src1);
 
 	m_functionStream.Write8(Wasm::INST_LOCAL_GET);
 	CWasmModuleBuilder::WriteULeb128(m_functionStream, localIdx);

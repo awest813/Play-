@@ -3,6 +3,9 @@
 #include <fenv.h>
 #include "DefaultAppConfig.h"
 #include "FpUtils.h"
+#ifdef __EMSCRIPTEN__
+#include "WasmFunctions.h"
+#endif
 #include "AccurateAddTest.h"
 #include "AddTest.h"
 #include "BranchTest.h"
@@ -70,6 +73,9 @@ int main(int argc, const char** argv)
 {
 	fesetround(FE_TOWARDZERO);
 	FpUtils::SetDenormalHandlingMode();
+#ifdef __EMSCRIPTEN__
+	WasmFunctions::Register();
+#endif
 
 	auto virtualMachine = std::make_unique<CTestVm>();
 

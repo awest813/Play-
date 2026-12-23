@@ -62,6 +62,157 @@ void CCodeGen_Wasm::Emit_Md_MemMemMem(const STATEMENT& statement)
 	CommitSymbol(dst);
 }
 
+//Pushes elements 2 and 3 of a vector as elements 0 and 1
+void CCodeGen_Wasm::MdPushHighHalf(CSymbol* symbol)
+{
+	static const uint8 shufflePattern[0x10] = {8, 9, 10, 11, 12, 13, 14, 15, 8, 9, 10, 11, 12, 13, 14, 15};
+
+	PrepareSymbolUse(symbol);
+	PrepareSymbolUse(symbol);
+	m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+	m_functionStream.Write8(Wasm::INST_I8x16_SHUFFLE);
+	m_functionStream.Write(shufflePattern, 0x10);
+}
+
+template <typename ValueType>
+void CCodeGen_Wasm::MdPushConstant(ValueType value)
+{
+	m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+	m_functionStream.Write8(Wasm::INST_V128_CONST);
+	for(uint32 i = 0; i < (0x10 / sizeof(ValueType)); i++)
+	{
+		m_functionStream.Write(&value, sizeof(ValueType));
+	}
+}
+
+//Same as DemoteTruncated, for a f64x2
+void CCodeGen_Wasm::MdDemoteTruncated()
+{
+	MdPushConstant<uint64>(~0ULL << 29);
+	m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+	m_functionStream.Write8(Wasm::INST_V128_AND);
+	m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+	m_functionStream.Write8(Wasm::INST_F32x4_DEMOTE_F64x2_ZERO);
+}
+
+static const uint8 g_mergeLowHalvesShuffle[0x10] = {0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23};
+
+template <uint32 OP32, uint32 OP64>
+void CCodeGen_Wasm::Emit_Md_Arithmetic(const STATEMENT& statement)
+{
+	auto dst = statement.dst->GetSymbol().get();
+	auto src1 = statement.src1->GetSymbol().get();
+	auto src2 = statement.src2->GetSymbol().get();
+
+	PrepareSymbolDef(dst);
+
+	if(IsVectorTruncating())
+	{
+		const auto pushSource =
+		    [this](CSymbol* symbol, uint32 half) {
+			    if(half == 0)
+			    {
+				    PrepareSymbolUse(symbol);
+			    }
+			    else
+			    {
+				    MdPushHighHalf(symbol);
+			    }
+			    m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+			    m_functionStream.Write8(Wasm::INST_F64x2_PROMOTE_LOW_F32x4);
+		    };
+
+		for(uint32 half = 0; half < 2; half++)
+		{
+			pushSource(src1, half);
+			pushSource(src2, half);
+			m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+			CWasmModuleBuilder::WriteULeb128(m_functionStream, OP64);
+			MdDemoteTruncated();
+		}
+
+		m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+		m_functionStream.Write8(Wasm::INST_I8x16_SHUFFLE);
+		m_functionStream.Write(g_mergeLowHalvesShuffle, 0x10);
+	}
+	else
+	{
+		PrepareSymbolUse(src1);
+		PrepareSymbolUse(src2);
+		m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+		CWasmModuleBuilder::WriteULeb128(m_functionStream, OP32);
+	}
+
+	MdFlushDenormals();
+
+	CommitSymbol(dst);
+}
+
+void CCodeGen_Wasm::Emit_Md_ToSingleI32(const STATEMENT& statement)
+{
+	auto dst = statement.dst->GetSymbol().get();
+	auto src1 = statement.src1->GetSymbol().get();
+
+	PrepareSymbolDef(dst);
+
+	if(IsVectorTruncating())
+	{
+		for(uint32 half = 0; half < 2; half++)
+		{
+			if(half == 0)
+			{
+				PrepareSymbolUse(src1);
+			}
+			else
+			{
+				MdPushHighHalf(src1);
+			}
+			m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+			CWasmModuleBuilder::WriteULeb128(m_functionStream, Wasm::INST_F64x2_CONVERT_LOW_I32x4_S);
+			MdDemoteTruncated();
+		}
+
+		m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+		m_functionStream.Write8(Wasm::INST_I8x16_SHUFFLE);
+		m_functionStream.Write(g_mergeLowHalvesShuffle, 0x10);
+	}
+	else
+	{
+		PrepareSymbolUse(src1);
+		m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+		CWasmModuleBuilder::WriteULeb128(m_functionStream, Wasm::INST_F32x4_CONVERT_I32x4_S);
+	}
+
+	CommitSymbol(dst);
+}
+
+//Same as FlushDenormal, for every element of a vector
+void CCodeGen_Wasm::MdFlushDenormals()
+{
+	CSymbol scratch(SYM_REGISTER128, SCRATCH_REGISTER, 0);
+	auto scratchIdx = GetLocalIndex(&scratch);
+
+	m_functionStream.Write8(Wasm::INST_LOCAL_TEE);
+	CWasmModuleBuilder::WriteULeb128(m_functionStream, scratchIdx);
+	PushLocal(&scratch);
+
+	//The exponent is 0 for zeros and denormals
+	MdPushConstant<uint32>(0x7F800000);
+	m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+	m_functionStream.Write8(Wasm::INST_V128_AND);
+	MdPushConstant<uint32>(0);
+	m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+	m_functionStream.Write8(Wasm::INST_I32x4_EQ);
+
+	//Remove everything but the sign: 0xFFFFFFFF >> 1 = 0x7FFFFFFF
+	m_functionStream.Write8(Wasm::INST_I32_CONST);
+	m_functionStream.Write8(1);
+	m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+	CWasmModuleBuilder::WriteULeb128(m_functionStream, Wasm::INST_I32x4_SHR_U);
+	m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+	m_functionStream.Write8(Wasm::INST_V128_ANDNOT);
+}
+
 template <uint32 OP>
 void CCodeGen_Wasm::Emit_Md_Shift_MemMemCst(const STATEMENT& statement)
 {
@@ -95,36 +246,6 @@ void CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev(const STATEMENT& statement)
 	m_functionStream.Write(SHUFFLE_PATTERN, 0x10);
 
 	CommitSymbol(dst);
-}
-
-void CCodeGen_Wasm::PushRelative128(CSymbol* symbol)
-{
-	PushRelativeAddress(symbol);
-
-	m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
-	m_functionStream.Write8(Wasm::INST_V128_LOAD);
-	m_functionStream.Write8(0x04);
-	m_functionStream.Write8(0x00);
-}
-
-void CCodeGen_Wasm::PushTemporary128(CSymbol* symbol)
-{
-	assert(symbol->m_type == SYM_TEMPORARY128);
-
-	uint32 localIdx = GetTemporaryLocation(symbol);
-
-	m_functionStream.Write8(Wasm::INST_LOCAL_GET);
-	CWasmModuleBuilder::WriteULeb128(m_functionStream, localIdx);
-}
-
-void CCodeGen_Wasm::PullTemporary128(CSymbol* symbol)
-{
-	assert(symbol->m_type == SYM_TEMPORARY128);
-
-	uint32 localIdx = GetTemporaryLocation(symbol);
-
-	m_functionStream.Write8(Wasm::INST_LOCAL_SET);
-	CWasmModuleBuilder::WriteULeb128(m_functionStream, localIdx);
 }
 
 void CCodeGen_Wasm::Emit_Md_Mov_MemMem(const STATEMENT& statement)
@@ -816,7 +937,7 @@ void CCodeGen_Wasm::Emit_Md_Srl256_MemMemVar(const STATEMENT& statement)
 	auto src1 = statement.src1->GetSymbol().get();
 	auto src2 = statement.src2->GetSymbol().get();
 
-	auto localIdx = GetTemporaryLocation(src1);
+	auto localIdx = GetLocalIndex(src1);
 
 	PrepareSymbolDef(dst);
 
@@ -882,7 +1003,7 @@ void CCodeGen_Wasm::Emit_Md_Srl256_MemMemCst(const STATEMENT& statement)
 	auto src1 = statement.src1->GetSymbol().get();
 	auto src2 = statement.src2->GetSymbol().get();
 
-	auto localIdx = GetTemporaryLocation(src1);
+	auto localIdx = GetLocalIndex(src1);
 	auto byteShiftAmount = (src2->m_valueLow & 0x7F) / 8;
 
 	uint8 shufflePattern[0x10] = {};
@@ -912,7 +1033,7 @@ void CCodeGen_Wasm::Emit_MergeTo256_MemMemMem(const STATEMENT& statement)
 	auto src1 = statement.src1->GetSymbol().get();
 	auto src2 = statement.src2->GetSymbol().get();
 
-	auto localIdx = GetTemporaryLocation(dst);
+	auto localIdx = GetLocalIndex(dst);
 
 	PrepareSymbolUse(src1);
 	PrepareSymbolUse(src2);
@@ -927,107 +1048,107 @@ void CCodeGen_Wasm::Emit_MergeTo256_MemMemMem(const STATEMENT& statement)
 // clang-format off
 CCodeGen_Wasm::CONSTMATCHER CCodeGen_Wasm::g_mdConstMatchers[] =
 {
-	{ OP_MOV,            MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Mov_MemMem                            },
+	{ OP_MOV,            MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Mov_MemMem                            },
 
-	{ OP_MD_ADD_B,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_ADD>       },
-	{ OP_MD_ADD_H,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_ADD>       },
-	{ OP_MD_ADD_W,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I32x4_ADD>       },
+	{ OP_MD_ADD_B,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_ADD>       },
+	{ OP_MD_ADD_H,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_ADD>       },
+	{ OP_MD_ADD_W,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I32x4_ADD>       },
 
-	{ OP_MD_ADDSS_B,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_ADD_SAT_S> },
-	{ OP_MD_ADDSS_H,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_ADD_SAT_S> },
-	{ OP_MD_ADDSS_W,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_AddSSW_MemMemMem                      },
+	{ OP_MD_ADDSS_B,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_ADD_SAT_S> },
+	{ OP_MD_ADDSS_H,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_ADD_SAT_S> },
+	{ OP_MD_ADDSS_W,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_AddSSW_MemMemMem                      },
 
-	{ OP_MD_ADDUS_B,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_ADD_SAT_U> },
-	{ OP_MD_ADDUS_H,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_ADD_SAT_U> },
-	{ OP_MD_ADDUS_W,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_AddUSW_MemMemMem                      },
+	{ OP_MD_ADDUS_B,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_ADD_SAT_U> },
+	{ OP_MD_ADDUS_H,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_ADD_SAT_U> },
+	{ OP_MD_ADDUS_W,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_AddUSW_MemMemMem                      },
 
-	{ OP_MD_SUB_B,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_SUB>       },
-	{ OP_MD_SUB_H,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_SUB>       },
-	{ OP_MD_SUB_W,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I32x4_SUB>       },
+	{ OP_MD_SUB_B,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_SUB>       },
+	{ OP_MD_SUB_H,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_SUB>       },
+	{ OP_MD_SUB_W,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I32x4_SUB>       },
 
-	{ OP_MD_SUBSS_B,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_SUB_SAT_S> },
-	{ OP_MD_SUBSS_H,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_SUB_SAT_S> },
-	{ OP_MD_SUBSS_W,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_SubSSW_MemMemMem                      },
+	{ OP_MD_SUBSS_B,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_SUB_SAT_S> },
+	{ OP_MD_SUBSS_H,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_SUB_SAT_S> },
+	{ OP_MD_SUBSS_W,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_SubSSW_MemMemMem                      },
 
-	{ OP_MD_SUBUS_B,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_SUB_SAT_U> },
-	{ OP_MD_SUBUS_H,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_SUB_SAT_U> },
-	{ OP_MD_SUBUS_W,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_SubUSW_MemMemMem                      },
+	{ OP_MD_SUBUS_B,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_SUB_SAT_U> },
+	{ OP_MD_SUBUS_H,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_SUB_SAT_U> },
+	{ OP_MD_SUBUS_W,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_SubUSW_MemMemMem                      },
 
 	{ OP_MD_CLAMP_S,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_ClampS_MemMem                         },
 
-	{ OP_MD_CMPEQ_B,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_EQ>        },
-	{ OP_MD_CMPEQ_H,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_EQ>        },
-	{ OP_MD_CMPEQ_W,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I32x4_EQ>        },
+	{ OP_MD_CMPEQ_B,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_EQ>        },
+	{ OP_MD_CMPEQ_H,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_EQ>        },
+	{ OP_MD_CMPEQ_W,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I32x4_EQ>        },
 
-	{ OP_MD_CMPGT_B,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_GT_S>      },
-	{ OP_MD_CMPGT_H,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_GT_S>      },
-	{ OP_MD_CMPGT_W,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I32x4_GT_S>      },
+	{ OP_MD_CMPGT_B,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I8x16_GT_S>      },
+	{ OP_MD_CMPGT_H,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_GT_S>      },
+	{ OP_MD_CMPGT_W,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I32x4_GT_S>      },
 
-	{ OP_MD_MIN_H,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_MIN_S>     },
-	{ OP_MD_MIN_W,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I32x4_MIN_S>     },
+	{ OP_MD_MIN_H,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_MIN_S>     },
+	{ OP_MD_MIN_W,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I32x4_MIN_S>     },
 
-	{ OP_MD_MAX_H,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_MAX_S>     },
-	{ OP_MD_MAX_W,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I32x4_MAX_S>     },
+	{ OP_MD_MAX_H,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I16x8_MAX_S>     },
+	{ OP_MD_MAX_W,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_I32x4_MAX_S>     },
 
-	{ OP_MD_ADD_S,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_F32x4_ADD>       },
-	{ OP_MD_SUB_S,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_F32x4_SUB>       },
-	{ OP_MD_MUL_S,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_F32x4_MUL>       },
-	{ OP_MD_DIV_S,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_F32x4_DIV>       },
+	{ OP_MD_ADD_S,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Arithmetic<Wasm::INST_F32x4_ADD, Wasm::INST_F64x2_ADD> },
+	{ OP_MD_SUB_S,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Arithmetic<Wasm::INST_F32x4_SUB, Wasm::INST_F64x2_SUB> },
+	{ OP_MD_MUL_S,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Arithmetic<Wasm::INST_F32x4_MUL, Wasm::INST_F64x2_MUL> },
+	{ OP_MD_DIV_S,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Arithmetic<Wasm::INST_F32x4_DIV, Wasm::INST_F64x2_DIV> },
 
-	{ OP_MD_ABS_S,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMem<Wasm::INST_F32x4_ABS>          },
-	{ OP_MD_NEG_S,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMem<Wasm::INST_F32x4_NEG>          },
-	{ OP_MD_MIN_S,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_F32x4_MIN>       },
-	{ OP_MD_MAX_S,       MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_F32x4_MAX>       },
+	{ OP_MD_ABS_S,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMem<Wasm::INST_F32x4_ABS>          },
+	{ OP_MD_NEG_S,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMem<Wasm::INST_F32x4_NEG>          },
+	{ OP_MD_MIN_S,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_F32x4_MIN>       },
+	{ OP_MD_MAX_S,       MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_F32x4_MAX>       },
 
-	{ OP_MD_CMPLT_S,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_F32x4_LT>        },
-	{ OP_MD_CMPGT_S,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_F32x4_GT>        },
+	{ OP_MD_CMPLT_S,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_F32x4_LT>        },
+	{ OP_MD_CMPGT_S,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_F32x4_GT>        },
 
-	{ OP_MD_AND,         MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_V128_AND>        },
-	{ OP_MD_BITSELECT,   MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_MEMORY128,&CCodeGen_Wasm::Emit_Md_BitSelect_MemMemMemMem                },
-	{ OP_MD_OR,          MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_V128_OR>         },
-	{ OP_MD_XOR,         MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_V128_XOR>        },
-	{ OP_MD_NOT,         MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMem<Wasm::INST_V128_NOT>           },
+	{ OP_MD_AND,         MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_V128_AND>        },
+	{ OP_MD_BITSELECT,   MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_VARIABLE128,&CCodeGen_Wasm::Emit_Md_BitSelect_MemMemMemMem                },
+	{ OP_MD_OR,          MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_V128_OR>         },
+	{ OP_MD_XOR,         MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMemMem<Wasm::INST_V128_XOR>        },
+	{ OP_MD_NOT,         MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMem<Wasm::INST_V128_NOT>           },
 
-	{ OP_MD_SLLH,        MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Shift_MemMemCst<Wasm::INST_I16x8_SHL> },
-	{ OP_MD_SLLW,        MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Shift_MemMemCst<Wasm::INST_I32x4_SHL> },
+	{ OP_MD_SLLH,        MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Shift_MemMemCst<Wasm::INST_I16x8_SHL> },
+	{ OP_MD_SLLW,        MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Shift_MemMemCst<Wasm::INST_I32x4_SHL> },
 
-	{ OP_MD_SRLH,        MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Shift_MemMemCst<Wasm::INST_I16x8_SHR_U> },
-	{ OP_MD_SRLW,        MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Shift_MemMemCst<Wasm::INST_I32x4_SHR_U> },
+	{ OP_MD_SRLH,        MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Shift_MemMemCst<Wasm::INST_I16x8_SHR_U> },
+	{ OP_MD_SRLW,        MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Shift_MemMemCst<Wasm::INST_I32x4_SHR_U> },
 
-	{ OP_MD_SRAH,        MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Shift_MemMemCst<Wasm::INST_I16x8_SHR_S> },
-	{ OP_MD_SRAW,        MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Shift_MemMemCst<Wasm::INST_I32x4_SHR_S> },
+	{ OP_MD_SRAH,        MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Shift_MemMemCst<Wasm::INST_I16x8_SHR_S> },
+	{ OP_MD_SRAW,        MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Shift_MemMemCst<Wasm::INST_I32x4_SHR_S> },
 
-	{ OP_MD_MAKECLIP,    MATCH_MEMORY,         MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_MEMORY128,&CCodeGen_Wasm::Emit_Md_MakeClip_MemMemMemMem                   },
-	{ OP_MD_MAKESZ,      MATCH_MEMORY,         MATCH_MEMORY128,      MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MakeSz_MemMem                           },
+	{ OP_MD_MAKECLIP,    MATCH_VARIABLE,       MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_VARIABLE128,&CCodeGen_Wasm::Emit_Md_MakeClip_MemMemMemMem                   },
+	{ OP_MD_MAKESZ,      MATCH_VARIABLE,       MATCH_VARIABLE128,    MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MakeSz_MemMem                           },
 
-	{ OP_MD_TOSINGLE_I32,       MATCH_MEMORY128,    MATCH_MEMORY128,    MATCH_NIL,        MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMem<Wasm::INST_F32x4_CONVERT_I32x4_S>   },
-	{ OP_MD_TOINT32_TRUNC_S,    MATCH_MEMORY128,    MATCH_MEMORY128,    MATCH_NIL,        MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMem<Wasm::INST_I32x4_TRUNC_SAT_F32x4_S> },
+	{ OP_MD_TOSINGLE_I32,       MATCH_VARIABLE128,  MATCH_VARIABLE128,  MATCH_NIL,        MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_ToSingleI32                               },
+	{ OP_MD_TOINT32_TRUNC_S,    MATCH_VARIABLE128,  MATCH_VARIABLE128,  MATCH_NIL,        MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MemMem<Wasm::INST_I32x4_TRUNC_SAT_F32x4_S> },
 
-	{ OP_LOADFROMREF,    MATCH_MEMORY128,      MATCH_MEM_REF,        MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_LoadFromRef_MemMem                    },
-	{ OP_LOADFROMREF,    MATCH_MEMORY128,      MATCH_MEM_REF,        MATCH_ANY32,         MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_LoadFromRef_MemMemAny                 },
+	{ OP_LOADFROMREF,    MATCH_VARIABLE128,    MATCH_VAR_REF,        MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_LoadFromRef_MemMem                    },
+	{ OP_LOADFROMREF,    MATCH_VARIABLE128,    MATCH_VAR_REF,        MATCH_ANY32,         MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_LoadFromRef_MemMemAny                 },
 
-	{ OP_STOREATREF,     MATCH_NIL,            MATCH_MEM_REF,        MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_StoreAtRef_MemMem                     },
-	{ OP_STOREATREF,     MATCH_NIL,            MATCH_MEM_REF,        MATCH_ANY32,         MATCH_MEMORY128,&CCodeGen_Wasm::Emit_Md_StoreAtRef_MemAnyMem                  },
+	{ OP_STOREATREF,     MATCH_NIL,            MATCH_VAR_REF,        MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_StoreAtRef_MemMem                     },
+	{ OP_STOREATREF,     MATCH_NIL,            MATCH_VAR_REF,        MATCH_ANY32,         MATCH_VARIABLE128,&CCodeGen_Wasm::Emit_Md_StoreAtRef_MemAnyMem                  },
 
 	{ OP_MD_LOADFROMREF_MASKED, MATCH_VARIABLE128,    MATCH_VAR_REF,    MATCH_ANY32,      MATCH_VARIABLE128, &CCodeGen_Wasm::Emit_Md_LoadFromRefMasked_MemMemAnyMem     },
 	{ OP_MD_STOREATREF_MASKED,  MATCH_NIL,            MATCH_VAR_REF,    MATCH_ANY32,      MATCH_VARIABLE128, &CCodeGen_Wasm::Emit_Md_StoreAtRefMasked_MemAnyMem         },
 
-	{ OP_MD_MOV_MASKED,  MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MovMasked_MemMemMem                   },
+	{ OP_MD_MOV_MASKED,  MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_MovMasked_MemMemMem                   },
 
-	{ OP_MD_EXPAND_W,    MATCH_MEMORY128,      MATCH_MEMORY,         MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_ExpandW_MemAny                        },
-	{ OP_MD_EXPAND_W,    MATCH_MEMORY128,      MATCH_CONSTANT,       MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_ExpandW_MemAny                        },
-	{ OP_MD_EXPAND_W,    MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_ExpandW_MemMemCst                     },
+	{ OP_MD_EXPAND_W,    MATCH_VARIABLE128,    MATCH_VARIABLE,       MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_ExpandW_MemAny                        },
+	{ OP_MD_EXPAND_W,    MATCH_VARIABLE128,    MATCH_CONSTANT,       MATCH_NIL,           MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_ExpandW_MemAny                        },
+	{ OP_MD_EXPAND_W,    MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_ExpandW_MemMemCst                     },
 
-	{ OP_MD_PACK_HB,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_packHBShuffle>  },
-	{ OP_MD_PACK_WH,     MATCH_MEMORY128,      MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_packWHShuffle>  },
+	{ OP_MD_PACK_HB,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_packHBShuffle>  },
+	{ OP_MD_PACK_WH,     MATCH_VARIABLE128,    MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_packWHShuffle>  },
 
-	{ OP_MD_UNPACK_LOWER_BH, MATCH_MEMORY128,  MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_unpackLowerBHShuffle> },
-	{ OP_MD_UNPACK_LOWER_HW, MATCH_MEMORY128,  MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_unpackLowerHWShuffle> },
-	{ OP_MD_UNPACK_LOWER_WD, MATCH_MEMORY128,  MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_unpackLowerWDShuffle> },
+	{ OP_MD_UNPACK_LOWER_BH, MATCH_VARIABLE128,MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_unpackLowerBHShuffle> },
+	{ OP_MD_UNPACK_LOWER_HW, MATCH_VARIABLE128,MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_unpackLowerHWShuffle> },
+	{ OP_MD_UNPACK_LOWER_WD, MATCH_VARIABLE128,MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_unpackLowerWDShuffle> },
 
-	{ OP_MD_UNPACK_UPPER_BH, MATCH_MEMORY128,  MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_unpackUpperBHShuffle> },
-	{ OP_MD_UNPACK_UPPER_HW, MATCH_MEMORY128,  MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_unpackUpperHWShuffle> },
-	{ OP_MD_UNPACK_UPPER_WD, MATCH_MEMORY128,  MATCH_MEMORY128,      MATCH_MEMORY128,     MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_unpackUpperWDShuffle> },
+	{ OP_MD_UNPACK_UPPER_BH, MATCH_VARIABLE128,MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_unpackUpperBHShuffle> },
+	{ OP_MD_UNPACK_UPPER_HW, MATCH_VARIABLE128,MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_unpackUpperHWShuffle> },
+	{ OP_MD_UNPACK_UPPER_WD, MATCH_VARIABLE128,MATCH_VARIABLE128,    MATCH_VARIABLE128,   MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Unpack_MemMemMemRev<g_unpackUpperWDShuffle> },
 
 	{ OP_MD_SRL256,      MATCH_VARIABLE128,    MATCH_MEMORY256,      MATCH_VARIABLE,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Srl256_MemMemVar                      },
 	{ OP_MD_SRL256,      MATCH_VARIABLE128,    MATCH_MEMORY256,      MATCH_CONSTANT,      MATCH_NIL,      &CCodeGen_Wasm::Emit_Md_Srl256_MemMemCst                      },

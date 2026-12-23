@@ -41,9 +41,7 @@
 #include "android/JavaVM.h"
 #endif
 #ifdef __EMSCRIPTEN__
-#include "Jitter_CodeGen_Wasm.h"
-#include "MemoryUtils.h"
-#include "BasicBlock.h"
+#include "WasmFunctions.h"
 #endif
 
 #define LOG_NAME ("ps2vm")
@@ -487,76 +485,10 @@ void CPS2VM::ValidateThreadContext()
 	assert(vmThreadId == std::thread::id() || currThreadId == vmThreadId);
 }
 
-#ifdef __EMSCRIPTEN__
-extern "C" uint32 LWL_Proxy(uint32, uint32, CMIPS*);
-extern "C" uint32 LWR_Proxy(uint32, uint32, CMIPS*);
-extern "C" uint64 LDL_Proxy(uint32, uint64, CMIPS*);
-extern "C" uint64 LDR_Proxy(uint32, uint64, CMIPS*);
-extern "C" uint64 LWR64_Proxy(uint32, uint64, CMIPS*);
-extern "C" void SWL_Proxy(uint32, uint32, CMIPS*);
-extern "C" void SWR_Proxy(uint32, uint32, CMIPS*);
-extern "C" void SDL_Proxy(uint32, uint64, CMIPS*);
-extern "C" void SDR_Proxy(uint32, uint64, CMIPS*);
-extern "C" uint32 Ps2Float_AddProxy(uint32, uint32);
-extern "C" uint32 Ps2Float_DivProxy(uint32, uint32);
-extern "C" uint32 Fpu_AddProxy(uint32, uint32, CMIPS*);
-extern "C" void COP_SCU_SyncPerfCountersProxy(CMIPS*);
-extern "C" uint32 Fpu_MulProxy(uint32, uint32, CMIPS*);
-extern "C" uint32 Fpu_MulAddProxy(uint32, uint32, uint32, CMIPS*);
-extern "C" uint32 Ps2Float_SqrtProxy(uint32);
-extern "C" uint32 Ps2Float_RsqrtProxy(uint32, uint32);
-extern "C" uint32 VuEfu_ComputeProxy(CMIPS*, uint32, uint32, uint32);
-
-//Generated WebAssembly code calls these by name. The web host exports them
-//(EXPORTED_FUNCTIONS in ui_js/CMakeLists.txt).
-static void RegisterWasmFunctions()
-{
-	static const struct
-	{
-		uintptr_t function;
-		const char* name;
-		const char* signature;
-	} functions[] =
-	    {
-	        {reinterpret_cast<uintptr_t>(&EmptyBlockHandler), "_EmptyBlockHandler", "vi"},
-	        {reinterpret_cast<uintptr_t>(&MemoryUtils_GetByteProxy), "_MemoryUtils_GetByteProxy", "iii"},
-	        {reinterpret_cast<uintptr_t>(&MemoryUtils_GetHalfProxy), "_MemoryUtils_GetHalfProxy", "iii"},
-	        {reinterpret_cast<uintptr_t>(&MemoryUtils_GetWordProxy), "_MemoryUtils_GetWordProxy", "iii"},
-	        {reinterpret_cast<uintptr_t>(&MemoryUtils_GetDoubleProxy), "_MemoryUtils_GetDoubleProxy", "jii"},
-	        {reinterpret_cast<uintptr_t>(&MemoryUtils_SetByteProxy), "_MemoryUtils_SetByteProxy", "viii"},
-	        {reinterpret_cast<uintptr_t>(&MemoryUtils_SetHalfProxy), "_MemoryUtils_SetHalfProxy", "viii"},
-	        {reinterpret_cast<uintptr_t>(&MemoryUtils_SetWordProxy), "_MemoryUtils_SetWordProxy", "viii"},
-	        {reinterpret_cast<uintptr_t>(&MemoryUtils_SetDoubleProxy), "_MemoryUtils_SetDoubleProxy", "viji"},
-	        {reinterpret_cast<uintptr_t>(&LWL_Proxy), "_LWL_Proxy", "iiii"},
-	        {reinterpret_cast<uintptr_t>(&LWR_Proxy), "_LWR_Proxy", "iiii"},
-	        {reinterpret_cast<uintptr_t>(&LDL_Proxy), "_LDL_Proxy", "jiji"},
-	        {reinterpret_cast<uintptr_t>(&LDR_Proxy), "_LDR_Proxy", "jiji"},
-	        {reinterpret_cast<uintptr_t>(&LWR64_Proxy), "_LWR64_Proxy", "jiji"},
-	        {reinterpret_cast<uintptr_t>(&SWL_Proxy), "_SWL_Proxy", "viii"},
-	        {reinterpret_cast<uintptr_t>(&SWR_Proxy), "_SWR_Proxy", "viii"},
-	        {reinterpret_cast<uintptr_t>(&SDL_Proxy), "_SDL_Proxy", "viji"},
-	        {reinterpret_cast<uintptr_t>(&SDR_Proxy), "_SDR_Proxy", "viji"},
-	        {reinterpret_cast<uintptr_t>(&Ps2Float_AddProxy), "_Ps2Float_AddProxy", "iii"},
-	        {reinterpret_cast<uintptr_t>(&Ps2Float_DivProxy), "_Ps2Float_DivProxy", "iii"},
-	        {reinterpret_cast<uintptr_t>(&Fpu_AddProxy), "_Fpu_AddProxy", "iiii"},
-	        {reinterpret_cast<uintptr_t>(&Fpu_MulProxy), "_Fpu_MulProxy", "iiii"},
-	        {reinterpret_cast<uintptr_t>(&Fpu_MulAddProxy), "_Fpu_MulAddProxy", "iiiii"},
-	        {reinterpret_cast<uintptr_t>(&Ps2Float_SqrtProxy), "_Ps2Float_SqrtProxy", "ii"},
-	        {reinterpret_cast<uintptr_t>(&Ps2Float_RsqrtProxy), "_Ps2Float_RsqrtProxy", "iii"},
-	        {reinterpret_cast<uintptr_t>(&VuEfu_ComputeProxy), "_VuEfu_ComputeProxy", "iiiii"},
-	        {reinterpret_cast<uintptr_t>(&COP_SCU_SyncPerfCountersProxy), "_COP_SCU_SyncPerfCountersProxy", "vi"},
-	    };
-	for(const auto& function : functions)
-	{
-		Jitter::CWasmFunctionRegistry::RegisterFunction(function.function, function.name, function.signature);
-	}
-}
-#endif
-
 void CPS2VM::CreateVM()
 {
 #ifdef __EMSCRIPTEN__
-	RegisterWasmFunctions();
+	WasmFunctions::Register();
 #endif
 	m_iop = std::make_unique<Iop::CSubSystem>(true);
 	auto iopOs = dynamic_cast<CIopBios*>(m_iop->m_bios.get());

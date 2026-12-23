@@ -105,6 +105,30 @@ For scale: a 640×448 picture is 1,120 macroblocks, so before this change a
 30 fps movie cost about 1 billion host instructions per second on the EE
 thread, and now about half that.
 
+## The web version
+
+Frames per second of `tests/bench` in headless Chromium, from 12 seconds after
+the program starts. Each number is the range of the medians of two runs, done
+in turns on the same shared machine. The native column is `playbench` there.
+
+| Benchmark | Before | After | Native |
+|---|---:|---:|---:|
+| `ee_int` | 50-54 | 82-84 | 84 |
+| `ee_fpu` | 26-30 | 65-74 | 120 |
+| `vu0_macro` | 62 | 64-75 | 78 |
+| `vu1_xform` | 64-70 | 65-72 | 309 |
+
+- The change keeps registers in WebAssembly locals, calls helpers without going
+  through JavaScript, and links blocks with tail calls (see
+  [WEB.md](WEB.md)). Without tail calls, `ee_int` stays at about 56.
+- `ee_fpu` got slower as it ran, because its particles' values became
+  denormals, which are slow on the host. They're now turned into zeros.
+- `vu1_xform` draws with a software GPU here, which is what it waits for. The
+  native number doesn't draw.
+- Truncating every vector operation halved `vu0_macro` (73 to 37), so that's
+  only done where exact additions are asked for. Scalar truncation costs about
+  5% on `ee_fpu`.
+
 ## Real games
 
 Commercial games can't be part of the public suite. To measure one, keep its

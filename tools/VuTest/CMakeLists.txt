@@ -79,6 +79,17 @@ add_executable(VuTest
 	VuAssembler.h
 )
 target_link_libraries(VuTest PlayCore)
+if(EMSCRIPTEN)
+	target_link_options(VuTest PRIVATE
+		"--bind"
+		"-sENVIRONMENT=node,worker"
+		"-sALLOW_TABLE_GROWTH"
+		"-sALLOW_MEMORY_GROWTH"
+		"-sMAXIMUM_MEMORY=1073741824"
+		"-sWASM_BIGINT"
+		"-sEXIT_RUNTIME"
+	)
+endif()
 add_test(NAME VuTest
 	COMMAND VuTest
 )

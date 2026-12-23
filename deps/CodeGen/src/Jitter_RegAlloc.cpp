@@ -218,6 +218,7 @@ void CJitter::AssociateSymbolsToRegisters(SymbolRegAllocInfo& symbolRegAllocs) c
 		const auto& symbolRegAlloc(symbolRegAllocPair.second);
 		if(!isRegisterAllocatable(symbol->m_type)) continue;
 		if(symbolRegAlloc.aliased) continue;
+		if(symbol->IsTemporary() && m_codeGen->HoldsTemporariesInRegisters()) continue;
 		sortedSymbols.push_back(&symbolRegAllocPair);
 	}
 	sortedSymbols.sort(

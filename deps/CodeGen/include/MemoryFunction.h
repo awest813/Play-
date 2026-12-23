@@ -4,6 +4,7 @@
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/bind.h>
+#include <memory>
 #endif
 
 class CMemoryFunction
@@ -31,6 +32,17 @@ public:
 
 	CMemoryFunction CreateInstance();
 
+#if defined(__EMSCRIPTEN__)
+	//WebAssembly code can't be patched. Jumps with a destination that can change
+	//read it from these slots instead. Every instance has its own.
+	enum
+	{
+		MAX_LINK_SLOTS = 2,
+	};
+
+	void SetLinkSlot(uint32 slot, uintptr_t function);
+#endif
+
 private:
 	void ClearCache();
 	void Reset();
@@ -38,6 +50,9 @@ private:
 	void* m_code;
 	size_t m_size;
 #if defined(__EMSCRIPTEN__)
+	void CreateWasmFunction();
+
 	emscripten::val m_wasmModule;
+	std::unique_ptr<uint32[]> m_linkSlots;
 #endif
 };

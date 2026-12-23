@@ -149,12 +149,16 @@ set(CodeGenTest_SRC
 	tests/FpClampTest.h
 	tests/FpIntMixTest.cpp
 	tests/FpIntMixTest.h
+	tests/FpDenormalTest.cpp
+	tests/FpDenormalTest.h
 	tests/FpRoundModeTest.cpp
 	tests/FpRoundModeTest.h
 	tests/FpSingleTest.cpp
 	tests/FpSingleTest.h
 	tests/GotoTest.cpp
 	tests/GotoTest.h
+	tests/FpTruncateTest.cpp
+	tests/FpTruncateTest.h
 	tests/HugeJumpTest.cpp
 	tests/HugeJumpTest.h
 	tests/HugeJumpTestLiteral.cpp
@@ -253,7 +257,7 @@ if(EMSCRIPTEN)
 	target_link_options(CodeGenTestSuite PRIVATE "-sEXPORT_NAME=CodeGenTestSuite")
 	target_link_options(CodeGenTestSuite PRIVATE "-sASSERTIONS=2")
 	target_link_options(CodeGenTestSuite PRIVATE "-sWASM_BIGINT")
-	target_link_options(CodeGenTestSuite PRIVATE "-sEXPORTED_FUNCTIONS=['_main', '_CCrc32Test_GetNextByte', '_CCrc32Test_GetTableValue', '_CCall64Test_Add64', '_CCall64Test_Sub64', '_CCall64Test_AddMul64', '_CCall64Test_AddMul64_2', '_RegAllocTempTest_DummyFunction']")
+	target_link_options(CodeGenTestSuite PRIVATE "-sEXPORTED_FUNCTIONS=['_main']")
 	target_link_options(CodeGenTestSuite PRIVATE "-sALLOW_TABLE_GROWTH")
 	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fexceptions")
 	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -pthread")

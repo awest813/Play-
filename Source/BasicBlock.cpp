@@ -100,6 +100,9 @@ void CBasicBlock::Compile()
 	}
 
 	m_function = CMemoryFunction(stream.GetBuffer(), stream.GetSize());
+#ifdef __EMSCRIPTEN__
+	InitializeLinkTargets();
+#endif
 
 #ifdef VTUNE_ENABLED
 	if(iJIT_IsProfilingActive() == iJIT_SAMPLING_ON)
@@ -298,7 +301,7 @@ void CBasicBlock::CompileEpilog(CMipsJitter* jitter, bool loopsOnItself)
 		}
 		else
 		{
-#if !defined(AOT_BUILD_CACHE) && !defined(__EMSCRIPTEN__)
+#ifndef AOT_BUILD_CACHE
 			jitter->PushRel(offsetof(CMIPS, m_State.nHasException));
 			jitter->PushCst(0);
 			jitter->BeginIf(Jitter::CONDITION_EQ);
@@ -316,7 +319,7 @@ void CBasicBlock::CompileEpilog(CMipsJitter* jitter, bool loopsOnItself)
 		jitter->Add();
 		jitter->PullRel(offsetof(CMIPS, m_State.nPC));
 
-#if !defined(AOT_BUILD_CACHE) && !defined(__EMSCRIPTEN__)
+#ifndef AOT_BUILD_CACHE
 		jitter->PushRel(offsetof(CMIPS, m_State.nHasException));
 		jitter->PushCst(0);
 		jitter->BeginIf(Jitter::CONDITION_EQ);
@@ -399,7 +402,7 @@ void CBasicBlock::SetOutLink(LINK_SLOT linkSlot, BlockOutLinkPointer link)
 
 void CBasicBlock::LinkBlock(LINK_SLOT linkSlot, CBasicBlock* otherBlock)
 {
-#if !defined(AOT_ENABLED) && !defined(__EMSCRIPTEN__)
+#ifndef AOT_ENABLED
 	assert(!IsEmpty());
 	assert(!otherBlock->IsEmpty());
 	assert(linkSlot < LINK_SLOT_MAX);
@@ -408,18 +411,13 @@ void CBasicBlock::LinkBlock(LINK_SLOT linkSlot, CBasicBlock* otherBlock)
 	assert(m_linkBlock[linkSlot] == nullptr);
 	m_linkBlock[linkSlot] = otherBlock;
 #endif
-	auto patchValue = reinterpret_cast<uintptr_t>(otherBlock->m_function.GetCode());
-	auto code = reinterpret_cast<uint8*>(m_function.GetCode());
-	m_function.BeginModify();
-	//The patched immediate is not aligned: write it with memcpy to avoid undefined behaviour
-	memcpy(code + m_linkBlockTrampolineOffset[linkSlot], &patchValue, sizeof(patchValue));
-	m_function.EndModify();
-#endif //!AOT_ENABLED && !__EMSCRIPTEN__
+	SetLinkTarget(linkSlot, reinterpret_cast<uintptr_t>(otherBlock->m_function.GetCode()));
+#endif //!AOT_ENABLED
 }
 
 void CBasicBlock::UnlinkBlock(LINK_SLOT linkSlot)
 {
-#if !defined(AOT_ENABLED) && !defined(__EMSCRIPTEN__)
+#ifndef AOT_ENABLED
 	assert(!IsEmpty());
 	assert(linkSlot < LINK_SLOT_MAX);
 	assert(m_linkBlockTrampolineOffset[linkSlot] != INVALID_LINK_SLOT);
@@ -427,14 +425,47 @@ void CBasicBlock::UnlinkBlock(LINK_SLOT linkSlot)
 	assert(m_linkBlock[linkSlot] != nullptr);
 	m_linkBlock[linkSlot] = nullptr;
 #endif
-	auto patchValue = (linkSlot == LINK_SLOT_NEXT) ? reinterpret_cast<uintptr_t>(&NextBlockTrampoline) : reinterpret_cast<uintptr_t>(&BranchBlockTrampoline);
+	ResetLinkTarget(linkSlot);
+#endif //!AOT_ENABLED
+}
+
+#ifndef AOT_ENABLED
+
+void CBasicBlock::SetLinkTarget(LINK_SLOT linkSlot, uintptr_t target)
+{
+#ifdef __EMSCRIPTEN__
+	m_function.SetLinkSlot(m_linkBlockTrampolineOffset[linkSlot], target);
+#else
 	auto code = reinterpret_cast<uint8*>(m_function.GetCode());
 	m_function.BeginModify();
 	//The patched immediate is not aligned: write it with memcpy to avoid undefined behaviour
-	memcpy(code + m_linkBlockTrampolineOffset[linkSlot], &patchValue, sizeof(patchValue));
+	memcpy(code + m_linkBlockTrampolineOffset[linkSlot], &target, sizeof(target));
 	m_function.EndModify();
-#endif //!AOT_ENABLED && !__EMSCRIPTEN__
+#endif
 }
+
+void CBasicBlock::ResetLinkTarget(LINK_SLOT linkSlot)
+{
+	SetLinkTarget(linkSlot, (linkSlot == LINK_SLOT_NEXT) ? reinterpret_cast<uintptr_t>(&NextBlockTrampoline) : reinterpret_cast<uintptr_t>(&BranchBlockTrampoline));
+}
+
+#endif
+
+#ifdef __EMSCRIPTEN__
+
+void CBasicBlock::InitializeLinkTargets()
+{
+	//The code doesn't hold the initial targets, contrary to other platforms
+	for(auto linkSlot : {LINK_SLOT_NEXT, LINK_SLOT_BRANCH})
+	{
+		if(HasLinkSlot(linkSlot))
+		{
+			ResetLinkTarget(linkSlot);
+		}
+	}
+}
+
+#endif
 
 void CBasicBlock::HandleExternalFunctionReference(uintptr_t symbol, uint32 offset, Jitter::CCodeGen::SYMBOL_REF_TYPE refType)
 {
@@ -457,6 +488,9 @@ void CBasicBlock::CopyFunctionFrom(const std::shared_ptr<CBasicBlock>& other)
 #ifndef AOT_USE_CACHE
 	m_function = other->m_function.CreateInstance();
 	std::copy(std::begin(other->m_linkBlockTrampolineOffset), std::end(other->m_linkBlockTrampolineOffset), m_linkBlockTrampolineOffset);
+#ifdef __EMSCRIPTEN__
+	InitializeLinkTargets();
+#endif
 #ifdef _DEBUG
 	std::copy(std::begin(other->m_linkBlock), std::end(other->m_linkBlock), m_linkBlock);
 #endif

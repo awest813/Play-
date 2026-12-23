@@ -14,7 +14,7 @@ extern "C" void RegAllocTempTest_DummyFunction(uint32 value1, uint32 value2, uin
 
 void CRegAllocTempTest::PrepareExternalFunctions()
 {
-	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&RegAllocTempTest_DummyFunction), "_RegAllocTempTest_DummyFunction", "viii");
+	Jitter::CWasmFunctionRegistry::RegisterFunction(reinterpret_cast<uintptr_t>(&RegAllocTempTest_DummyFunction), "viii");
 }
 
 void CRegAllocTempTest::Compile(Jitter::CJitter& jitter)

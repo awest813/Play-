@@ -29,6 +29,11 @@ namespace Jitter
 		virtual void GenerateCode(const StatementList&, unsigned int) = 0;
 		virtual unsigned int GetAvailableRegisterCount() const = 0;
 		virtual unsigned int GetAvailableMdRegisterCount() const = 0;
+		//True if temporaries already live in registers and don't need to have one allocated.
+		virtual bool HoldsTemporariesInRegisters() const
+		{
+			return false;
+		}
 		virtual bool Has128BitsCallOperands() const = 0;
 		virtual bool CanHold128BitsReturnValueInRegisters() const = 0;
 		virtual bool SupportsExternalJumps() const = 0;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stack>
+#include "Jitter.h"
 #include "Jitter_CodeGen.h"
 #include "MemStream.h"
 
@@ -17,7 +18,7 @@ namespace Jitter
 			std::string signature;
 		};
 
-		static void RegisterFunction(uintptr_t, const char*, const char*);
+		static void RegisterFunction(uintptr_t, const char*);
 		static const WASM_FUNCTION_INFO* FindFunction(uintptr_t);
 
 	private:
@@ -29,12 +30,20 @@ namespace Jitter
 	public:
 		CCodeGen_Wasm();
 
+		//Rounding modes of functions that don't set one (FP_SetRoundingMode sets both),
+		//nearest if this is never called. Other platforms use the host's, but WebAssembly
+		//always rounds to nearest. Truncation is emulated: that costs little for scalar
+		//operations, but makes vector ones a few times slower. The other modes aren't
+		//emulated, and round to nearest.
+		static void SetDefaultRoundingModes(CJitter::ROUNDINGMODE scalar, CJitter::ROUNDINGMODE vector);
+
 		void GenerateCode(const StatementList&, unsigned int) override;
 		void SetStream(Framework::CStream*) override;
 		void RegisterExternalSymbols(CObjectFile*) const override;
 
 		unsigned int GetAvailableRegisterCount() const override;
 		unsigned int GetAvailableMdRegisterCount() const override;
+		bool HoldsTemporariesInRegisters() const override;
 		bool Has128BitsCallOperands() const override;
 		bool CanHold128BitsReturnValueInRegisters() const override;
 		bool SupportsExternalJumps() const override;
@@ -76,42 +85,39 @@ namespace Jitter
 		void RegisterSignature(CWasmModuleBuilder&, std::string);
 		void PrepareLocalVars(const StatementList&);
 
-		uint32 GetTemporaryLocation(CSymbol*) const;
+		typedef std::pair<SYM_TYPE, uint32> LocalKey;
+
+		enum
+		{
+			//Id of a register that the register allocator doesn't know about
+			SCRATCH_REGISTER = 0x100,
+		};
+
+		static LocalKey GetLocalKey(const CSymbol*);
+		void AddLocal(const CSymbol*);
+		uint32 GetLocalIndex(const CSymbol*) const;
 
 		void PushContext();
-
-		void PushRelativeAddress(CSymbol*);
-		void PushRelative(CSymbol*);
-
-		void PushTemporary(CSymbol*);
-		void PullTemporary(CSymbol*);
-
-		void PushRelativeRefAddress(CSymbol*);
-		void PushRelativeRef(CSymbol*);
-
-		void PushTemporaryRef(CSymbol*);
-		void PullTemporaryRef(CSymbol*);
-
-		void PushRelative64(CSymbol*);
-
-		void PushTemporary64(CSymbol*);
-		void PullTemporary64(CSymbol*);
-
-		void PushRelativeFp32(CSymbol*);
-
-		void PushTemporaryFp32(CSymbol*);
-		void PullTemporaryFp32(CSymbol*);
-
-		void PushRelative128(CSymbol*);
-
-		void PushTemporary128(CSymbol*);
-		void PullTemporary128(CSymbol*);
+		void PushLocal(const CSymbol*);
+		void PullLocal(const CSymbol*);
+		void WriteRelativeMemArg(const CSymbol*, uint8);
 
 		void PrepareSymbolUse(CSymbol*);
 		void PrepareSymbolDef(CSymbol*);
 		void CommitSymbol(CSymbol*);
 
 		void MdBlendValues(uint8);
+
+		static bool CanMakeDenormal(OPERATION);
+		void FlushDenormal();
+		void MdFlushDenormals();
+		template <typename ValueType>
+		void MdPushConstant(ValueType);
+		bool IsTruncating() const;
+		bool IsVectorTruncating() const;
+		void DemoteTruncated();
+		void MdDemoteTruncated();
+		void MdPushHighHalf(CSymbol*);
 
 		void MarkLabel(const STATEMENT&);
 
@@ -153,6 +159,7 @@ namespace Jitter
 		void Emit_RetVal_Tmp(const STATEMENT&);
 
 		void Emit_ExternJmp(const STATEMENT&);
+		void Emit_ExternJmpDynamic(const STATEMENT&);
 
 		void Emit_Jmp(const STATEMENT&);
 		void Emit_CondJmp_AnyAny(const STATEMENT&);
@@ -191,7 +198,10 @@ namespace Jitter
 		void Emit_Fpu_MemMem(const STATEMENT&);
 		template <uint32>
 		void Emit_Fpu_MemMemMem(const STATEMENT&);
+		template <uint32, uint32>
+		void Emit_Fpu_Arithmetic(const STATEMENT&);
 		void Emit_Fp_Cmp_AnyMemMem(const STATEMENT&);
+		void Emit_Fp_Sqrt_MemMem(const STATEMENT&);
 		void Emit_Fp_Rcpl_MemMem(const STATEMENT&);
 		void Emit_Fp_Rsqrt_MemMem(const STATEMENT&);
 		void Emit_Fp_Clamp_MemMem(const STATEMENT&);
@@ -205,6 +215,9 @@ namespace Jitter
 		void Emit_Md_MemMem(const STATEMENT&);
 		template <uint32>
 		void Emit_Md_MemMemMem(const STATEMENT&);
+		template <uint32, uint32>
+		void Emit_Md_Arithmetic(const STATEMENT&);
+		void Emit_Md_ToSingleI32(const STATEMENT&);
 		template <uint32>
 		void Emit_Md_Shift_MemMemCst(const STATEMENT&);
 		template <const uint8*>
@@ -231,13 +244,14 @@ namespace Jitter
 		void Emit_Md_Srl256_MemMemCst(const STATEMENT&);
 		void Emit_MergeTo256_MemMemMem(const STATEMENT&);
 
-		typedef std::pair<SYM_TYPE, uint32> TemporaryInstance;
+		static CJitter::ROUNDINGMODE m_defaultRoundingMode;
+		static CJitter::ROUNDINGMODE m_defaultVectorRoundingMode;
 
 		Framework::CStream* m_stream = nullptr;
 		Framework::CMemStream m_functionStream;
 		std::map<uint32, LABEL_FLOW> m_labelFlows;
 		std::map<std::string, uint32> m_signatures;
-		std::map<TemporaryInstance, uint32> m_temporaryLocations;
+		std::map<LocalKey, uint32> m_localLocations;
 		uint32 m_localI32Count = 0;
 		uint32 m_localI64Count = 0;
 		uint32 m_localF32Count = 0;
@@ -245,6 +259,9 @@ namespace Jitter
 		bool m_isInsideBlock = false;
 		bool m_isInsideLoop = false;
 		uint32 m_currentBlockDepth = 0;
+		uint32 m_linkSlotCount = 0;
+		uint32 m_roundingMode = CJitter::ROUND_NEAREST;
+		uint32 m_vectorRoundingMode = CJitter::ROUND_NEAREST;
 		uint32 m_loopBlock = -1;
 		ParamStack m_params;
 	};

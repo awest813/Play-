@@ -53,6 +53,24 @@ functions that the page puts on the module.
   Emscripten's code for it with a fix: without that, about one page in twenty
   never got ready.
 
+## How the recompiler works here
+
+Every block of PS2 code becomes a small WebAssembly module
+(`deps/CodeGen/src/Jitter_CodeGen_Wasm*.cpp`).
+
+- **Registers** are WebAssembly locals, which the browser puts in real
+  registers.
+- **Helper functions** are called through the emulator's own function table.
+  Blocks can only call what `WasmFunctions::Register` lists: a helper that's
+  missing from it fails when the first block that needs it is compiled.
+- **Block linking:** a block jumps straight to the next one with a tail call.
+  The destination is in a small array that each block has (its link slots).
+  Browsers without tail calls go back to the dispatcher after each block.
+- **Floating point:** WebAssembly rounds to nearest and keeps denormals. The
+  generated code turns denormals into zeros, as the PS2 does, and scalar
+  operations truncate. Vector operations only truncate in blocks that ask for
+  exact additions, because it made VU code twice as slow.
+
 ## Building and testing
 
 The README says how to build. In `js/play_browser`:
@@ -62,3 +80,6 @@ npm test                      # the page alone, with a stand-in for the emulator
 npm run build
 node e2e/run.js shot.png 3    # the built page in Chrome, with tests/bench's programs
 ```
+
+The recompiler's own tests (`CodeGenTestSuite`) and `VuTest` are built with the
+emulator and run in Node.js, which CI does too.

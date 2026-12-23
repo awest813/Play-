@@ -17,6 +17,14 @@ bool CVuBasicBlock::IsLinkable() const
 
 void CVuBasicBlock::CompileRange(CMipsJitter* jitter)
 {
+#ifdef __EMSCRIPTEN__
+	//Vector operations round to nearest by default there (see WasmFunctions)
+	if(m_blockCompileHints & (VUShared::COMPILEHINT_USE_ACCURATE_ADDI | VUShared::COMPILEHINT_ACCURATE_ADD))
+	{
+		jitter->FP_SetRoundingMode(Jitter::CJitter::ROUND_TRUNCATE);
+	}
+#endif
+
 	CompileProlog(jitter);
 	jitter->MarkFirstBlockLabel();
 

@@ -333,8 +333,8 @@ npm start
 [docs/WEB.md](docs/WEB.md) explains how the page works and how to test it.
 
 ##### Browser environment caveats #####
-- Write protection on memory pages is not supported, thus, games loading modules on the EE might not work properly since JIT cache can't be invalidated.
-- No control over floating point environment, default rounding mode is used, which can cause issues in some games.
+- WebAssembly has no control over the floating point environment. Rounding towards zero is emulated for scalar operations, but vector operations (VU) round to nearest, except where a game is known to need otherwise or if "Exact VU addition" is enabled. This can cause issues in some games.
+- Browsers without WebAssembly tail calls (before Chrome 112, Firefox 121 and Safari 18.2) work, but slower.
 
 ### Sanitizer Builds ###
 
