@@ -1,0 +1,112 @@
+import { useEffect, useState } from "react";
+import { PlayState } from "../Actions";
+import { RecentGame } from "../Library";
+import { FileButton } from "./FileButton";
+import { Icon } from "./Icon";
+
+export const GAME_EXTENSIONS = [".iso", ".cso", ".chd", ".isz", ".bin", ".elf"];
+
+function whenPlayed(time: number) {
+  const day = 24 * 60 * 60 * 1000;
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  if(time >= midnight) {
+    return "Played today";
+  }
+  if(time >= midnight - day) {
+    return "Played yesterday";
+  }
+  return `Played ${new Date(time).toLocaleDateString()}`;
+}
+
+function GamePicture({ picture }: { picture: Blob | null }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    if(!picture) {
+      setUrl("");
+      return;
+    }
+    const next = URL.createObjectURL(picture);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [picture]);
+  return url ? <img src={url} alt="" /> : <Icon name="disc" />;
+}
+
+type Props = {
+  state: PlayState,
+  games: RecentGame[],
+  canOpen: boolean,
+  pick?: () => void,
+  onFile: (file: File) => void,
+  onGame: (game: RecentGame) => void,
+  onForget: (game: RecentGame) => void,
+};
+
+export function Home({ state, games, canOpen, pick, onFile, onGame, onForget }: Props) {
+  const cannotRun = state.status === "error" && !state.moduleReady;
+  return (
+    <main className="home">
+      <section className="hero">
+        <h1>Play PlayStation 2 games in your browser</h1>
+        <p className="lede">Open a disc image you made from your own game. It stays on this device, and no BIOS file is needed.</p>
+        {cannotRun ? (
+          <div className="notice notice-error" role="alert">
+            <h2>Play! can't run here</h2>
+            <p>{state.message}</p>
+          </div>
+        ) : (
+          <div className="drop-zone">
+            <FileButton
+              label="Open a game"
+              accept={GAME_EXTENSIONS.join(",")}
+              className="button button-primary button-large"
+              disabled={!canOpen}
+              pick={pick}
+              onFile={onFile}
+            >
+              <Icon name="open" />
+              {state.moduleReady ? "Open a game" : "Getting ready..."}
+            </FileButton>
+            <p className="drop-advice">or drop it anywhere on this page</p>
+            <p className="formats">ISO, CSO, CHD, ISZ, BIN or ELF</p>
+          </div>
+        )}
+        {!cannotRun && state.warning ? <p className="notice notice-error" role="alert">{state.message}</p> : null}
+      </section>
+      {games.length !== 0 && !cannotRun ? (
+        <section className="recent" aria-labelledby="recent-title">
+          <h2 id="recent-title">Recent games</h2>
+          <ul className="games">
+            {games.map((game) => (
+              <li className="game" key={game.id}>
+                <button type="button" className="game-open" disabled={!canOpen} onClick={() => onGame(game)}>
+                  <span className="game-picture"><GamePicture picture={game.picture} /></span>
+                  <span className="game-name">{game.name.replace(/\.[^.]+$/, "")}</span>
+                  <span className="game-time">{whenPlayed(game.playedAt)}</span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-button game-forget"
+                  aria-label={`Remove ${game.name} from this list`}
+                  title="Remove from this list"
+                  onClick={() => onForget(game)}
+                >
+                  <Icon name="close" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      <footer className="footer">
+        <p>The web version is an experiment: it's slower than the apps for computers and phones, and runs fewer games. It works in Chrome, Edge and Firefox.</p>
+        <nav aria-label="Project">
+          <a href="https://purei.org" target="_blank" rel="noopener noreferrer">Website</a>
+          <a href="https://github.com/jpd002/Play-" target="_blank" rel="noopener noreferrer">Source</a>
+          <a href="https://github.com/jpd002/Play-Compatibility/issues" target="_blank" rel="noopener noreferrer">Compatibility</a>
+          <span className="version">{`Version ${process.env.REACT_APP_VERSION || "dev"}`}</span>
+        </nav>
+      </footer>
+    </main>
+  );
+}

@@ -1,6 +1,6 @@
 {
-  "short_name": "play",
-  "name": "Play!.js",
+  "short_name": "Play!",
+  "name": "Play! PlayStation 2 emulator",
   "icons": [
     {
       "src": "favicon.ico",
@@ -10,6 +10,6 @@
   ],
   "start_url": ".",
   "display": "standalone",
-  "theme_color": "#101318",
-  "background_color": "#101318"
+  "theme_color": "#0c0e13",
+  "background_color": "#0c0e13"
 }

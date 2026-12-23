@@ -196,6 +196,15 @@ CGSH_OpenGL::FactoryFunction CGSH_OpenGLJs::GetFactoryFunction()
 	return []() { return new CGSH_OpenGLJs(); };
 }
 
+void CGSH_OpenGLJs::SetPresentationParams(const PRESENTATION_PARAMS& presentationParams)
+{
+	//The canvas belongs to the GS thread.
+	SendGSCall([this, presentationParams]() {
+		emscripten_set_canvas_element_size(CanvasTarget(), presentationParams.windowWidth, presentationParams.windowHeight);
+		CGSH_OpenGL::SetPresentationParams(presentationParams);
+	});
+}
+
 void CGSH_OpenGLJs::InitializeImpl()
 {
 	// This runs on the GS thread, which already owns the transferred canvas.

@@ -23,6 +23,8 @@ public:
 	// Call this once on the page's thread, before the handler is created.
 	static void PrepareThread();
 
+	void SetPresentationParams(const PRESENTATION_PARAMS&) override;
+
 	void InitializeImpl() override;
 	void ReleaseImpl() override;
 	void PresentBackbuffer() override;

@@ -1,0 +1,4 @@
+# Built with Emscripten and copied here (README.md)
+/src/Play.js
+/public/Play.js
+/public/Play.wasm

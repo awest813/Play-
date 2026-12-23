@@ -1,345 +1,651 @@
 import './App.css';
-import { ChangeEvent, DragEvent, useEffect, useRef, useState } from 'react';
+import { CSSProperties, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { PlayModule } from './PlayModule';
-import { useAppDispatch, useAppSelector, bootFile, queryState, saveState, loadState, downloadState, importStateFile, fileExtension } from "./Actions";
+import {
+  bootFile, fileExtension, importStateFile, lastSavePicture, loadState, queryStates, restartGame, saveState, setPaused,
+  showMessage, showWarning, useAppDispatch, useAppSelector,
+} from "./Actions";
+import { RecentGame, canKeepGames, forgetGame, openGame, recentGames, rememberGame, setGamePicture } from './Library';
+import { Preferences, loadPreferences, storePreferences } from './Preferences';
+import { Keyboard, isPageControl } from './input/Keyboard';
+import { findAction } from './input/KeyBindings';
+import { connectedGamepads, gamepadName, pollGamepads } from './input/Gamepads';
+import { PadInput } from './input/PadInput';
+import { ControlsPanel } from './components/ControlsPanel';
+import { FileButton } from './components/FileButton';
+import { GAME_EXTENSIONS, Home } from './components/Home';
+import { Icon, IconName } from './components/Icon';
+import { SavesPanel } from './components/SavesPanel';
+import { SettingsPanel } from './components/SettingsPanel';
+import { TouchPad } from './components/TouchPad';
 
-type Binding = {
-  name: string,
-  keys: string[],
-  detail?: string,
-};
+type PanelName = "saves" | "settings" | "controls";
 
-const CONTROL_GROUPS: { title: string, rows: Binding[] }[] = [
-  {
-    title: "Move",
-    rows: [
-      { name: "D-pad", keys: ["←", "↑", "↓", "→"] },
-      { name: "Left stick", keys: ["F", "H", "T", "G"], detail: "left, right, up, down" },
-      { name: "Right stick", keys: ["J", "L", "I", "K"], detail: "left, right, up, down" },
-    ],
-  },
-  {
-    title: "Face",
-    rows: [
-      { name: "Square", keys: ["A"] },
-      { name: "Triangle", keys: ["S"] },
-      { name: "Cross", keys: ["Z"] },
-      { name: "Circle", keys: ["X"] },
-    ],
-  },
-  {
-    title: "Shoulders",
-    rows: [
-      { name: "L1", keys: ["1"] },
-      { name: "L2", keys: ["2"] },
-      { name: "L3", keys: ["3"] },
-      { name: "R1", keys: ["8"] },
-      { name: "R2", keys: ["9"] },
-      { name: "R3", keys: ["0"] },
-    ],
-  },
-  {
-    title: "Menu",
-    rows: [
-      { name: "Start", keys: ["Enter"] },
-      { name: "Select", keys: ["Backspace"] },
-    ],
-  },
+const PANELS: { name: PanelName, label: string, icon: IconName }[] = [
+  { name: "saves", label: "Saves", icon: "saves" },
+  { name: "settings", label: "Settings", icon: "settings" },
+  { name: "controls", label: "Controls", icon: "controls" },
 ];
 
+const MESSAGE_MS = 4000;
+const WARNING_MS = 10000;
+const IDLE_MS = 2500;
+// More pixels than this cost time and can't be told apart.
+const MAX_PICTURE_SIZE = 2560;
+
 function focusCanvas() {
-  const canvas = document.getElementById("outputCanvas");
-  if(canvas instanceof HTMLElement) {
-    canvas.focus();
-  }
+  document.getElementById("outputCanvas")?.focus({ preventScroll: true });
 }
 
-function Stats() {
+// The machine's speed, from the pictures it showed in the last second
+function Stats({ paused }: { paused: boolean }) {
   const [fps, setFps] = useState<number | null>(null);
   useEffect(() => {
-    const timer = setInterval(() => {
-      if(!PlayModule) {
-        return;
+    const timer = window.setInterval(() => {
+      if(PlayModule) {
+        setFps(PlayModule.getFrames());
+        PlayModule.clearStats();
       }
-      const frames = PlayModule.getFrames();
-      PlayModule.clearStats();
-      setFps(frames);
     }, 1000);
-    return () => {
-      clearInterval(timer);
-    };
+    return () => window.clearInterval(timer);
   }, []);
+  return <span className="stats" title="Pictures per second">{fps === null || paused ? "– f/s" : `${fps} f/s`}</span>;
+}
+
+type ToolProps = {
+  label: string,
+  icon: IconName,
+  shortcut?: string,
+  pressed?: boolean,
+  disabled?: boolean,
+  className?: string,
+  onClick: () => void,
+  children?: ReactNode,
+};
+
+function Tool({ label, icon, shortcut, pressed, disabled, className, onClick, children }: ToolProps) {
   return (
-    <span className="stats">{fps === null ? "— f/s" : `${fps} f/s`}</span>
+    <button
+      type="button"
+      className={`tool ${className || ""}`}
+      aria-label={label}
+      aria-pressed={pressed}
+      title={shortcut ? `${label} (${shortcut})` : label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon name={icon} />
+      {children}
+    </button>
   );
 }
 
-function KeyboardMap() {
-  return (
-    <section className="controls" aria-label="Keyboard">
-      <h2>Keyboard</h2>
-      <p className="controls-note">Click the picture, then use these keys. The number row and the numpad both hit the shoulder buttons.</p>
-      <div className="control-groups">
-        {CONTROL_GROUPS.map((group) => (
-          <div className="control-group" key={group.title}>
-            <h3>{group.title}</h3>
-            <ul>
-              {group.rows.map((row) => (
-                <li className="binding" key={row.name}>
-                  <span className="binding-name">{row.name}</span>
-                  <span className="binding-keys">
-                    {row.keys.map((key) => <kbd key={key}>{key}</kbd>)}
-                  </span>
-                  {row.detail ? <span className="binding-detail">{row.detail}</span> : null}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
+function usePreferences(): [Preferences, (change: Partial<Preferences>) => void] {
+  const [preferences, setPreferences] = useState(loadPreferences);
+  const change = useCallback((changes: Partial<Preferences>) => {
+    setPreferences((previous) => ({ ...previous, ...changes }));
+  }, []);
+  useEffect(() => storePreferences(preferences), [preferences]);
+  return [preferences, change];
+}
+
+function useGamepadNames(onConnect: (name: string) => void) {
+  const [names, setNames] = useState<string[]>([]);
+  useEffect(() => {
+    const update = () => setNames(connectedGamepads().map(gamepadName));
+    const onConnected = (event: Event) => {
+      update();
+      onConnect(gamepadName((event as GamepadEvent).gamepad));
+    };
+    update();
+    window.addEventListener("gamepadconnected", onConnected);
+    window.addEventListener("gamepaddisconnected", update);
+    return () => {
+      window.removeEventListener("gamepadconnected", onConnected);
+      window.removeEventListener("gamepaddisconnected", update);
+    };
+  }, [onConnect]);
+  return names;
 }
 
 function App() {
   const state = useAppSelector((playState) => playState.play);
   const dispatch = useAppDispatch();
-  const dragDepth = useRef(0);
+  const [preferences, changePreferences] = usePreferences();
+  const [games, setGames] = useState<RecentGame[]>([]);
+  const [panel, setPanel] = useState<PanelName | null>(null);
   const [dragging, setDragging] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
-  const canBoot = state.moduleReady && state.status !== "booting" && !state.stateBusy;
+  const [idle, setIdle] = useState(false);
+  const [messageShown, setMessageShown] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLDivElement>(null);
+  // The running game's entry in the list, if it has one
+  const gameEntry = useRef("");
 
-  useEffect(() => {
-    if(state.status !== "running") {
+  const [pad] = useState(() => new PadInput((button, value) => PlayModule?.setPadInput(button, value)));
+  const [keyboard] = useState(() => new Keyboard(pad, preferences.keys));
+  keyboard.bindings = preferences.keys;
+
+  const running = state.status === "running";
+  const playing = running || state.status === "booting";
+  const canOpen = state.moduleReady && state.status !== "booting" && !state.stateBusy;
+  const currentSlot = state.slots[state.currentSlot];
+  const canSave = running && !state.stateBusy && currentSlot !== undefined;
+  const canLoad = canSave && currentSlot.exists && currentSlot.problem === "";
+
+  const gamepads = useGamepadNames(useCallback((name: string) => {
+    dispatch(showMessage(`${name} connected.`));
+  }, [dispatch]));
+
+  const updateGames = useCallback(() => {
+    recentGames().then(setGames, () => setGames([]));
+  }, []);
+  useEffect(updateGames, [updateGames]);
+
+  // Opening things
+
+  const boot = async (file: File, handle: any) => {
+    const result = await dispatch(bootFile(file));
+    if(!bootFile.fulfilled.match(result)) {
       return;
     }
+    gameEntry.current = "";
     focusCanvas();
-    if(PlayModule && typeof PlayModule.queryStateSlot === "function") {
-      dispatch(queryState());
+    if(handle && canKeepGames()) {
+      try {
+        gameEntry.current = await rememberGame(file.name, handle);
+        updateGames();
+      } catch {
+        // It only isn't in the list.
+      }
     }
-  }, [state.status, dispatch]);
+  };
 
+  const openFile = (file: File, handle: any = null) => {
+    if(!canOpen) {
+      return;
+    }
+    // A save opened during a game loads into it.
+    if(fileExtension(file.name) === ".zip" && running) {
+      dispatch(importStateFile({ file, slot: state.currentSlot }));
+      return;
+    }
+    boot(file, handle);
+  };
+
+  const pickFile = canKeepGames() ? async () => {
+    let handle: any;
+    try {
+      [handle] = await (window as any).showOpenFilePicker({
+        types: [{ description: "PlayStation 2 games", accept: { "application/octet-stream": GAME_EXTENSIONS } }],
+      });
+    } catch {
+      return; // Nothing was chosen.
+    }
+    try {
+      openFile(await handle.getFile(), handle);
+    } catch {
+      dispatch(showWarning("Could not read that file."));
+    }
+  } : undefined;
+
+  const openRecent = async (game: RecentGame) => {
+    try {
+      openFile(await openGame(game), game.handle);
+    } catch(error) {
+      dispatch(showWarning(error instanceof Error ? error.message : "Could not read that file."));
+    }
+  };
+
+  const forget = async (game: RecentGame) => {
+    await forgetGame(game.id).catch(() => {});
+    updateGames();
+  };
+
+  const restart = () => {
+    // The page doesn't hear of keys released during the question.
+    keyboard.release();
+    if(window.confirm("Start the game over? What you haven't saved is lost.")) {
+      dispatch(restartGame());
+    }
+  };
+
+  // Files can be dropped anywhere: the browser would leave the page otherwise.
+  const openFileNow = useRef(openFile);
+  openFileNow.current = openFile;
   useEffect(() => {
-    const onChange = () => {
-      setFullscreen(document.fullscreenElement != null);
+    let depth = 0;
+    const hasFiles = (event: DragEvent) => !event.dataTransfer?.types || Array.from(event.dataTransfer.types).indexOf("Files") !== -1;
+    const onEnter = (event: DragEvent) => {
+      if(hasFiles(event)) {
+        event.preventDefault();
+        depth++;
+        setDragging(true);
+      }
     };
-    document.addEventListener("fullscreenchange", onChange);
+    const onOver = (event: DragEvent) => {
+      if(hasFiles(event)) {
+        event.preventDefault();
+      }
+    };
+    const onLeave = () => {
+      depth = Math.max(0, depth - 1);
+      if(depth === 0) {
+        setDragging(false);
+      }
+    };
+    const onDrop = async (event: DragEvent) => {
+      depth = 0;
+      setDragging(false);
+      if(!hasFiles(event)) {
+        return;
+      }
+      event.preventDefault();
+      const file = event.dataTransfer?.files[0];
+      if(!file) {
+        return;
+      }
+      // Has to be asked for before this function first waits.
+      const item: any = event.dataTransfer?.items?.[0];
+      const handle = item && typeof item.getAsFileSystemHandle === "function"
+        ? await item.getAsFileSystemHandle().catch(() => null)
+        : null;
+      openFileNow.current(file, handle);
+    };
+    window.addEventListener("dragenter", onEnter);
+    window.addEventListener("dragover", onOver);
+    window.addEventListener("dragleave", onLeave);
+    window.addEventListener("drop", onDrop);
     return () => {
-      document.removeEventListener("fullscreenchange", onChange);
+      window.removeEventListener("dragenter", onEnter);
+      window.removeEventListener("dragover", onOver);
+      window.removeEventListener("dragleave", onLeave);
+      window.removeEventListener("drop", onDrop);
     };
   }, []);
 
-  const boot = function(file: File) {
-    focusCanvas();
-    // A save dropped on the picture loads into the running game.
-    if(fileExtension(file.name) === ".zip" && state.status === "running") {
-      dispatch(importStateFile(file));
+  // Saves
+
+  useEffect(() => {
+    if(running) {
+      dispatch(queryStates());
+    }
+  }, [running, state.bootId, dispatch]);
+
+  // The game's picture in the list is its last save's.
+  useEffect(() => {
+    if(gameEntry.current && lastSavePicture) {
+      setGamePicture(gameEntry.current, lastSavePicture).then(updateGames, () => {});
+    }
+  }, [state.slots, updateGames]);
+
+  // The keyboard and controllers
+
+  const shortcut = (code: string) => {
+    switch(code) {
+    case "Escape":
+      if(!panel) {
+        return false;
+      }
+      setPanel(null);
+      focusCanvas();
+      return true;
+    case "F2":
+      if(canSave) dispatch(saveState(state.currentSlot));
+      return running;
+    case "F4":
+      if(canLoad) dispatch(loadState(state.currentSlot));
+      return running;
+    case "KeyP":
+      if(running) setPaused(!state.paused);
+      return running;
+    case "KeyM":
+      changePreferences({ muted: !preferences.muted });
+      return true;
+    default:
+      return false;
+    }
+  };
+  const shortcutNow = useRef(shortcut);
+  shortcutNow.current = shortcut;
+
+  useEffect(() => {
+    if(!running) {
       return;
     }
-    dispatch(bootFile(file));
-  };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if(event.ctrlKey || event.altKey || event.metaKey) {
+        return;
+      }
+      if(keyboard.keyDown(event)) {
+        event.preventDefault();
+        return;
+      }
+      const isTyping = isPageControl(event.target) && !/^(Escape|F\d+)$/.test(event.code);
+      if(!event.repeat && !isTyping && !findAction(keyboard.bindings, event.code) && shortcutNow.current(event.code)) {
+        event.preventDefault();
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => keyboard.keyUp(event);
+    // The page doesn't hear of a key that's released elsewhere.
+    const release = () => keyboard.release();
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", release);
+    const stopGamepads = pollGamepads(pad);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", release);
+      stopGamepads();
+      keyboard.release();
+      pad.releaseAll();
+    };
+  }, [running, keyboard, pad]);
 
-  const handleChange = function(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.target;
-    const file = input.files && input.files.length !== 0 ? input.files[0] : null;
-    // A second pick of the same path does not fire change unless the value is cleared.
-    input.value = "";
-    if(file) {
-      boot(file);
+  // The page being hidden or closed
+
+  const pausedByPage = useRef(false);
+  const visibilityChanged = () => {
+    if(document.hidden) {
+      pad.releaseAll();
+      keyboard.release();
+      if(preferences.pauseWhenHidden && !state.paused) {
+        pausedByPage.current = true;
+        setPaused(true);
+      }
+    } else if(pausedByPage.current) {
+      pausedByPage.current = false;
+      setPaused(false);
     }
   };
-
-  const handleDragEnter = function(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    if(!canBoot) {
+  const visibilityChangedNow = useRef(visibilityChanged);
+  visibilityChangedNow.current = visibilityChanged;
+  useEffect(() => {
+    if(!running) {
       return;
     }
-    dragDepth.current += 1;
-    setDragging(true);
-  };
+    const onVisibility = () => visibilityChangedNow.current();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [running]);
 
-  const handleDragOver = function(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-  };
-
-  const handleDragLeave = function(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    dragDepth.current -= 1;
-    if(dragDepth.current <= 0) {
-      dragDepth.current = 0;
-      setDragging(false);
-    }
-  };
-
-  const handleDrop = function(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    dragDepth.current = 0;
-    setDragging(false);
-    if(!canBoot) {
+  useEffect(() => {
+    if(!running) {
       return;
     }
-    const file = event.dataTransfer.files[0];
-    if(file) {
-      boot(file);
-    }
-  };
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [running]);
 
-  const rememberCanvas = function() {
-    window.setTimeout(focusCanvas, 0);
-  };
-
-  const toggleFullscreen = async function() {
-    const stage = document.getElementById("stage");
-    if(!(stage instanceof HTMLElement)) {
+  // Playing with a controller doesn't keep the screen on.
+  useEffect(() => {
+    const wakeLock = (navigator as any).wakeLock;
+    if(!running || state.paused || !wakeLock) {
       return;
     }
+    let lock: any = null;
+    let ended = false;
+    const request = async () => {
+      if(document.hidden) {
+        return;
+      }
+      try {
+        lock = await wakeLock.request("screen");
+        if(ended) lock.release();
+      } catch {
+        // Not allowed, or the battery is low.
+      }
+    };
+    request();
+    document.addEventListener("visibilitychange", request);
+    return () => {
+      ended = true;
+      document.removeEventListener("visibilitychange", request);
+      lock?.release();
+    };
+  }, [running, state.paused]);
+
+  // Sound and picture
+
+  useEffect(() => {
+    if(state.moduleReady) {
+      PlayModule.setVolume(preferences.muted ? 0 : preferences.volume * preferences.volume);
+    }
+  }, [state.moduleReady, preferences.muted, preferences.volume]);
+
+  useEffect(() => {
+    if(!state.moduleReady || !picture.current || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    let timer = 0;
+    let lastSize = "";
+    const element = picture.current;
+    const resize = () => {
+      let width = element.clientWidth * window.devicePixelRatio;
+      let height = element.clientHeight * window.devicePixelRatio;
+      const scale = Math.min(1, MAX_PICTURE_SIZE / Math.max(width, height, 1));
+      width = Math.round(width * scale);
+      height = Math.round(height * scale);
+      if(width > 0 && height > 0 && `${width}x${height}` !== lastSize) {
+        lastSize = `${width}x${height}`;
+        PlayModule.setPictureSize(width, height);
+      }
+    };
+    const observer = new ResizeObserver(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(resize, 100);
+    });
+    observer.observe(element);
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [state.moduleReady]);
+
+  useEffect(() => {
+    const onChange = () => setFullscreen(document.fullscreenElement != null);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
     try {
       if(document.fullscreenElement) {
         await document.exitFullscreen();
-      } else if(typeof stage.requestFullscreen === "function") {
-        await stage.requestFullscreen();
+      } else {
+        await stage.current?.requestFullscreen();
       }
-      focusCanvas();
     } catch {
-      // The browser can reject fullscreen when the click is not a user gesture.
+      // The browser can refuse.
     }
   };
+  // iPhones have none.
+  const canFullscreen = typeof Element.prototype.requestFullscreen === "function";
 
-  const showOverlay = state.status !== "running";
-  const statusClass = state.status === "error" || state.warning ? "status status-error" : "status";
+  // In full screen, the bar goes away until the pointer moves.
+  useEffect(() => {
+    setIdle(false);
+    if(!fullscreen || panel) {
+      return;
+    }
+    let timer = window.setTimeout(() => setIdle(true), IDLE_MS);
+    const onPointer = () => {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), IDLE_MS);
+    };
+    window.addEventListener("pointermove", onPointer);
+    window.addEventListener("pointerdown", onPointer);
+    window.addEventListener("focusin", onPointer);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", onPointer);
+      window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("focusin", onPointer);
+    };
+  }, [fullscreen, panel]);
+
+  useEffect(() => {
+    setMessageShown(true);
+    const timer = window.setTimeout(() => setMessageShown(false), state.warning ? WARNING_MS : MESSAGE_MS);
+    return () => window.clearTimeout(timer);
+  }, [state.messageId, state.warning]);
+
+  useEffect(() => {
+    document.title = playing ? `${state.fileName} - Play!` : "Play!";
+    if(!playing) {
+      setPanel(null);
+    }
+  }, [playing, state.fileName]);
+
+  const [coarsePointer] = useState(() => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
+  const showTouchPad = running && (preferences.touchControls === "on"
+    || (preferences.touchControls === "auto" && coarsePointer && gamepads.length === 0));
+
+  // Clicks give the keyboard back to the game.
+  const tool = (action: () => void) => () => {
+    action();
+    focusCanvas();
+  };
+  const volume = preferences.muted ? 0 : preferences.volume;
 
   return (
-    <div className="app">
+    <div className={playing ? "app app-playing" : "app"}>
       <header className="topbar">
-        <div className="brand">
-          <p className="brand-name">Play!</p>
-          <p className="brand-tag">PlayStation 2 in the browser</p>
-        </div>
-        <nav className="nav" aria-label="Project">
-          <a href="https://purei.org" target="_blank" rel="noopener noreferrer">Website</a>
-          <a href="https://github.com/jpd002/Play-" target="_blank" rel="noopener noreferrer">Source</a>
-          <a href="https://github.com/jpd002/Play-Compatibility/issues" target="_blank" rel="noopener noreferrer">Compatibility</a>
-          <span className="version">{`Version ${process.env.REACT_APP_VERSION || "dev"}`}</span>
-        </nav>
-      </header>
-      <div className="workspace">
-        <section className="stage" id="stage" aria-label="Game">
-          <div
-            className={dragging ? "picture drag-over" : "picture"}
-            onDragEnter={handleDragEnter}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
+        <p className="brand">Play!</p>
+        {playing ? <p className="now-playing" title={state.fileName}>{state.fileName}</p> : null}
+        {playing ? (
+          <FileButton
+            label="Open a game"
+            accept={GAME_EXTENSIONS.join(",")}
+            disabled={!canOpen}
+            pick={pickFile}
+            onFile={(file) => openFile(file)}
           >
+            <Icon name="open" />
+            Open another
+          </FileButton>
+        ) : null}
+      </header>
+      {playing ? null : (
+        <Home
+          state={state}
+          games={games}
+          canOpen={canOpen}
+          pick={pickFile}
+          onFile={(file) => openFile(file)}
+          onGame={openRecent}
+          onForget={forget}
+        />
+      )}
+      {/* Always there: the emulator takes the canvas over when it starts. */}
+      <div
+        ref={stage}
+        id="stage"
+        className={`stage ${playing ? "" : "stage-hidden"} ${panel ? "stage-with-panel" : ""} ${idle ? "stage-idle" : ""} ${showTouchPad ? "stage-touch" : ""}`}
+        role="region"
+        aria-label="Game"
+        aria-hidden={!playing}
+      >
+        <div className="screen">
+          <div className="picture" ref={picture} onPointerDown={() => window.setTimeout(focusCanvas, 0)}>
             <canvas id="outputCanvas" width={640} height={480} tabIndex={0} aria-label="Game picture"></canvas>
-            {showOverlay ? (
+            {state.status === "booting" ? (
+              <div className="overlay"><span className="spinner" aria-hidden="true" /><p>{state.message}</p></div>
+            ) : null}
+            {running && state.paused ? (
               <div className="overlay">
-                {state.status === "loading" || state.status === "booting" ? <span className="spinner" aria-hidden="true" /> : null}
-                {state.status === "ready" ? <p className="overlay-title">Drop a disc here</p> : null}
-                {state.status === "error" ? (
-                  <p className="overlay-title">{state.moduleReady ? "Could not start" : "Cannot run here"}</p>
-                ) : null}
+                <button type="button" className="resume" aria-label="Resume the game" onClick={tool(() => setPaused(false))}>
+                  <Icon name="play" />
+                </button>
               </div>
             ) : null}
           </div>
-          <div className="stage-bar">
-            <div className="stage-status">
-              {state.fileName ? <p className="now-playing">{state.fileName}</p> : null}
-              <p className={statusClass} role="status">{state.message}</p>
+          {showTouchPad ? <TouchPad pad={pad} /> : null}
+          <p className={`toast ${messageShown && state.status === "running" && state.message !== "Running." ? "toast-shown" : ""} ${state.warning ? "toast-warning" : ""}`} role="status">{state.message}</p>
+        </div>
+        {panel && running ? (
+          <aside className="panel" aria-labelledby="panel-title">
+            <div className="panel-header">
+              <h2 id="panel-title">{PANELS.filter(({ name }) => name === panel)[0].label}</h2>
+              <button type="button" className="icon-button" aria-label="Close" onClick={tool(() => setPanel(null))}><Icon name="close" /></button>
             </div>
-            <div className="stage-actions">
-              <div className="stage-actions-row">
-                <Stats />
-                {state.moduleReady ? (
-                  <label className="button button-primary">
-                    Open disc or ELF
-                    <input
-                      className="visually-hidden"
-                      type="file"
-                      accept=".iso,.cso,.chd,.isz,.bin,.elf"
-                      onChange={handleChange}
-                      disabled={!canBoot}
-                    />
-                  </label>
-                ) : null}
-                <button type="button" className="button" onClick={toggleFullscreen} disabled={!state.moduleReady}>
-                  {fullscreen ? "Exit full screen" : "Full screen"}
-                </button>
-              </div>
-              {state.status === "running" ? (
-                <div className="stage-actions-row">
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() => {
-                      dispatch(saveState());
-                      rememberCanvas();
-                    }}
-                    disabled={state.stateBusy}
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() => {
-                      dispatch(loadState());
-                      rememberCanvas();
-                    }}
-                    disabled={state.stateBusy || !state.stateAvailable}
-                  >
-                    Load
-                  </button>
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() => {
-                      dispatch(downloadState());
-                      rememberCanvas();
-                    }}
-                    disabled={state.stateBusy || !state.stateAvailable || !state.statePath}
-                  >
-                    Download
-                  </button>
-                  <label className="button">
-                    Open save
-                    <input
-                      className="visually-hidden"
-                      type="file"
-                      accept=".zip"
-                      onChange={(event) => {
-                        const input = event.target;
-                        const file = input.files && input.files.length !== 0 ? input.files[0] : null;
-                        input.value = "";
-                        if(file) {
-                          dispatch(importStateFile(file));
-                          rememberCanvas();
-                        }
-                      }}
-                      disabled={state.stateBusy || !state.statePath}
-                    />
-                  </label>
-                </div>
-              ) : null}
+            <div className="panel-body">
+              {panel === "saves" ? <SavesPanel state={state} /> : null}
+              {panel === "settings" ? <SettingsPanel preferences={preferences} onPreferences={changePreferences} /> : null}
+              {panel === "controls" ? <ControlsPanel gamepads={gamepads} preferences={preferences} onPreferences={changePreferences} /> : null}
             </div>
+          </aside>
+        ) : null}
+        <div className="toolbar" role="toolbar" aria-label="Game controls">
+          <div className="tools">
+            <Tool
+              label={state.paused ? "Resume" : "Pause"}
+              icon={state.paused ? "play" : "pause"}
+              shortcut="P"
+              disabled={!running}
+              onClick={tool(() => setPaused(!state.paused))}
+            />
+            <Tool label="Restart" icon="restart" disabled={!running || state.stateBusy} onClick={tool(restart)} />
+            <Tool label="Save" icon="save" shortcut="F2" disabled={!canSave} onClick={tool(() => dispatch(saveState(state.currentSlot)))}>
+              <span className="tool-text">Save</span>
+            </Tool>
+            <Tool label="Load" icon="load" shortcut="F4" disabled={!canLoad} onClick={tool(() => dispatch(loadState(state.currentSlot)))}>
+              <span className="tool-text">Load</span>
+            </Tool>
+            <span className="slot-badge" title="The slot that saving and loading use">{`Slot ${state.currentSlot + 1}`}</span>
           </div>
-        </section>
-        <aside className="panel">
-          <p className="lede">
-            An experiment. It does not run every game the desktop and mobile builds run. Chrome or Firefox on a cross-origin isolated page can run it. Saves stay in this browser. Download keeps a copy you can open later.
-          </p>
-          <ul className="formats" aria-label="Supported files">
-            <li>ISO</li>
-            <li>CSO</li>
-            <li>CHD</li>
-            <li>ISZ</li>
-            <li>BIN</li>
-            <li>ELF</li>
-          </ul>
-          <p className="formats-note">No BIOS file required.</p>
-          <KeyboardMap />
-        </aside>
+          <div className="tools">
+            <Stats paused={state.paused} />
+            <Tool
+              label={preferences.muted ? "Turn the sound on" : "Turn the sound off"}
+              icon={volume === 0 ? "muted" : "volume"}
+              shortcut="M"
+              onClick={tool(() => changePreferences({ muted: !preferences.muted }))}
+            />
+            <input
+              type="range"
+              className="volume"
+              aria-label="Volume"
+              min={0}
+              max={100}
+              value={Math.round(volume * 100)}
+              style={{ "--value": `${Math.round(volume * 100)}%` } as CSSProperties}
+              onChange={(event) => changePreferences({ volume: Number(event.target.value) / 100, muted: false })}
+              onPointerUp={focusCanvas}
+            />
+            {PANELS.map(({ name, label, icon }) => (
+              <Tool
+                key={name}
+                label={label}
+                icon={icon}
+                pressed={panel === name}
+                disabled={!running}
+                onClick={() => setPanel(panel === name ? null : name)}
+              />
+            ))}
+            {canFullscreen ? (
+              <Tool
+                label={fullscreen ? "Leave full screen" : "Full screen"}
+                icon={fullscreen ? "windowed" : "fullscreen"}
+                onClick={tool(toggleFullscreen)}
+              />
+            ) : null}
+          </div>
+        </div>
       </div>
+      {dragging ? (
+        <div className="drop-hint" aria-hidden="true">
+          <Icon name="disc" />
+          <p>{running ? "Drop a game or a save" : "Drop your game"}</p>
+        </div>
+      ) : null}
     </div>
   );
 }

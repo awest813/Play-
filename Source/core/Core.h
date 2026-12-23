@@ -36,7 +36,7 @@ namespace Framework
 //Every call that changes the machine is a command run on the emulation
 //thread, in the order sent. Most wait for it to finish ("sync"): the
 //handler setters, boots, Resume, Pause and the stream state functions.
-//PauseAsync, ReloadSettings and SetFrameRateUnlimited return at once
+//PauseAsync, ResumeAsync, ReloadSettings and SetFrameRateUnlimited return at once
 //("async"); SaveState and LoadState return a future. While paused, the
 //emulation thread sleeps until a command comes.
 namespace Play
@@ -148,6 +148,9 @@ namespace Play
 		//false once it has. For hosts that run the video handler on their own
 		//thread (libretro), which must keep serving it while they wait.
 		void PauseAsync();
+		//Runs again and returns at once. Does nothing before a program has
+		//been booted.
+		void ResumeAsync();
 		bool IsRunning() const;
 		//True once a program has been booted, until the next reset.
 		bool IsExecutableLoaded() const;
@@ -160,6 +163,11 @@ namespace Play
 		//limit, SPU block count). Video handlers have their own
 		//NotifyPreferencesChanged.
 		void ReloadSettings();
+		//The same, for hosts whose thread must never block, and with the video
+		//handler's settings too. A paused machine's picture is shown again
+		//with them. The callback, on the emulation thread, is a place to save
+		//the app's configuration.
+		void ReloadSettingsAsync(DoneCallback);
 
 		//Light gun and touch screen input, for the arcade machines that have
 		//them. Positions are relative to the presented image, from 0 to 1.

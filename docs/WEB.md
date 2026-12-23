@@ -1,0 +1,64 @@
+# The web version
+
+`js/play_browser` is the page, and `Source/ui_js` is the emulator's side of it.
+
+## Using it
+
+- **Open a game** from the start page, or drop it anywhere on the page. Files
+  stay on the device. *Recent games* opens one again with a click: Chrome and
+  Edge only, since the others don't let a page keep a file.
+- **Saves:** ten slots for each game, with pictures. They're kept in the
+  browser's own storage, so clearing the browser's data removes them: download
+  the ones that matter. A downloaded save can be opened in any slot, or dropped
+  on the running game, and is the same file as in the other versions.
+- **Settings** apply at once, and are kept for all games.
+- **Controls:** every key can be changed (the defaults are in
+  [CHROMEBOOK.md](CHROMEBOOK.md)). Controllers that the browser knows (its
+  "standard" layout) work when one of their buttons is pressed. Touch screens
+  get on-screen buttons until a controller is connected.
+
+| Key | |
+|---|---|
+| F2, F4 | Save and load in the current slot |
+| P | Pause and resume |
+| M | Sound on and off |
+| Escape | Close the side panel |
+
+A key that's given to the pad stops being a shortcut.
+
+## How the page and the emulator talk
+
+`Main.cpp` exports what the page calls (`EMSCRIPTEN_BINDINGS`). Nothing in it
+waits: calls are queued for the emulation thread, and answers come through
+functions that the page puts on the module.
+
+| Callback | When |
+|---|---|
+| `onVmReady(persistent, oldFilesStored)` | The machine is ready to boot something |
+| `onBootResult(ok, message)` | After `bootElf` or `bootDiscImage` |
+| `onRunningStateChange(running)` | It paused or resumed, for any reason |
+| `onStateResult(action, ok, message)` | After anything about save states |
+
+- **Input:** the page decides what presses a button. The emulator only gets
+  `setPadInput(button, value)`, with the first pad's buttons in the order of
+  `PS2::CControllerInfo::BUTTON`. `src/input` puts the keyboard, controllers
+  and on-screen buttons together, and releases everything when the page is left.
+- **Picture:** the canvas goes to the GS thread when the emulator starts, and
+  can't come back. It has to stay in the page, and only `setPictureSize` may
+  change its size.
+- **Settings:** `getSettings` returns the same pages as the mobile apps', from
+  the registry ([SETTINGS.md](SETTINGS.md)). `SettingsPanel.tsx` lists the ones
+  that make no sense here.
+- **Files** are in the origin private file system. `OpfsBackend.cpp` builds
+  Emscripten's code for it with a fix: without that, about one page in twenty
+  never got ready.
+
+## Building and testing
+
+The README says how to build. In `js/play_browser`:
+
+```
+npm test                      # the page alone, with a stand-in for the emulator
+npm run build
+node e2e/run.js shot.png 3    # the built page in Chrome, with tests/bench's programs
+```

@@ -293,6 +293,23 @@ TEST_CASE("CCore's async commands call back when done")
 
 	auto slotPath = fixture.m_core.GetStateSlotPath(0);
 	fs::remove(slotPath);
+	{
+		//Pausing and applying settings without waiting for the machine
+		auto waitUntil = [](auto condition) {
+			for(int i = 0; (i < 1000) && !condition(); i++)
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			return condition();
+		};
+		fixture.m_core.PauseAsync();
+		CHECK(waitUntil([&]() { return !fixture.m_core.IsRunning(); }));
+		std::promise<void> reloaded;
+		fixture.m_core.ReloadSettingsAsync([&]() { reloaded.set_value(); });
+		CHECK(reloaded.get_future().wait_for(std::chrono::seconds(30)) == std::future_status::ready);
+		CHECK_FALSE(fixture.m_core.IsRunning());
+		fixture.m_core.ResumeAsync();
+		CHECK(waitUntil([&]() { return fixture.m_core.IsRunning(); }));
+	}
+
 	auto query = stateAndWait(&Play::CCore::QueryStateSlotAsync);
 	CHECK_FALSE(query.succeeded);
 	CHECK(query.path == slotPath);

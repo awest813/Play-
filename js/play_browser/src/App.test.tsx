@@ -1,48 +1,92 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import App from './App';
 import { createPlayStore, init } from './Actions';
+import { PadButton } from './input/PadInput';
 import { PlayModule, initPlayModule } from './PlayModule';
 
 jest.mock('./PlayModule', () => ({
-  PlayModule: {
-    getFrames: () => 0,
-    clearStats: () => {},
-    bootElf: jest.fn(),
-    bootDiscImage: jest.fn(),
+  PlayModule: { discImageDevice: {}, FS: {} },
+  initPlayModule: jest.fn(),
+}));
+
+const QUERY = 0, SAVE = 1, LOAD = 2, EXPORT = 3, IMPORT = 4, DELETE = 5;
+
+const SETTINGS = [
+  { id: 'general', label: 'General', settings: [
+    { key: 'ps2.limitframerate', type: 'boolean', label: 'Cap frame rate', help: '', value: 1, default: 1 },
+  ] },
+  { id: 'video', label: 'Video', settings: [
+    { key: 'renderer.opengl.resfactor', type: 'integer', label: 'Resolution', help: 'How fine it is.', value: 1, default: 1,
+      choices: [{ value: 1, label: '1x' }, { value: 2, label: '2x' }] },
+    { key: 'renderer.vulkan.basicfeatures', type: 'boolean', label: 'Vulkan only', help: '', value: 0, default: 0 },
+  ] },
+  { id: 'arcade', label: 'Arcade', settings: [
+    { key: 'arcade.port', type: 'integer', label: 'Port', help: '', value: 1, default: 1, minimum: 0, maximum: 9, step: 1 },
+  ] },
+];
+
+// The saves the emulator has
+let stored: number[];
+
+function slots(problem = '') {
+  return JSON.stringify(Array.from({ length: 10 }, (_, slot) => ({
+    slot, name: `GAME.st${slot}.zip`, exists: stored.indexOf(slot) !== -1, problem: stored.indexOf(slot) !== -1 ? problem : '', thumbnail: '',
+  })));
+}
+
+const answer = (action: number, success: number, message: string) => PlayModule.onStateResult(action, success, message);
+
+beforeEach(() => {
+  window.localStorage.clear();
+  stored = [];
+  // resetMocks drops implementations before each test.
+  (initPlayModule as jest.Mock).mockImplementation(() => Promise.resolve(true));
+  Object.assign(PlayModule, {
+    getFrames: jest.fn(() => 60),
+    clearStats: jest.fn(),
+    bootElf: jest.fn(() => PlayModule.onBootResult(1, '')),
+    bootDiscImage: jest.fn(() => PlayModule.onBootResult(1, '')),
+    pauseGame: jest.fn(() => PlayModule.onRunningStateChange(0)),
+    resumeGame: jest.fn(() => PlayModule.onRunningStateChange(1)),
+    setPictureSize: jest.fn(),
+    setVolume: jest.fn(),
+    setPadInput: jest.fn(),
+    getSettings: jest.fn(() => JSON.stringify(SETTINGS)),
+    setSetting: jest.fn(),
+    queryStateSlots: jest.fn(() => answer(QUERY, 1, slots())),
+    saveStateSlot: jest.fn((slot: number) => {
+      stored.push(slot);
+      answer(SAVE, 1, '');
+    }),
+    loadStateSlot: jest.fn(() => answer(LOAD, 1, '')),
+    exportStateSlot: jest.fn(() => answer(EXPORT, 1, '/work/export.zip')),
+    importState: jest.fn((_: string, slot: number) => {
+      stored.push(slot);
+      answer(IMPORT, 1, '');
+    }),
+    deleteStateSlot: jest.fn((slot: number) => {
+      stored = stored.filter((other) => other !== slot);
+      answer(DELETE, 1, '');
+    }),
+    onBootResult: null,
+    onStateResult: null,
+    onRunningStateChange: null,
     discImageDevice: { setFile: jest.fn() },
     FS: {
       mkdir: jest.fn(),
       open: jest.fn(() => 1),
       write: jest.fn(),
       close: jest.fn(),
+      unlink: jest.fn(),
+      readFile: jest.fn(() => new Uint8Array([9, 8, 7, 6])),
     },
-  },
-  initPlayModule: jest.fn(() => Promise.resolve(true)),
-}));
-
-beforeEach(() => {
-  jest.clearAllMocks();
-  // resetMocks drops the factory implementation before each test.
-  (initPlayModule as jest.Mock).mockImplementation(() => Promise.resolve(true));
-  PlayModule.FS.unlink = jest.fn();
+  });
 });
 
 afterEach(() => {
-  delete PlayModule.bootReportsResult;
-  delete PlayModule.onBootResult;
-  delete PlayModule.queryStateSlot;
-  delete PlayModule.saveStateSlot;
-  delete PlayModule.loadStateSlot;
-  delete PlayModule.exportStateSlot;
-  delete PlayModule.importState;
-  delete PlayModule.onStateResult;
-  delete PlayModule.FS.readFile;
-  delete PlayModule.FS.unlink;
-  (PlayModule.bootElf as jest.Mock).mockReset();
-  (PlayModule.bootDiscImage as jest.Mock).mockReset();
-  (PlayModule.FS.open as jest.Mock).mockImplementation(() => 1);
+  jest.restoreAllMocks();
 });
 
 function setupApp() {
@@ -55,417 +99,323 @@ function setupApp() {
   return store;
 }
 
-test('shows a loading message until the module is ready', () => {
+const gameInput = () => screen.getByLabelText('Open a game') as HTMLInputElement;
+const button = (name: string) => screen.getByRole('button', { name });
+const isRunning = () => waitFor(() => expect(button('Save')).toBeEnabled());
+
+async function setupReady() {
+  const store = setupApp();
+  store.dispatch(init());
+  await waitFor(() => expect(gameInput()).toBeEnabled());
+}
+
+const openFile = (name: string, contents = [1, 2, 3, 4]) => userEvent.upload(gameInput(), new File([Uint8Array.from(contents)], name));
+
+async function setupGame() {
+  await setupReady();
+  openFile('game.iso');
+  await isRunning();
+}
+
+const zip = (name: string) => new File([Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 1])], name);
+
+test('waits for the module', () => {
   setupApp();
-  expect(screen.getByRole('status')).toHaveTextContent('Loading emulator...');
-  expect(screen.queryByLabelText('Open disc or ELF')).not.toBeInTheDocument();
-  expect(screen.getByLabelText('Game picture')).toBeInTheDocument();
-  expect(screen.getByText(/Saves stay in this browser/)).toBeInTheDocument();
-  expect(screen.getByText(/Download keeps a copy/)).toBeInTheDocument();
+  expect(screen.getByText('Getting ready...')).toBeDisabled();
+  expect(screen.queryByRole('region', { name: 'Game' })).not.toBeInTheDocument();
+  // The emulator needs it before a game starts.
+  expect(document.getElementById('outputCanvas')).toBeInTheDocument();
 });
 
 test('explains when the browser cannot run the emulator', async () => {
-  (initPlayModule as jest.Mock).mockRejectedValueOnce(new Error(
-    'This browser cannot draw WebGL2 from a worker. Chrome or Firefox can.'
-  ));
-  const store = setupApp();
-  store.dispatch(init());
-  expect(await screen.findByText('Cannot run here')).toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveTextContent('WebGL2 from a worker');
-  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  (initPlayModule as jest.Mock).mockImplementation(() => Promise.reject(new Error('This browser cannot draw WebGL2 from a worker.')));
+  setupApp().dispatch(init());
+  expect(await screen.findByRole('alert')).toHaveTextContent("Play! can't run here");
+  expect(screen.getByRole('alert')).toHaveTextContent('WebGL2 from a worker');
+  expect(screen.queryByLabelText('Open a game')).not.toBeInTheDocument();
 });
 
 test('boots an elf from the virtual filesystem', async () => {
-  const store = setupApp();
-  store.dispatch(init());
-  expect(await screen.findByLabelText('Open disc or ELF')).toBeEnabled();
-
-  const file = new File([Uint8Array.from([1, 2, 3, 4])], 'demo.ELF');
-  await userEvent.upload(screen.getByLabelText('Open disc or ELF'), file);
-
-  expect(await screen.findByText(/Running/)).toBeInTheDocument();
+  await setupReady();
+  openFile('demo.ELF');
+  await isRunning();
+  expect(screen.getByRole('status')).toHaveTextContent('Running.');
   expect(PlayModule.FS.open).toHaveBeenCalledWith('/work/demo.ELF', 'w+');
   expect(PlayModule.bootElf).toHaveBeenCalledWith('/work/demo.ELF');
   expect(PlayModule.bootDiscImage).not.toHaveBeenCalled();
-});
-
-test('reports a missing extension instead of marking the boot successful', async () => {
-  const store = setupApp();
-  store.dispatch(init());
-  await screen.findByLabelText('Open disc or ELF');
-
-  const file = new File(['x'], 'noext');
-  await userEvent.upload(screen.getByLabelText('Open disc or ELF'), file);
-
-  expect(await screen.findByText('File name must have an extension.')).toBeInTheDocument();
-  expect(PlayModule.bootElf).not.toHaveBeenCalled();
-  expect(PlayModule.bootDiscImage).not.toHaveBeenCalled();
+  expect(document.title).toBe('demo.ELF - Play!');
+  // The same file can be chosen again.
+  expect(gameInput().value).toBe('');
 });
 
 test('sends disc images to the disc device', async () => {
-  const store = setupApp();
-  store.dispatch(init());
-  await screen.findByLabelText('Open disc or ELF');
-
-  const file = new File([Uint8Array.from([9, 8, 7])], 'game.iso');
-  await userEvent.upload(screen.getByLabelText('Open disc or ELF'), file);
-
-  expect(await screen.findByText(/Running/)).toBeInTheDocument();
-  expect(PlayModule.discImageDevice.setFile).toHaveBeenCalledWith(file);
+  await setupGame();
+  expect(PlayModule.discImageDevice.setFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'game.iso' }));
   expect(PlayModule.bootDiscImage).toHaveBeenCalledWith('game.iso');
 });
 
-test('rejects a file type the page does not boot', async () => {
-  const store = setupApp();
-  store.dispatch(init());
-  await screen.findByLabelText('Open disc or ELF');
-
-  const file = new File(['hello'], 'notes.txt');
-  await userEvent.upload(screen.getByLabelText('Open disc or ELF'), file);
-
-  expect(await screen.findByText('Supported files are ISO, CSO, CHD, ISZ, BIN, and ELF.')).toBeInTheDocument();
+test.each([
+  ['noext', 'File name must have an extension.'],
+  ['notes.txt', 'Supported files are ISO, CSO, CHD, ISZ, BIN, and ELF.'],
+])('stays on the start page for %s', async (name, message) => {
+  await setupReady();
+  openFile(name);
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(gameInput()).toBeEnabled();
+  expect(screen.queryByText(name)).not.toBeInTheDocument();
   expect(PlayModule.bootElf).not.toHaveBeenCalled();
   expect(PlayModule.bootDiscImage).not.toHaveBeenCalled();
-  expect(PlayModule.discImageDevice.setFile).not.toHaveBeenCalled();
 });
 
-test('stays on the start screen when the file type cannot boot', async () => {
-  const store = setupApp();
-  store.dispatch(init());
-  await screen.findByLabelText('Open disc or ELF');
-
-  const file = new File(['hello'], 'notes.txt');
-  await userEvent.upload(screen.getByLabelText('Open disc or ELF'), file);
-
-  expect(await screen.findByText('Supported files are ISO, CSO, CHD, ISZ, BIN, and ELF.')).toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveClass('status-error');
-  expect(screen.getByText('Drop a disc here')).toBeInTheDocument();
-  expect(screen.queryByText('Could not start')).not.toBeInTheDocument();
-  expect(screen.queryByText('notes.txt')).not.toBeInTheDocument();
-  expect(screen.getByLabelText('Open disc or ELF')).toBeEnabled();
-});
-
-test('stays on the start screen when an ELF cannot be read', async () => {
-  (PlayModule.FS.open as jest.Mock).mockImplementation(() => {
+test('stays on the start page when an ELF cannot be read', async () => {
+  PlayModule.FS.open.mockImplementation(() => {
     throw new Error('Failed to read ELF.');
   });
-  const store = setupApp();
-  store.dispatch(init());
-  await screen.findByLabelText('Open disc or ELF');
-
-  const elf = new File([Uint8Array.from([1, 2, 3, 4])], 'bad.elf');
-  await userEvent.upload(screen.getByLabelText('Open disc or ELF'), elf);
-
-  expect(await screen.findByText('Failed to read ELF.')).toBeInTheDocument();
-  expect(screen.getByText('Drop a disc here')).toBeInTheDocument();
-  expect(screen.queryByText('bad.elf')).not.toBeInTheDocument();
+  await setupReady();
+  openFile('bad.elf');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Failed to read ELF.');
   expect(PlayModule.bootElf).not.toHaveBeenCalled();
 });
 
-test('clears the file input so the same file can be chosen again', async () => {
-  const store = setupApp();
-  store.dispatch(init());
-  const input = await screen.findByLabelText('Open disc or ELF') as HTMLInputElement;
-
-  const file = new File([Uint8Array.from([1, 2, 3, 4])], 'demo.elf');
-  await userEvent.upload(input, file);
-
-  expect(await screen.findByText(/Running/)).toBeInTheDocument();
-  expect(input.value).toBe('');
-});
-
-test('shows the emulator boot error instead of running', async () => {
-  PlayModule.bootReportsResult = () => 1;
-  (PlayModule.bootDiscImage as jest.Mock).mockImplementation(() => {
-    PlayModule.onBootResult(0, 'No SYSTEM.CNF file found on the cdrom0 device.');
-  });
-
-  const store = setupApp();
-  store.dispatch(init());
-  await screen.findByLabelText('Open disc or ELF');
-
-  const file = new File([Uint8Array.from([9])], 'game.iso');
-  await userEvent.upload(screen.getByLabelText('Open disc or ELF'), file);
-
-  expect(await screen.findByText('No SYSTEM.CNF file found on the cdrom0 device.')).toBeInTheDocument();
-  expect(screen.getByLabelText('Open disc or ELF')).toBeEnabled();
-  expect(screen.queryByText(/Running/)).not.toBeInTheDocument();
-});
-
-test('keeps a running game up when the next file cannot boot', async () => {
-  const store = setupApp();
-  await bootIso(store);
-  expect(screen.getByText('game.iso')).toBeInTheDocument();
-
-  const notes = new File(['hello'], 'notes.txt');
-  await userEvent.upload(screen.getByLabelText('Open disc or ELF'), notes);
-
-  expect(await screen.findByText('Supported files are ISO, CSO, CHD, ISZ, BIN, and ELF.')).toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveClass('status-error');
-  expect(screen.getByText('game.iso')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
-  expect(screen.queryByText('Could not start')).not.toBeInTheDocument();
-  expect(PlayModule.bootDiscImage).toHaveBeenCalledTimes(1);
-});
-
-test('opens a zip dropped on the picture of a running game', async () => {
-  const statePath = '/home/web_user/.local/share/Play Data Files/states/game.st0.zip';
-  PlayModule.queryStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(0, 1, statePath);
-  });
-  PlayModule.importState = jest.fn(() => {
-    PlayModule.onStateResult(4, 1, '');
-  });
-
-  const store = setupApp();
-  await bootIso(store);
-  await waitFor(() => expect(screen.getByLabelText('Open save')).toBeEnabled());
-
-  const save = new File([Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 1])], 'brought.st0.zip');
-  fireEvent.drop(screen.getByLabelText('Game picture'), {
-    dataTransfer: {
-      files: [save],
-    },
-  });
-
-  expect(await screen.findByText('Loaded.')).toBeInTheDocument();
-  expect(PlayModule.importState).toHaveBeenCalledWith('/work/import.zip');
-  expect(PlayModule.bootDiscImage).toHaveBeenCalledTimes(1);
-  expect(screen.getByText('game.iso')).toBeInTheDocument();
-  expect(screen.queryByText('Could not start')).not.toBeInTheDocument();
-});
-
-test('returns to the running game when the next ELF cannot be read', async () => {
-  const store = setupApp();
-  await bootIso(store);
-  (PlayModule.FS.open as jest.Mock).mockImplementation(() => {
-    throw new Error('Failed to read ELF.');
-  });
-
-  const elf = new File([Uint8Array.from([1, 2, 3, 4])], 'bad.elf');
-  await userEvent.upload(screen.getByLabelText('Open disc or ELF'), elf);
-
-  expect(await screen.findByText('Failed to read ELF.')).toBeInTheDocument();
-  expect(screen.getByText('game.iso')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
-  expect(screen.queryByText('Could not start')).not.toBeInTheDocument();
-  expect(screen.queryByText('bad.elf')).not.toBeInTheDocument();
-  expect(PlayModule.bootElf).not.toHaveBeenCalled();
-});
-
-test('covers the picture when a new disc fails inside the emulator', async () => {
-  const store = setupApp();
-  await bootIso(store);
-
-  PlayModule.bootReportsResult = () => 1;
-  (PlayModule.bootDiscImage as jest.Mock).mockImplementation(() => {
-    PlayModule.onBootResult(0, 'No SYSTEM.CNF file found on the cdrom0 device.');
-  });
-  const file = new File([Uint8Array.from([1])], 'bad.iso');
-  await userEvent.upload(screen.getByLabelText('Open disc or ELF'), file);
-
-  expect(await screen.findByText('No SYSTEM.CNF file found on the cdrom0 device.')).toBeInTheDocument();
-  expect(screen.getByText('Could not start')).toBeInTheDocument();
-  expect(screen.getByText('bad.iso')).toBeInTheDocument();
+test('goes back to the start page when the emulator cannot start a game', async () => {
+  await setupGame();
+  PlayModule.bootDiscImage.mockImplementation(() => PlayModule.onBootResult(0, 'No SYSTEM.CNF file found.'));
+  openFile('bad.iso');
+  expect(await screen.findByRole('alert')).toHaveTextContent('No SYSTEM.CNF file found.');
+  expect(gameInput()).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
 });
 
-test('boots a disc dropped on the picture', async () => {
-  const store = setupApp();
-  store.dispatch(init());
-  await screen.findByLabelText('Open disc or ELF');
-
-  const file = new File([Uint8Array.from([4, 5])], 'drop.iso');
-  fireEvent.drop(screen.getByLabelText('Game picture'), {
-    dataTransfer: {
-      files: [file],
-    },
+test('keeps a running game when the next file cannot be opened', async () => {
+  await setupGame();
+  openFile('notes.txt');
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Supported files are'));
+  PlayModule.FS.open.mockImplementation(() => {
+    throw new Error('Failed to read ELF.');
   });
+  openFile('bad.elf');
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Failed to read ELF.'));
+  expect(screen.getByText('game.iso')).toBeInTheDocument();
+  expect(button('Save')).toBeEnabled();
+  expect(PlayModule.bootDiscImage).toHaveBeenCalledTimes(1);
+});
 
-  expect(await screen.findByText(/Running/)).toBeInTheDocument();
-  expect(screen.getByText('drop.iso')).toBeInTheDocument();
+test('opens what is dropped anywhere on the page', async () => {
+  await setupReady();
+  fireEvent.drop(document.body, { dataTransfer: { files: [new File(['x'], 'drop.iso')] } });
+  await isRunning();
   expect(PlayModule.bootDiscImage).toHaveBeenCalledWith('drop.iso');
+
+  // A save loads into the running game.
+  fireEvent.drop(document.body, { dataTransfer: { files: [zip('brought.zip')] } });
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Loaded the save, and kept it in slot 1.'));
+  expect(PlayModule.importState).toHaveBeenCalledWith('/work/import.zip', 0);
+  expect(PlayModule.bootDiscImage).toHaveBeenCalledTimes(1);
 });
 
-test('focuses the picture when entering full screen', async () => {
-  const store = setupApp();
-  store.dispatch(init());
-  await screen.findByLabelText('Open disc or ELF');
-
-  const stage = screen.getByRole('region', { name: 'Game' });
-  stage.requestFullscreen = jest.fn(() => Promise.resolve());
-  await userEvent.click(screen.getByRole('button', { name: 'Full screen' }));
-
-  expect(stage.requestFullscreen).toHaveBeenCalled();
-  expect(screen.getByLabelText('Game picture')).toHaveFocus();
+test('pauses and resumes', async () => {
+  await setupGame();
+  userEvent.click(button('Pause'));
+  expect(PlayModule.pauseGame).toHaveBeenCalled();
+  userEvent.click(button('Resume the game'));
+  expect(PlayModule.resumeGame).toHaveBeenCalled();
+  expect(button('Pause')).toBeEnabled();
+  fireEvent.keyDown(document.body, { code: 'KeyP' });
+  expect(button('Resume')).toBeEnabled();
 });
 
-async function bootIso(store: ReturnType<typeof createPlayStore>) {
-  store.dispatch(init());
-  await screen.findByLabelText('Open disc or ELF');
-  const file = new File([Uint8Array.from([9])], 'game.iso');
-  await userEvent.upload(screen.getByLabelText('Open disc or ELF'), file);
-  expect(await screen.findByRole('button', { name: 'Save' })).toBeEnabled();
-}
+test('pauses while the page is hidden, but does not resume what the player paused', async () => {
+  const hidden = jest.spyOn(document, 'hidden', 'get');
+  const setHidden = (value: boolean) => {
+    hidden.mockReturnValue(value);
+    fireEvent(document, new Event('visibilitychange'));
+  };
+  await setupGame();
+  setHidden(true);
+  expect(button('Resume')).toBeInTheDocument();
+  setHidden(false);
+  expect(button('Pause')).toBeInTheDocument();
 
-test('saves into this browser and then allows load', async () => {
-  PlayModule.queryStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(0, 0, '');
-  });
-  PlayModule.saveStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(1, 1, '');
-  });
-  PlayModule.loadStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(2, 1, '');
-  });
-
-  const store = setupApp();
-  await bootIso(store);
-  expect(screen.getByRole('button', { name: 'Load' })).toBeDisabled();
-
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect(await screen.findByText('Saved in this browser.')).toBeInTheDocument();
-  expect(PlayModule.saveStateSlot).toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'Load' })).toBeEnabled();
-
-  await userEvent.click(screen.getByRole('button', { name: 'Load' }));
-  expect(await screen.findByText('Loaded.')).toBeInTheDocument();
-  expect(PlayModule.loadStateSlot).toHaveBeenCalled();
-  expect(screen.queryByText('Could not start')).not.toBeInTheDocument();
+  userEvent.click(button('Pause'));
+  setHidden(true);
+  setHidden(false);
+  expect(button('Resume')).toBeInTheDocument();
 });
 
-test('says when the browser will not keep a save', async () => {
-  (initPlayModule as jest.Mock).mockImplementation(() => Promise.resolve(false));
-  PlayModule.queryStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(0, 0, '');
-  });
-  PlayModule.saveStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(1, 1, '');
-  });
-
-  const store = setupApp();
-  await bootIso(store);
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect(await screen.findByText(/Saved until this page closes/)).toBeInTheDocument();
+test('asks before it starts a game over', async () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  await setupGame();
+  userEvent.click(button('Restart'));
+  expect(PlayModule.bootDiscImage).toHaveBeenCalledTimes(1);
+  confirm.mockReturnValue(true);
+  userEvent.click(button('Restart'));
+  await waitFor(() => expect(PlayModule.bootDiscImage).toHaveBeenCalledTimes(2));
+  await isRunning();
 });
 
-test('downloads a save and opens one from a file', async () => {
-  const statePath = '/home/web_user/.local/share/Play Data Files/states/game.st0.zip';
-  PlayModule.queryStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(0, 0, statePath);
-  });
-  PlayModule.saveStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(1, 1, statePath);
-  });
-  PlayModule.exportStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(3, 1, '/work/export.zip');
-  });
-  PlayModule.importState = jest.fn(() => {
-    PlayModule.onStateResult(4, 1, '');
-  });
-  PlayModule.FS.readFile = jest.fn(() => new Uint8Array([9, 8, 7, 6]));
-  const createObjectURL = URL.createObjectURL;
-  const revokeObjectURL = URL.revokeObjectURL;
+test('sends keys to the pad while a game runs', async () => {
+  await setupReady();
+  fireEvent.keyDown(document.body, { code: 'KeyZ' });
+  expect(PlayModule.setPadInput).not.toHaveBeenCalled();
+
+  openFile('game.iso');
+  await isRunning();
+  fireEvent.keyDown(document.body, { code: 'KeyZ' });
+  expect(PlayModule.setPadInput).toHaveBeenLastCalledWith(PadButton.Cross, 0xFF);
+  fireEvent.blur(window);
+  expect(PlayModule.setPadInput).toHaveBeenLastCalledWith(PadButton.Cross, 0);
+
+  // Enter on a button of the page presses that one.
+  PlayModule.setPadInput.mockClear();
+  fireEvent.keyDown(button('Saves'), { code: 'Enter' });
+  expect(PlayModule.setPadInput).not.toHaveBeenCalled();
+});
+
+test('changes a key and keeps it', async () => {
+  await setupGame();
+  userEvent.click(button('Controls'));
+  userEvent.click(button('Cross: Z'));
+  fireEvent.keyDown(document.body, { code: 'KeyP' });
+  expect(button('Cross: P')).toBeInTheDocument();
+  expect(JSON.parse(window.localStorage.getItem('play.preferences') || '').keys.cross).toBe('KeyP');
+
+  // It isn't the shortcut for pausing any more.
+  fireEvent.keyDown(document.body, { code: 'KeyP' });
+  expect(PlayModule.setPadInput).toHaveBeenLastCalledWith(PadButton.Cross, 0xFF);
+  expect(PlayModule.pauseGame).not.toHaveBeenCalled();
+
+  userEvent.click(button('Back to the default keys'));
+  expect(button('Cross: Z')).toBeInTheDocument();
+});
+
+test('shows buttons on the screen when asked to', async () => {
+  await setupGame();
+  expect(screen.queryByRole('group', { name: 'On-screen buttons' })).not.toBeInTheDocument();
+  userEvent.click(button('Controls'));
+  userEvent.selectOptions(screen.getByLabelText('Show on-screen buttons'), 'on');
+  expect(screen.getByRole('group', { name: 'On-screen buttons' })).toBeInTheDocument();
+});
+
+test('saves and loads in the current slot', async () => {
+  await setupGame();
+  expect(button('Load')).toBeDisabled();
+  userEvent.click(button('Save'));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved in slot 1.'));
+  await waitFor(() => expect(button('Load')).toBeEnabled());
+
+  userEvent.click(button('Saves'));
+  userEvent.click(screen.getByRole('radio', { name: /Slot 4/ }));
+  fireEvent.keyDown(document.body, { code: 'F2' });
+  await waitFor(() => expect(PlayModule.saveStateSlot).toHaveBeenLastCalledWith(3));
+  await waitFor(() => expect(button('Load')).toBeEnabled());
+  fireEvent.keyDown(document.body, { code: 'F4' });
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Loaded slot 4.'));
+  expect(PlayModule.loadStateSlot).toHaveBeenLastCalledWith(3);
+});
+
+test('downloads, opens and deletes a save', async () => {
+  const { createObjectURL, revokeObjectURL } = URL;
   URL.createObjectURL = jest.fn(() => 'blob:save');
   URL.revokeObjectURL = jest.fn();
   // jsdom cannot follow the download link.
   const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  try {
+    await setupGame();
+    userEvent.click(button('Saves'));
+    const actions = within(screen.getByRole('group', { name: 'Slot 1' }));
+    expect(actions.getByText('Download')).toBeDisabled();
+    userEvent.upload(screen.getByLabelText('Open a save'), zip('game.zip'));
+    await waitFor(() => expect(actions.getByText('Download')).toBeEnabled());
+    expect(PlayModule.importState).toHaveBeenCalledWith('/work/import.zip', 0);
+    expect(PlayModule.FS.unlink).toHaveBeenCalledWith('/work/import.zip');
 
-  const store = setupApp();
-  await bootIso(store);
-  await waitFor(() => expect(screen.getByLabelText('Open save')).toBeEnabled());
-  expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    userEvent.click(actions.getByText('Download'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Downloaded the save.'));
+    expect(click).toHaveBeenCalled();
 
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect(await screen.findByText('Saved in this browser.')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled();
-
-  await userEvent.click(screen.getByRole('button', { name: 'Download' }));
-  expect(await screen.findByText('Downloaded the save.')).toBeInTheDocument();
-  expect(PlayModule.FS.readFile).toHaveBeenCalledWith('/work/export.zip');
-  expect(click).toHaveBeenCalled();
-  click.mockRestore();
-
-  const save = new File([Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 1, 2])], 'game.st0.zip');
-  await userEvent.upload(screen.getByLabelText('Open save'), save);
-  expect(await screen.findByText('Loaded.')).toBeInTheDocument();
-  expect(PlayModule.FS.open).toHaveBeenCalledWith('/work/import.zip', 'w+');
-  expect(PlayModule.FS.write).toHaveBeenCalled();
-  expect(PlayModule.importState).toHaveBeenCalledWith('/work/import.zip');
-  expect(PlayModule.FS.unlink).toHaveBeenCalledWith('/work/import.zip');
-  expect(screen.queryByText('Could not start')).not.toBeInTheDocument();
-  URL.createObjectURL = createObjectURL;
-  URL.revokeObjectURL = revokeObjectURL;
+    userEvent.click(actions.getByText('Delete'));
+    expect(PlayModule.deleteStateSlot).not.toHaveBeenCalled();
+    userEvent.click(actions.getByText('Delete for good?'));
+    await waitFor(() => expect(actions.getByText('Download')).toBeDisabled());
+    expect(PlayModule.deleteStateSlot).toHaveBeenCalledWith(0);
+  } finally {
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+  }
 });
 
-test('rejects a file that is not a save and leaves the stored one in place', async () => {
-  const statePath = '/home/web_user/.local/share/Play Data Files/states/game.st0.zip';
-  PlayModule.queryStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(0, 1, statePath);
-  });
-  PlayModule.importState = jest.fn();
-
-  const store = setupApp();
-  await bootIso(store);
-  await waitFor(() => expect(screen.getByLabelText('Open save')).toBeEnabled());
-
-  const save = new File([Uint8Array.from([1, 2, 3, 4])], 'notes.zip');
-  await userEvent.upload(screen.getByLabelText('Open save'), save);
-
-  expect(await screen.findByText('That file is not a Play! save.')).toBeInTheDocument();
-  expect(PlayModule.FS.open).not.toHaveBeenCalled();
+test('rejects a file that is not a save', async () => {
+  await setupGame();
+  userEvent.click(button('Saves'));
+  userEvent.upload(screen.getByLabelText('Open a save'), new File([Uint8Array.from([1, 2, 3, 4])], 'notes.zip'));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('That file is not a Play! save.'));
   expect(PlayModule.importState).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'Load' })).toBeEnabled();
 });
 
-test('says when an opened file does not load', async () => {
-  const statePath = '/home/web_user/.local/share/Play Data Files/states/game.st0.zip';
-  PlayModule.queryStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(0, 1, statePath);
-  });
-  PlayModule.importState = jest.fn(() => {
-    PlayModule.onStateResult(4, 0, 'Could not load.');
-  });
-
-  const store = setupApp();
-  await bootIso(store);
-  await waitFor(() => expect(screen.getByLabelText('Open save')).toBeEnabled());
-
-  const save = new File([Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 1])], 'bad.st0.zip');
-  await userEvent.upload(screen.getByLabelText('Open save'), save);
-
-  expect(await screen.findByText('Could not load.')).toBeInTheDocument();
-  expect(PlayModule.FS.unlink).toHaveBeenCalledWith('/work/import.zip');
-  expect(screen.getByRole('button', { name: 'Load' })).toBeEnabled();
-  expect(screen.queryByText('Could not start')).not.toBeInTheDocument();
+test('says what went wrong with a save and goes on', async () => {
+  PlayModule.saveStateSlot = jest.fn(() => answer(SAVE, 0, 'Could not save.'));
+  PlayModule.importState = jest.fn(() => answer(IMPORT, 0, 'Could not load.'));
+  await setupGame();
+  userEvent.click(button('Save'));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Could not save.'));
+  userEvent.click(button('Saves'));
+  userEvent.upload(screen.getByLabelText('Open a save'), zip('bad.zip'));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Could not load.'));
+  expect(button('Save')).toBeEnabled();
+  expect(button('Load')).toBeDisabled();
 });
 
-test('keeps the picture up when a save fails', async () => {
-  PlayModule.queryStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(0, 0, '');
-  });
-  PlayModule.saveStateSlot = jest.fn(() => {
-    PlayModule.onStateResult(1, 0, 'Could not save.');
-  });
-
-  const store = setupApp();
-  await bootIso(store);
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-  expect(await screen.findByText('Could not save.')).toBeInTheDocument();
-  expect(screen.queryByText('Could not start')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Load' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+test('does not load a save from another version', async () => {
+  stored = [0];
+  PlayModule.queryStateSlots = jest.fn(() => answer(QUERY, 1, slots('Made by a newer version')));
+  await setupGame();
+  userEvent.click(button('Saves'));
+  expect(screen.getByText('Made by a newer version')).toBeInTheDocument();
+  expect(button('Load')).toBeDisabled();
 });
 
-test('shows the keyboard bindings next to the picture', async () => {
-  const store = setupApp();
-  store.dispatch(init());
-  await screen.findByLabelText('Open disc or ELF');
+test('says when the browser will not keep a save', async () => {
+  (initPlayModule as jest.Mock).mockImplementation(() => Promise.resolve(false));
+  await setupGame();
+  userEvent.click(button('Save'));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved until this page closes.'));
+});
 
-  const keyboard = screen.getByRole('region', { name: 'Keyboard' });
-  expect(keyboard).toHaveTextContent('Cross');
-  expect(keyboard).toHaveTextContent('Z');
-  expect(keyboard).toHaveTextContent('left, right, up, down');
-  expect(screen.getByRole('button', { name: 'Full screen' })).toBeEnabled();
+test('shows the settings that matter here and changes them', async () => {
+  await setupGame();
+  userEvent.click(button('Settings'));
+  expect(screen.getByLabelText('Cap frame rate')).toBeChecked();
+  expect(screen.queryByText('Vulkan only')).not.toBeInTheDocument();
+  expect(screen.queryByText('Arcade')).not.toBeInTheDocument();
+  expect(button('Back to the defaults')).toBeDisabled();
+
+  userEvent.selectOptions(screen.getByLabelText('Resolution'), '2');
+  expect(PlayModule.setSetting).toHaveBeenLastCalledWith('renderer.opengl.resfactor', 2);
+  userEvent.click(button('Back to the defaults'));
+  expect(PlayModule.setSetting).toHaveBeenLastCalledWith('renderer.opengl.resfactor', 1);
+
+  fireEvent.keyDown(document.body, { code: 'Escape' });
+  expect(screen.queryByLabelText('Resolution')).not.toBeInTheDocument();
+});
+
+test('changes the volume and keeps it', async () => {
+  await setupGame();
+  expect(PlayModule.setVolume).toHaveBeenLastCalledWith(1);
+  fireEvent.change(screen.getByLabelText('Volume'), { target: { value: '50' } });
+  expect(PlayModule.setVolume).toHaveBeenLastCalledWith(0.25);
+  userEvent.click(button('Turn the sound off'));
+  await waitFor(() => expect(PlayModule.setVolume).toHaveBeenLastCalledWith(0));
+  expect(JSON.parse(window.localStorage.getItem('play.preferences') || '')).toMatchObject({ volume: 0.5, muted: true });
+});
+
+test('shows the speed', async () => {
+  await setupGame();
+  jest.useFakeTimers();
+  try {
+    userEvent.click(button('Pause'));
+    expect(screen.getByTitle('Pictures per second')).toHaveTextContent('– f/s');
+  } finally {
+    jest.useRealTimers();
+  }
+  act(() => PlayModule.onRunningStateChange(1));
+  await waitFor(() => expect(screen.getByTitle('Pictures per second')).toHaveTextContent('60 f/s'), { timeout: 2500 });
 });

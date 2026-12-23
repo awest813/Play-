@@ -1,17 +1,20 @@
 #include <cassert>
-#include <cctype>
 #include <cstdio>
-#include <cstring>
 #include <emscripten.h>
 #include <emscripten/bind.h>
 #include <emscripten/threading.h>
 #include <emscripten/wasmfs.h>
 #include <thread>
+#include <nlohmann/json.hpp>
 #include "core/Core.h"
+#include "core/Settings.h"
+#include "states/StateInfo.h"
+#include "StdStreamUtils.h"
 #include "GSH_OpenGLJs.h"
 #include "sound/SH_OpenAL/SH_OpenALProxy.h"
 #include "input/PH_GenericInput.h"
 #include "InputProviderEmscripten.h"
+#include "ui_shared/SettingsSchema.h"
 #include "ui_shared/StatsManager.h"
 #include "DefaultAppConfig.h"
 
@@ -24,6 +27,7 @@
 //Created once, for the life of the page.
 Play::CCore* g_core = nullptr;
 CGSHandler::NewFrameEvent::Connection g_gsNewFrameConnection;
+Play::CCore::Event::Connection g_runningStateConnection;
 std::shared_ptr<CInputProviderEmscripten> g_inputProvider;
 CSH_OpenAL* g_soundHandler = nullptr;
 
@@ -56,6 +60,18 @@ static void NotifyBootResult(const Play::CCore::BOOT_RESULT& result)
 	    result.succeeded ? 1 : 0, result.error.c_str());
 }
 
+static void NotifyRunningState()
+{
+	MAIN_THREAD_ASYNC_EM_ASM(
+	    {
+		    if(typeof Module.onRunningStateChange == "function")
+		    {
+			    Module.onRunningStateChange($0);
+		    }
+	    },
+	    g_core->IsRunning() ? 1 : 0);
+}
+
 //The page has the same numbers.
 enum STATE_ACTION
 {
@@ -64,7 +80,10 @@ enum STATE_ACTION
 	STATE_ACTION_LOAD,
 	STATE_ACTION_EXPORT,
 	STATE_ACTION_IMPORT,
+	STATE_ACTION_DELETE,
 };
+
+constexpr unsigned int STATE_SLOT_COUNT = 10;
 
 static void NotifyStateResult(STATE_ACTION action, bool succeeded, const std::string& message)
 {
@@ -81,19 +100,14 @@ static void NotifyStateResult(STATE_ACTION action, bool succeeded, const std::st
 static Play::CCore::StateCallback MakeStateCallback(STATE_ACTION action)
 {
 	return [action](const Play::CCore::STATE_RESULT& result) {
-		//The page gets the slot's path from the message of a query or a
-		//successful save. It names the download after it.
 		std::string message;
 		switch(action)
 		{
-		case STATE_ACTION_QUERY:
-			message = result.path.string();
-			break;
 		case STATE_ACTION_SAVE:
-			message = result.succeeded ? result.path.string() : "Could not save.";
+			message = result.succeeded ? "" : "Could not save.";
 			break;
 		case STATE_ACTION_LOAD:
-			message = result.succeeded ? "" : "Could not load.";
+			message = result.succeeded ? "" : "Could not load. " + result.error;
 			break;
 		default:
 			assert(false);
@@ -109,67 +123,9 @@ int main(int argc, const char** argv)
 	return 0;
 }
 
-// Keys the page keeps: Tab moves focus off the picture, and function keys and
-// modifier shortcuts still reload, zoom, or open the developer tools.
-static bool IsBrowserKey(const EmscriptenKeyboardEvent* keyEvent)
-{
-	if(keyEvent->ctrlKey || keyEvent->altKey || keyEvent->metaKey)
-	{
-		return true;
-	}
-	const char* code = keyEvent->code;
-	if(!strcmp(code, "Tab"))
-	{
-		return true;
-	}
-	return (code[0] == 'F') && isdigit(static_cast<unsigned char>(code[1]));
-}
-
-EM_BOOL keyboardCallback(int eventType, const EmscriptenKeyboardEvent* keyEvent, void* userData)
-{
-	bool browserKey = IsBrowserKey(keyEvent);
-	if(!g_inputProvider || keyEvent->repeat)
-	{
-		return !browserKey;
-	}
-	switch(eventType)
-	{
-	case EMSCRIPTEN_EVENT_KEYDOWN:
-		if(browserKey)
-		{
-			return false;
-		}
-		g_inputProvider->OnKeyDown(keyEvent->code);
-		break;
-	case EMSCRIPTEN_EVENT_KEYUP:
-		// Always release, in case a modifier went down while the key was held.
-		g_inputProvider->OnKeyUp(keyEvent->code);
-		break;
-	}
-	return !browserKey;
-}
-
-EM_BOOL focusCallback(int eventType, const EmscriptenFocusEvent*, void*)
-{
-	if(eventType == EMSCRIPTEN_EVENT_BLUR && g_inputProvider)
-	{
-		g_inputProvider->ReleasePressedKeys();
-	}
-	return false;
-}
-
-EM_BOOL visibilityCallback(int eventType, const EmscriptenVisibilityChangeEvent* visibilityEvent, void*)
-{
-	if(eventType == EMSCRIPTEN_EVENT_VISIBILITYCHANGE && visibilityEvent->hidden && g_inputProvider)
-	{
-		g_inputProvider->ReleasePressedKeys();
-	}
-	return false;
-}
-
 static void ConfigureVmDevices()
 {
-	//Size here needs to match the size of the canvas in HTML file.
+	//The size of the canvas in the page, until it calls setPictureSize.
 	CGSHandler::PRESENTATION_PARAMS presentationParams;
 	presentationParams.mode = CGSHandler::PRESENTATION_MODE_FIT;
 	presentationParams.windowWidth = 640;
@@ -182,59 +138,19 @@ static void ConfigureVmDevices()
 	g_inputProvider = std::make_shared<CInputProviderEmscripten>();
 	bindingManager.RegisterInputProvider(g_inputProvider);
 
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::START, CInputProviderEmscripten::MakeBindingTarget("Enter"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::SELECT, CInputProviderEmscripten::MakeBindingTarget("Backspace"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::DPAD_LEFT, CInputProviderEmscripten::MakeBindingTarget("ArrowLeft"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::DPAD_RIGHT, CInputProviderEmscripten::MakeBindingTarget("ArrowRight"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::DPAD_UP, CInputProviderEmscripten::MakeBindingTarget("ArrowUp"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::DPAD_DOWN, CInputProviderEmscripten::MakeBindingTarget("ArrowDown"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::SQUARE, CInputProviderEmscripten::MakeBindingTarget("KeyA"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::CROSS, CInputProviderEmscripten::MakeBindingTarget("KeyZ"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::TRIANGLE, CInputProviderEmscripten::MakeBindingTarget("KeyS"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::CIRCLE, CInputProviderEmscripten::MakeBindingTarget("KeyX"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::L1, CInputProviderEmscripten::MakeBindingTarget("Digit1"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::L2, CInputProviderEmscripten::MakeBindingTarget("Digit2"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::L3, CInputProviderEmscripten::MakeBindingTarget("Digit3"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::R1, CInputProviderEmscripten::MakeBindingTarget("Digit8"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::R2, CInputProviderEmscripten::MakeBindingTarget("Digit9"));
-	bindingManager.SetSimpleBinding(0, PS2::CControllerInfo::R3, CInputProviderEmscripten::MakeBindingTarget("Digit0"));
-
-	bindingManager.SetSimulatedAxisBinding(0, PS2::CControllerInfo::ANALOG_LEFT_X,
-	                                       CInputProviderEmscripten::MakeBindingTarget("KeyF"),
-	                                       CInputProviderEmscripten::MakeBindingTarget("KeyH"));
-	bindingManager.SetSimulatedAxisBinding(0, PS2::CControllerInfo::ANALOG_LEFT_Y,
-	                                       CInputProviderEmscripten::MakeBindingTarget("KeyT"),
-	                                       CInputProviderEmscripten::MakeBindingTarget("KeyG"));
-
-	bindingManager.SetSimulatedAxisBinding(0, PS2::CControllerInfo::ANALOG_RIGHT_X,
-	                                       CInputProviderEmscripten::MakeBindingTarget("KeyJ"),
-	                                       CInputProviderEmscripten::MakeBindingTarget("KeyL"));
-	bindingManager.SetSimulatedAxisBinding(0, PS2::CControllerInfo::ANALOG_RIGHT_Y,
-	                                       CInputProviderEmscripten::MakeBindingTarget("KeyI"),
-	                                       CInputProviderEmscripten::MakeBindingTarget("KeyK"));
+	for(int i = 0; i < PS2::CControllerInfo::MAX_BUTTONS; i++)
+	{
+		auto button = static_cast<PS2::CControllerInfo::BUTTON>(i);
+		bindingManager.SetSimpleBinding(0, button, CInputProviderEmscripten::MakeBindingTarget(button));
+	}
+	g_inputProvider->Reset();
 
 	g_gsNewFrameConnection = g_core->GetVideoHandler()->OnNewFrame.Connect(std::bind(&CStatsManager::OnGsNewFrame, &CStatsManager::GetInstance(), std::placeholders::_1));
+	g_runningStateConnection = g_core->OnRunningStateChange.Connect(&NotifyRunningState);
 }
 
 extern "C" void FinishWebStartup()
 {
-	EMSCRIPTEN_RESULT result = EMSCRIPTEN_RESULT_SUCCESS;
-
-	result = emscripten_set_keydown_callback("#outputCanvas", nullptr, false, &keyboardCallback);
-	assert(result == EMSCRIPTEN_RESULT_SUCCESS);
-
-	result = emscripten_set_keyup_callback("#outputCanvas", nullptr, false, &keyboardCallback);
-	assert(result == EMSCRIPTEN_RESULT_SUCCESS);
-
-	result = emscripten_set_blur_callback("#outputCanvas", nullptr, false, &focusCallback);
-	assert(result == EMSCRIPTEN_RESULT_SUCCESS);
-
-	result = emscripten_set_blur_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, false, &focusCallback);
-	assert(result == EMSCRIPTEN_RESULT_SUCCESS);
-
-	result = emscripten_set_visibilitychange_callback(nullptr, false, &visibilityCallback);
-	assert(result == EMSCRIPTEN_RESULT_SUCCESS);
-
 	EM_ASM({
 		if(typeof Module.onVmReady == "function")
 		{
@@ -359,9 +275,80 @@ int getFrames()
 	return CStatsManager::GetInstance().GetFrames();
 }
 
-int bootReportsResult()
+void pauseGame()
 {
-	return 1;
+	g_core->PauseAsync();
+}
+
+void resumeGame()
+{
+	g_core->ResumeAsync();
+}
+
+//Sizes the picture, in pixels.
+void setPictureSize(int width, int height)
+{
+	auto gsHandler = g_core->GetVideoHandler();
+	CGSHandler::PRESENTATION_PARAMS presentationParams;
+	presentationParams.mode = CGSHandler::PRESENTATION_MODE_FIT;
+	presentationParams.windowWidth = width;
+	presentationParams.windowHeight = height;
+	gsHandler->SetPresentationParams(presentationParams);
+	//Resizing a canvas clears it.
+	gsHandler->Flip(CGSHandler::FLIP_FLAG_FORCE);
+}
+
+//From 0 to 1. OpenAL lives on the page's thread.
+void setVolume(float volume)
+{
+	alListenerf(AL_GAIN, volume);
+}
+
+void setPadInput(int button, int value)
+{
+	if((button < 0) || (button >= PS2::CControllerInfo::MAX_BUTTONS) || (value < 0)) return;
+	g_inputProvider->SetValue(static_cast<PS2::CControllerInfo::BUTTON>(button), value);
+}
+
+//The settings screen's contents, as JSON, with their values. Booleans are 0
+//or 1.
+std::string getSettings()
+{
+	auto pages = nlohmann::json::parse(GetMobileSettingsSchema());
+	for(auto& page : pages)
+	{
+		for(auto& setting : page["settings"])
+		{
+			auto key = setting["key"].get<std::string>();
+			auto description = Play::Settings::Find(key.c_str());
+			setting["default"] = description->defaultValue;
+			if(description->type == Play::Settings::TYPE::BOOLEAN)
+			{
+				setting["value"] = Play::Settings::GetGlobalBoolean(key.c_str()) ? 1 : 0;
+			}
+			else
+			{
+				setting["value"] = Play::Settings::GetGlobalInteger(key.c_str());
+			}
+		}
+	}
+	return pages.dump();
+}
+
+void setSetting(std::string key, int value)
+{
+	auto description = Play::Settings::Find(key.c_str());
+	if(!description) return;
+	if(description->type == Play::Settings::TYPE::BOOLEAN)
+	{
+		Play::Settings::SetGlobalBoolean(key.c_str(), value != 0);
+	}
+	else if(description->type == Play::Settings::TYPE::INTEGER)
+	{
+		Play::Settings::SetGlobalInteger(key.c_str(), Play::Settings::GetNearestValue(*description, value));
+	}
+	//The files can't be waited for on the page's thread.
+	g_core->ReloadSettingsAsync([]() { CAppConfig::GetInstance().Save(); });
 }
 
 //The directory that was mirrored to IndexedDB, which the page's database is
@@ -371,43 +358,90 @@ std::string persistentDataPath()
 	return GetPlayDataPath().string();
 }
 
-void saveStateSlot()
+void saveStateSlot(int slot)
 {
-	g_core->SaveStateSlotAsync(0, MakeStateCallback(STATE_ACTION_SAVE));
+	g_core->SaveStateSlotAsync(slot, MakeStateCallback(STATE_ACTION_SAVE));
 }
 
-void loadStateSlot()
+void loadStateSlot(int slot)
 {
-	g_core->LoadStateSlotAsync(0, MakeStateCallback(STATE_ACTION_LOAD));
+	g_core->LoadStateSlotAsync(slot, MakeStateCallback(STATE_ACTION_LOAD));
 }
 
-void queryStateSlot()
+static fs::path GetThumbnailPath(unsigned int slot)
 {
-	g_core->QueryStateSlotAsync(0, MakeStateCallback(STATE_ACTION_QUERY));
+	return fs::path(EXCHANGE_PATH) / ("slot" + std::to_string(slot) + ".bmp");
+}
+
+//Tells the page what the running game's slots hold, as JSON: an array of
+//  {"slot", "name", "exists", "problem", "thumbnail"}
+//"thumbnail" is a file in the exchange directory, or empty.
+void queryStateSlots()
+{
+	auto slots = std::make_shared<nlohmann::json>(nlohmann::json::array());
+	for(unsigned int i = 0; i < STATE_SLOT_COUNT; i++)
+	{
+		g_core->QueryStateSlotAsync(i, [slots, i](const Play::CCore::STATE_RESULT& result) {
+			nlohmann::json slot = {
+			    {"slot", i},
+			    {"name", result.path.filename().string()},
+			    {"exists", result.succeeded},
+			    {"problem", ""},
+			    {"thumbnail", ""},
+			};
+			if(result.succeeded)
+			{
+				auto info = StateInfo::Read(result.path);
+				slot["problem"] = info.problem;
+				if(!info.thumbnail.empty())
+				{
+					auto path = GetThumbnailPath(i);
+					auto stream = Framework::CreateOutputStdStream(path.native());
+					stream.Write(info.thumbnail.data(), info.thumbnail.size());
+					slot["thumbnail"] = path.string();
+				}
+			}
+			slots->push_back(std::move(slot));
+			if((i + 1) == STATE_SLOT_COUNT)
+			{
+				auto text = slots->dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+				NotifyStateResult(STATE_ACTION_QUERY, true, text);
+			}
+		});
+	}
+}
+
+void deleteStateSlot(int slot)
+{
+	g_core->QueryStateSlotAsync(slot, [](const Play::CCore::STATE_RESULT& result) {
+		std::error_code error;
+		bool removed = result.succeeded && fs::remove(result.path, error);
+		NotifyStateResult(STATE_ACTION_DELETE, removed, removed ? "" : "Could not delete the save.");
+	});
 }
 
 //Leaves a copy of the state in the exchange directory for the page.
-void exportStateSlot()
+void exportStateSlot(int slotIndex)
 {
-	g_core->QueryStateSlotAsync(0, [](const Play::CCore::STATE_RESULT& slot) {
+	g_core->QueryStateSlotAsync(slotIndex, [](const Play::CCore::STATE_RESULT& slot) {
 		auto path = fs::path(EXCHANGE_PATH) / "export.zip";
 		std::error_code error;
 		bool copied = slot.succeeded && fs::copy_file(slot.path, path, fs::copy_options::overwrite_existing, error);
-		NotifyStateResult(STATE_ACTION_EXPORT, copied, copied ? path.string() : "This browser has no save to download.");
+		NotifyStateResult(STATE_ACTION_EXPORT, copied, copied ? path.string() : "There is no save to download.");
 	});
 }
 
 //Loads a state the page left in the exchange directory, and keeps it in the
 //slot if it loads.
-void importState(std::string path)
+void importState(std::string path, int slotIndex)
 {
-	g_core->LoadStateFileAsync(path, [path](const Play::CCore::STATE_RESULT& result) {
+	g_core->LoadStateFileAsync(path, [path, slotIndex](const Play::CCore::STATE_RESULT& result) {
 		if(!result.succeeded)
 		{
-			NotifyStateResult(STATE_ACTION_IMPORT, false, "Could not load.");
+			NotifyStateResult(STATE_ACTION_IMPORT, false, "Could not load. " + result.error);
 			return;
 		}
-		g_core->QueryStateSlotAsync(0, [path](const Play::CCore::STATE_RESULT& slot) {
+		g_core->QueryStateSlotAsync(slotIndex, [path](const Play::CCore::STATE_RESULT& slot) {
 			std::error_code error;
 			fs::create_directories(slot.path.parent_path(), error);
 			bool copied = fs::copy_file(path, slot.path, fs::copy_options::overwrite_existing, error);
@@ -429,11 +463,18 @@ EMSCRIPTEN_BINDINGS(Play)
 	function("bootDiscImage", &bootDiscImage);
 	function("getFrames", &getFrames);
 	function("clearStats", &clearStats);
-	function("bootReportsResult", &bootReportsResult);
+	function("pauseGame", &pauseGame);
+	function("resumeGame", &resumeGame);
+	function("setPictureSize", &setPictureSize);
+	function("setVolume", &setVolume);
+	function("setPadInput", &setPadInput);
+	function("getSettings", &getSettings);
+	function("setSetting", &setSetting);
 	function("persistentDataPath", &persistentDataPath);
 	function("saveStateSlot", &saveStateSlot);
 	function("loadStateSlot", &loadStateSlot);
-	function("queryStateSlot", &queryStateSlot);
+	function("queryStateSlots", &queryStateSlots);
+	function("deleteStateSlot", &deleteStateSlot);
 	function("exportStateSlot", &exportStateSlot);
 	function("importState", &importState);
 }

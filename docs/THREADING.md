@@ -20,13 +20,15 @@ the emulation thread runs it between execution slices, in the order sent.
 - **Sync** calls wait until the command has run: the handler setters, the
   boot functions, `Resume`, `Pause`, `SaveStateToStream` and
   `LoadStateFromStream`.
-- **Async** calls return at once: `PauseAsync`, `ReloadSettings` and
-  `SetFrameRateUnlimited`. A later sync call runs after them.
+- **Async** calls return at once: `PauseAsync`, `ResumeAsync`,
+  `ReloadSettings` and `SetFrameRateUnlimited`. A later sync call runs after
+  them.
 - `SaveState` and `LoadState` (files) return a `std::future<bool>`.
 - **Async with a callback**, for hosts whose thread must never block (the
   web build's page thread): `SetHandlersAsync`, `BootElfAsync`,
-  `BootDiscAsync` (these boot and run), and `SaveStateSlotAsync`,
-  `LoadStateSlotAsync` and `QueryStateSlotAsync`. The callback runs on the
+  `BootDiscAsync` (these boot and run), `ReloadSettingsAsync`, and
+  `SaveStateSlotAsync`, `LoadStateSlotAsync`, `LoadStateFileAsync` and
+  `QueryStateSlotAsync`. The callback runs on the
   emulation thread once the work is done. It may read the handlers, but
   must not call any other `CCore` function: it posts what it needs to the
   host thread (the web build uses `MAIN_THREAD_EM_ASM`).

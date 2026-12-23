@@ -10,7 +10,7 @@ None of them has been tried on a real Chromebook yet. Reports are welcome.
 
 ## Keyboard
 
-The keys are the same everywhere. The Linux version can change them.
+The keys are the same everywhere. The web and Linux versions can change them.
 
 | Pad | Key | Pad | Key |
 |---|---|---|---|

@@ -312,6 +312,17 @@ void CCore::PauseAsync()
 	m_virtualMachine->PauseAsync();
 }
 
+void CCore::ResumeAsync()
+{
+	auto virtualMachine = m_virtualMachine.get();
+	virtualMachine->m_mailBox.SendCall([virtualMachine]() {
+		if(virtualMachine->GetStatus() == CVirtualMachine::RUNNING) return;
+		if(!virtualMachine->m_biosProvider->IsExecutableLoaded()) return;
+		virtualMachine->ResumeImpl();
+		virtualMachine->OnRunningStateChange();
+	});
+}
+
 bool CCore::IsRunning() const
 {
 	return m_virtualMachine->GetStatus() == CVirtualMachine::RUNNING;
@@ -326,6 +337,21 @@ void CCore::ReloadSettings()
 {
 	m_virtualMachine->ReloadSpuBlockCount();
 	m_virtualMachine->ReloadFrameRateLimit();
+}
+
+void CCore::ReloadSettingsAsync(DoneCallback done)
+{
+	auto virtualMachine = m_virtualMachine.get();
+	virtualMachine->m_mailBox.SendCall([virtualMachine, done = std::move(done)]() {
+		virtualMachine->ReloadSpuBlockCountImpl();
+		virtualMachine->ReloadFrameRateLimitImpl();
+		if(auto gs = virtualMachine->GetGSHandler())
+		{
+			gs->NotifyPreferencesChanged();
+			if(virtualMachine->GetStatus() != CVirtualMachine::RUNNING) gs->Flip(CGSHandler::FLIP_FLAG_FORCE);
+		}
+		if(done) done();
+	});
 }
 
 bool CCore::HasGunListener() const

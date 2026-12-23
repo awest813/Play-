@@ -1,20 +1,42 @@
-import { configureStore, createAsyncThunk, createReducer } from "@reduxjs/toolkit";
+import { configureStore, createAction, createAsyncThunk, createReducer } from "@reduxjs/toolkit";
 import { TypedUseSelectorHook, useDispatch, useSelector } from "react-redux";
 import { PlayModule, initPlayModule } from './PlayModule';
 import { readArrayBuffer } from './DiscImageDevice';
 
 export type PlayStatus = "loading" | "ready" | "booting" | "running" | "error";
 
+export const SLOT_COUNT = 10;
+
+export type StateSlot = {
+    slot: number,
+    // The save's file name
+    name: string,
+    exists: boolean,
+    // Why this version can't load it, or ""
+    problem: string,
+    // An address for an image, or ""
+    picture: string,
+    // When this browser saved it, or 0 if it doesn't know
+    savedAt: number,
+};
+
 export type PlayState = {
     status: PlayStatus,
     message: string,
     warning: boolean,
+    // Changes with each message, even if it says the same
+    messageId: number,
     moduleReady: boolean,
-    stateAvailable: boolean,
+    // A running game that's paused
+    paused: boolean,
+    // Goes up with each boot
+    bootId: number,
+    slots: StateSlot[],
+    // The one that saving and loading use
+    currentSlot: number,
     stateBusy: boolean,
     // Whether saves are kept when the page closes
     statePersistent: boolean,
-    statePath: string,
     fileName: string,
     // Where a boot attempt started from. A failure before the VM resets puts
     // the page back there, including a game that is still running.
@@ -26,75 +48,104 @@ let initialState : PlayState = {
     status: "loading",
     message: "Loading emulator...",
     warning: false,
+    messageId: 0,
     moduleReady: false,
-    stateAvailable: false,
+    paused: false,
+    bootId: 0,
+    slots: [],
+    currentSlot: 0,
     stateBusy: false,
     statePersistent: true,
-    statePath: "",
     fileName: "",
     previousStatus: "loading",
     previousFileName: "",
 };
 
+type ThunkConfig = { state: { play: PlayState }, rejectValue: string };
+
+// The core has the same numbers.
 const STATE_QUERY = 0;
 const STATE_SAVE = 1;
 const STATE_LOAD = 2;
 const STATE_EXPORT = 3;
 const STATE_IMPORT = 4;
+const STATE_DELETE = 5;
 
 // The core takes a save to open from here.
 const IMPORT_PATH = "/work/import.zip";
 
-type StateResult = {
-    success: number,
-    detail: string,
-};
+// One at a time: the core answers in the order it was asked.
+let lastStateCommand: Promise<unknown> = Promise.resolve();
 
-type StateWaiter = {
-    action: number,
-    resolve: (result: StateResult) => void,
-    reject: (error: Error) => void,
-};
-
-let stateWaiter: StateWaiter | null = null;
-
-function hasStateFn(name: string) {
-    return !!PlayModule && typeof PlayModule[name] === "function";
-}
-
-function stateAndWait(action: number, start: () => void): Promise<StateResult> {
-    if(stateWaiter) {
-        stateWaiter.reject(new Error("interrupted"));
-        stateWaiter = null;
-    }
-    return new Promise((resolve, reject) => {
-        stateWaiter = { action, resolve, reject };
-        PlayModule.onStateResult = (kind: number, success: number, message: string) => {
-            if(!stateWaiter || kind !== stateWaiter.action) {
-                return;
-            }
-            const current = stateWaiter;
-            stateWaiter = null;
+// Resolves to what the core says about it.
+function stateCommand(action: number, start: () => void): Promise<string> {
+    const run = () => new Promise<string>((resolve, reject) => {
+        const finish = (settle: () => void) => {
             PlayModule.onStateResult = null;
-            if(action === STATE_QUERY || success) {
-                current.resolve({ success, detail: message || "" });
-            } else {
-                current.reject(new Error(message || (action === STATE_SAVE ? "Could not save." : "Could not load.")));
+            settle();
+        };
+        PlayModule.onStateResult = (kind: number, success: number, message: string) => {
+            if(kind === action) {
+                finish(() => success ? resolve(message) : reject(new Error(message)));
             }
         };
         try {
             start();
         } catch(error) {
-            stateWaiter = null;
-            PlayModule.onStateResult = null;
-            reject(error instanceof Error ? error : new Error("Could not save."));
+            finish(() => reject(error));
         }
     });
+    const result = lastStateCommand.then(run, run);
+    lastStateCommand = result;
+    return result;
 }
 
+function errorMessage(error: unknown, otherwise: string) {
+    return (error instanceof Error && error.message) || otherwise;
+}
+
+// The core knows a game by its program's name (SLUS_203.12), and names its
+// saves after it.
+export function gameId(state: PlayState) {
+    return state.slots.length !== 0 ? state.slots[0].name.replace(/\.st\d+\.zip$/, "") : "";
+}
+
+const SAVE_TIMES_KEY = "play.saveTimes";
+
+function readSaveTimes(): Record<string, number> {
+    try {
+        return JSON.parse(window.localStorage.getItem(SAVE_TIMES_KEY) || "{}") || {};
+    } catch {
+        return {};
+    }
+}
+
+function setSaveTime(name: string, time: number) {
+    const times = readSaveTimes();
+    if(time) {
+        times[name] = time;
+    } else {
+        delete times[name];
+    }
+    try {
+        window.localStorage.setItem(SAVE_TIMES_KEY, JSON.stringify(times));
+    } catch {
+        // The time is only shown.
+    }
+}
+
+export const runningStateChanged = createAction<boolean>('runningStateChanged');
+export const selectSlot = createAction<number>('selectSlot');
+export const showMessage = createAction<string>('showMessage');
+export const showWarning = createAction<string>('showWarning');
+
 export const init = createAsyncThunk<boolean>('init',
-    async () => {
-        return await initPlayModule();
+    async (_, thunkAPI) => {
+        const persistent = await initPlayModule();
+        PlayModule.onRunningStateChange = (running: number) => {
+            thunkAPI.dispatch(runningStateChanged(running !== 0));
+        };
+        return persistent;
     }
 );
 
@@ -136,14 +187,8 @@ function bootFailure(message: string, started: boolean): BootFailure {
     return { message, started };
 }
 
-// Older Play.js builds return as soon as the boot is queued. A build that
-// exports bootReportsResult resolves this once the VM thread finishes.
+// Resolves once the core has started the program.
 function bootAndWait(start: () => void): Promise<void> {
-    const reportsResult = typeof PlayModule.bootReportsResult === "function" && PlayModule.bootReportsResult() !== 0;
-    if(!reportsResult) {
-        start();
-        return Promise.resolve();
-    }
     return new Promise((resolve, reject) => {
         PlayModule.onBootResult = (success: number, message: string) => {
             PlayModule.onBootResult = null;
@@ -162,7 +207,10 @@ function bootAndWait(start: () => void): Promise<void> {
     });
 }
 
-export const bootFile = createAsyncThunk<void, File, { rejectValue: BootFailure }>('bootFile',
+// To start over
+let currentFile: File | null = null;
+
+export const bootFile = createAsyncThunk<void, File, { state: { play: PlayState }, rejectValue: BootFailure }>('bootFile',
     async (file : File, thunkAPI) => {
         const fileName = baseName(file.name);
         const kind = bootKind(file.name);
@@ -172,7 +220,7 @@ export const bootFile = createAsyncThunk<void, File, { rejectValue: BootFailure 
                 return thunkAPI.rejectWithValue(bootFailure("File name must have an extension.", false));
             }
             if(extension === ".zip") {
-                return thunkAPI.rejectWithValue(bootFailure("Boot a game before opening a save.", false));
+                return thunkAPI.rejectWithValue(bootFailure("Start a game before opening a save.", false));
             }
             return thunkAPI.rejectWithValue(bootFailure("Supported files are ISO, CSO, CHD, ISZ, BIN, and ELF.", false));
         }
@@ -214,42 +262,94 @@ export const bootFile = createAsyncThunk<void, File, { rejectValue: BootFailure 
                 return thunkAPI.rejectWithValue(bootFailure(message, started));
             }
         }
+        currentFile = file;
     }
 );
 
-export const queryState = createAsyncThunk<{ available: boolean, path: string }, void, { rejectValue: string }>('queryState',
+export const restartGame = createAsyncThunk<void, void, ThunkConfig>('restartGame',
     async (_, thunkAPI) => {
-        if(!hasStateFn("queryStateSlot")) {
-            return { available: false, path: "" };
-        }
-        try {
-            const result = await stateAndWait(STATE_QUERY, () => PlayModule.queryStateSlot());
-            return { available: result.success === 1, path: result.detail };
-        } catch(error) {
-            const message = error instanceof Error ? error.message : "";
-            if(message === "interrupted") {
-                return thunkAPI.rejectWithValue("interrupted");
-            }
-            return { available: false, path: "" };
+        if(currentFile) {
+            await thunkAPI.dispatch(bootFile(currentFile));
         }
     }
 );
 
-export const saveState = createAsyncThunk<string, void, { rejectValue: string }>('saveState',
+type CoreSlot = {
+    slot: number,
+    name: string,
+    exists: boolean,
+    problem: string,
+    // A file
+    thumbnail: string,
+};
+
+function readThumbnail(path: string): Blob | null {
+    try {
+        return new Blob([copyBytes(PlayModule.FS.readFile(path))], { type: "image/bmp" });
+    } catch {
+        return null;
+    }
+}
+
+let pictureUrls: string[] = [];
+// The running game's last save's picture
+export let lastSavePicture: Blob | null = null;
+
+export const queryStates = createAsyncThunk<{ bootId: number, slots: StateSlot[] }, void, ThunkConfig>('queryStates',
     async (_, thunkAPI) => {
-        if(!hasStateFn("saveStateSlot")) {
-            return thunkAPI.rejectWithValue("This build cannot save in the browser.");
-        }
-        try {
-            const result = await stateAndWait(STATE_SAVE, () => PlayModule.saveStateSlot());
-            return result.detail;
-        } catch(error) {
-            const message = error instanceof Error ? error.message : "Could not save.";
-            if(message === "interrupted") {
-                return "";
+        const { bootId } = thunkAPI.getState().play;
+        const slots: CoreSlot[] = JSON.parse(await stateCommand(STATE_QUERY, () => PlayModule.queryStateSlots()));
+        const times = readSaveTimes();
+        const urls: string[] = [];
+        let lastTime = -1;
+        lastSavePicture = null;
+        const result = slots.map(({ slot, name, exists, problem, thumbnail }) => {
+            const picture = thumbnail ? readThumbnail(thumbnail) : null;
+            const savedAt = (exists && times[name]) || 0;
+            let url = "";
+            if(picture) {
+                url = URL.createObjectURL(picture);
+                urls.push(url);
+                if(savedAt > lastTime) {
+                    lastTime = savedAt;
+                    lastSavePicture = picture;
+                }
             }
-            return thunkAPI.rejectWithValue(message || "Could not save.");
+            return { slot, name, exists, problem, picture: url, savedAt };
+        });
+        // The old ones are on the page until this result is.
+        const oldUrls = pictureUrls;
+        pictureUrls = urls;
+        window.setTimeout(() => oldUrls.forEach((url) => URL.revokeObjectURL(url)), 1000);
+        return { bootId, slots: result };
+    }
+);
+
+function slotName(state: PlayState, slot: number) {
+    return state.slots[slot] ? state.slots[slot].name : "";
+}
+
+export const saveState = createAsyncThunk<void, number, ThunkConfig>('saveState',
+    async (slot, thunkAPI) => {
+        try {
+            await stateCommand(STATE_SAVE, () => PlayModule.saveStateSlot(slot));
+        } catch(error) {
+            return thunkAPI.rejectWithValue(errorMessage(error, "Could not save."));
         }
+        setSaveTime(slotName(thunkAPI.getState().play, slot), Date.now());
+        await thunkAPI.dispatch(queryStates());
+    }
+);
+
+export const deleteState = createAsyncThunk<void, number, ThunkConfig>('deleteState',
+    async (slot, thunkAPI) => {
+        try {
+            await stateCommand(STATE_DELETE, () => PlayModule.deleteStateSlot(slot));
+        } catch(error) {
+            return thunkAPI.rejectWithValue(errorMessage(error, "Could not delete the save."));
+        }
+        setSaveTime(slotName(thunkAPI.getState().play, slot), 0);
+        await thunkAPI.dispatch(queryStates());
     }
 );
 
@@ -307,22 +407,16 @@ function isZip(data: Uint8Array) {
         && data[3] === 0x04;
 }
 
-export const downloadState = createAsyncThunk<void, void, { state: { play: PlayState }, rejectValue: string }>('downloadState',
-    async (_, thunkAPI) => {
-        const path = thunkAPI.getState().play.statePath;
-        if(!path || !hasStateFn("exportStateSlot")) {
-            return thunkAPI.rejectWithValue("This browser has no save to download.");
-        }
+export const downloadState = createAsyncThunk<void, number, ThunkConfig>('downloadState',
+    async (slot, thunkAPI) => {
+        const name = slotName(thunkAPI.getState().play, slot);
         let data: Uint8Array;
         try {
-            const result = await stateAndWait(STATE_EXPORT, () => PlayModule.exportStateSlot());
-            data = copyBytes(PlayModule.FS.readFile(result.detail));
-            removeFile(result.detail);
+            const path = await stateCommand(STATE_EXPORT, () => PlayModule.exportStateSlot(slot));
+            data = copyBytes(PlayModule.FS.readFile(path));
+            removeFile(path);
         } catch(error) {
-            if(error instanceof Error && error.message === "interrupted") {
-                return thunkAPI.rejectWithValue("The download was interrupted.");
-            }
-            return thunkAPI.rejectWithValue("This browser has no save to download.");
+            return thunkAPI.rejectWithValue(errorMessage(error, "There is no save to download."));
         }
         if(typeof URL.createObjectURL !== "function") {
             return thunkAPI.rejectWithValue("This browser cannot download a file.");
@@ -331,7 +425,7 @@ export const downloadState = createAsyncThunk<void, void, { state: { play: PlayS
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = baseName(path);
+        link.download = name || "save.zip";
         document.body.appendChild(link);
         link.click();
         link.remove();
@@ -339,14 +433,8 @@ export const downloadState = createAsyncThunk<void, void, { state: { play: PlayS
     }
 );
 
-export const importStateFile = createAsyncThunk<void, File, { state: { play: PlayState }, rejectValue: string }>('importStateFile',
-    async (file, thunkAPI) => {
-        if(!thunkAPI.getState().play.statePath) {
-            return thunkAPI.rejectWithValue("Boot a game before opening a save.");
-        }
-        if(!hasStateFn("importState")) {
-            return thunkAPI.rejectWithValue("This build cannot load a save.");
-        }
+export const importStateFile = createAsyncThunk<void, { file: File, slot: number }, ThunkConfig>('importStateFile',
+    async ({ file, slot }, thunkAPI) => {
         if(file.size > MAX_STATE_BYTES) {
             return thunkAPI.rejectWithValue("That save is too large.");
         }
@@ -361,54 +449,78 @@ export const importStateFile = createAsyncThunk<void, File, { state: { play: Pla
         }
         try {
             writeFile(IMPORT_PATH, data);
-            await stateAndWait(STATE_IMPORT, () => PlayModule.importState(IMPORT_PATH));
+            await stateCommand(STATE_IMPORT, () => PlayModule.importState(IMPORT_PATH, slot));
         } catch(error) {
-            const message = error instanceof Error ? error.message : "Could not open that save.";
-            if(message === "interrupted") {
-                return;
-            }
-            return thunkAPI.rejectWithValue(message || "Could not open that save.");
+            return thunkAPI.rejectWithValue(errorMessage(error, "Could not open that save."));
         } finally {
             removeFile(IMPORT_PATH);
         }
+        setSaveTime(slotName(thunkAPI.getState().play, slot), Date.now());
+        await thunkAPI.dispatch(queryStates());
     }
 );
 
-export const loadState = createAsyncThunk<void, void, { rejectValue: string }>('loadState',
-    async (_, thunkAPI) => {
-        if(!hasStateFn("loadStateSlot")) {
-            return thunkAPI.rejectWithValue("This build cannot load a save.");
-        }
+export const loadState = createAsyncThunk<void, number, ThunkConfig>('loadState',
+    async (slot, thunkAPI) => {
         try {
-            await stateAndWait(STATE_LOAD, () => PlayModule.loadStateSlot());
+            await stateCommand(STATE_LOAD, () => PlayModule.loadStateSlot(slot));
         } catch(error) {
-            const message = error instanceof Error ? error.message : "Could not load.";
-            if(message === "interrupted") {
-                return;
-            }
-            return thunkAPI.rejectWithValue(message || "Could not load.");
+            return thunkAPI.rejectWithValue(errorMessage(error, "Could not load."));
         }
+        // To see what was loaded
+        PlayModule.resumeGame();
     }
 );
+
+export function setPaused(paused: boolean) {
+    if(!PlayModule) {
+        return;
+    }
+    if(paused) {
+        PlayModule.pauseGame();
+    } else {
+        PlayModule.resumeGame();
+    }
+}
+
+function say(state: PlayState, message: string, warning = false) {
+    state.message = message;
+    state.warning = warning;
+    state.messageId++;
+}
+
+function slotLabel(slot: number) {
+    return `slot ${slot + 1}`;
+}
 
 const reducer = createReducer(initialState, (builder) => (
     builder
         .addCase(init.fulfilled, (state, action) => {
             state.statePersistent = action.payload;
             state.status = "ready";
-            state.message = "Drop a disc image or an ELF file on the picture.";
-            state.warning = false;
             state.moduleReady = true;
+            say(state, "Ready.");
         })
         .addCase(init.rejected, (state, action) => {
             state.status = "error";
-            state.message = action.error.message ?? "Failed to load emulator.";
-            state.warning = false;
             state.moduleReady = false;
+            say(state, action.error.message ?? "Failed to load emulator.", true);
+        })
+        .addCase(runningStateChanged, (state, action) => {
+            state.paused = !action.payload && state.status === "running";
+        })
+        .addCase(selectSlot, (state, action) => {
+            state.currentSlot = action.payload;
+        })
+        .addCase(showMessage, (state, action) => {
+            say(state, action.payload);
+        })
+        .addCase(showWarning, (state, action) => {
+            say(state, action.payload, true);
         })
         .addCase(bootFile.pending, (state, action) => {
             // A notes.txt never reaches the VM. Leave the picture, the file
-            // name, and the save slot alone.
+            // name, and the saves alone.
             if(bootKind(action.meta.arg.name) === "reject") {
                 return;
             }
@@ -416,102 +528,88 @@ const reducer = createReducer(initialState, (builder) => (
             state.previousFileName = state.fileName;
             state.fileName = baseName(action.meta.arg.name);
             state.status = "booting";
-            state.warning = false;
-            state.message = `Loading ${action.meta.arg.name}...`;
-            state.stateAvailable = false;
-            state.stateBusy = false;
-            state.statePath = "";
+            say(state, `Starting ${state.fileName}...`);
         })
         .addCase(bootFile.fulfilled, (state) => {
             state.status = "running";
-            state.warning = false;
-            state.message = "Running. Click the picture if the keys do nothing.";
+            state.paused = false;
+            state.bootId++;
+            state.slots = [];
+            state.currentSlot = 0;
+            say(state, "Running.");
         })
         .addCase(bootFile.rejected, (state, action) => {
             const failure = action.payload;
             const message = failure?.message ?? action.error.message ?? "Failed to load file.";
-            const started = failure?.started === true;
-            state.stateBusy = false;
-            if(!started) {
+            if(failure?.started !== true) {
                 // Rejected before pending changed anything, or the file could
                 // not be read before the VM reset. Either way nothing changed.
                 if(state.status === "booting") {
                     state.status = state.previousStatus;
                     state.fileName = state.previousFileName;
                 }
-                state.message = message;
-                state.warning = true;
-                return;
+            } else {
+                state.status = "error";
+                state.bootId++;
+                state.slots = [];
             }
-            state.warning = false;
-            state.status = "error";
-            state.message = message;
+            say(state, message, true);
         })
-        .addCase(queryState.fulfilled, (state, action) => {
-            state.stateAvailable = action.payload.available;
-            if(action.payload.path) {
-                state.statePath = action.payload.path;
+        .addCase(queryStates.fulfilled, (state, action) => {
+            // Another game may have started since.
+            if(action.payload.bootId === state.bootId) {
+                state.slots = action.payload.slots;
             }
         })
         .addCase(saveState.pending, (state) => {
             state.stateBusy = true;
-            state.warning = false;
-            state.message = "Saving...";
         })
         .addCase(saveState.fulfilled, (state, action) => {
             state.stateBusy = false;
-            state.stateAvailable = true;
-            state.warning = false;
-            state.message = state.statePersistent
-                ? "Saved in this browser."
-                : "Saved until this page closes. Download the save to keep it.";
-            if(action.payload) {
-                state.statePath = action.payload;
-            }
+            state.currentSlot = action.meta.arg;
+            say(state, state.statePersistent
+                ? `Saved in ${slotLabel(action.meta.arg)}.`
+                : "Saved until this page closes. Download the save to keep it.");
         })
         .addCase(saveState.rejected, (state, action) => {
             state.stateBusy = false;
-            state.warning = true;
-            state.message = action.payload ?? action.error.message ?? "Could not save.";
+            say(state, action.payload ?? "Could not save.", true);
         })
         .addCase(loadState.pending, (state) => {
             state.stateBusy = true;
-            state.warning = false;
-            state.message = "Loading...";
         })
-        .addCase(loadState.fulfilled, (state) => {
+        .addCase(loadState.fulfilled, (state, action) => {
             state.stateBusy = false;
-            state.warning = false;
-            state.message = "Loaded.";
+            state.currentSlot = action.meta.arg;
+            say(state, `Loaded ${slotLabel(action.meta.arg)}.`);
         })
         .addCase(loadState.rejected, (state, action) => {
             state.stateBusy = false;
-            state.warning = true;
-            state.message = action.payload ?? action.error.message ?? "Could not load.";
+            say(state, action.payload ?? "Could not load.", true);
+        })
+        .addCase(deleteState.fulfilled, (state, action) => {
+            say(state, `Deleted the save in ${slotLabel(action.meta.arg)}.`);
+        })
+        .addCase(deleteState.rejected, (state, action) => {
+            say(state, action.payload ?? "Could not delete the save.", true);
         })
         .addCase(downloadState.fulfilled, (state) => {
-            state.warning = false;
-            state.message = "Downloaded the save.";
+            say(state, "Downloaded the save.");
         })
         .addCase(downloadState.rejected, (state, action) => {
-            state.warning = true;
-            state.message = action.payload ?? action.error.message ?? "Could not download the save.";
+            say(state, action.payload ?? "Could not download the save.", true);
         })
         .addCase(importStateFile.pending, (state) => {
             state.stateBusy = true;
-            state.warning = false;
-            state.message = "Opening save...";
         })
-        .addCase(importStateFile.fulfilled, (state) => {
+        .addCase(importStateFile.fulfilled, (state, action) => {
             state.stateBusy = false;
-            state.stateAvailable = true;
-            state.warning = false;
-            state.message = "Loaded.";
+            state.currentSlot = action.meta.arg.slot;
+            say(state, `Loaded the save, and kept it in ${slotLabel(action.meta.arg.slot)}.`);
         })
         .addCase(importStateFile.rejected, (state, action) => {
             state.stateBusy = false;
-            state.warning = true;
-            state.message = action.payload ?? action.error.message ?? "Could not open that save.";
+            say(state, action.payload ?? "Could not open that save.", true);
         })
 ));
 
