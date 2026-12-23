@@ -46,6 +46,11 @@ add_executable(Play
 	InputProviderEmscripten.cpp
 	InputProviderEmscripten.h
 	Main.cpp
+	OpfsBackend.cpp
+)
+#OpfsBackend.cpp builds a source of Emscripten's.
+set_source_files_properties(OpfsBackend.cpp PROPERTIES
+	COMPILE_OPTIONS "-I${EMSCRIPTEN_ROOT_PATH}/system/lib/wasmfs;-I${EMSCRIPTEN_ROOT_PATH}/system/lib/pthread"
 )
 target_link_libraries(Play PUBLIC ${UI_JS_PROJECT_LIBS})
 
