@@ -35,7 +35,7 @@ export function describeBrowserProblem(caps: BrowserCapabilities): string | null
         return "This browser cannot hand the picture to a worker. Chrome or Firefox can.";
     }
     if(!caps.webgl2) {
-        return "This browser has no WebGL2. Chrome or Firefox can run Play!.";
+        return "This browser has no WebGL2. Turning on graphics acceleration in its settings may help.";
     }
     if(!caps.workerWebgl2) {
         return "This browser cannot draw WebGL2 from a worker. Chrome or Firefox can.";

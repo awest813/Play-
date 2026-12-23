@@ -18,8 +18,11 @@ const LAUNCH_OPTIONS = {
     chromium: {
         args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"],
     },
+    // Without a screen it has no WebGL2 on a computer without a GPU, so it needs
+    // one there: xvfb-run -a node e2e/run.js shot.png 2 firefox
     firefox: {
-        firefoxUserPrefs: { "webgl.force-enabled": true, "media.autoplay.default": 0 },
+        headless: false,
+        firefoxUserPrefs: { "webgl.disabled": false, "webgl.force-enabled": true, "media.autoplay.default": 0 },
     },
 };
 try {
@@ -412,7 +415,7 @@ async function main() {
         }
     } catch(error) {
         if(page && !page.isClosed()) {
-            console.log(`Status: ${await status(page).catch(() => "none")}`);
+            console.log(`The page says: ${await page.locator("body").innerText().catch(() => "nothing")}`);
             if(screenshotPath) await page.screenshot({ path: screenshotPath }).catch(() => {});
         }
         errors.forEach((message) => console.log(message));

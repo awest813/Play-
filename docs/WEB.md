@@ -79,7 +79,7 @@ The README says how to build. In `js/play_browser`:
 npm test                      # the page alone, with a stand-in for the emulator
 npm run build
 node e2e/run.js shot.png 3    # the built page in Chrome, with tests/bench's programs
-node e2e/run.js shot.png 2 firefox
+node e2e/run.js shot.png 2 firefox    # opens a window
 ```
 
 The recompiler's own tests (`CodeGenTestSuite`) and `VuTest` are built with the
