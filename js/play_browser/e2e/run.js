@@ -164,7 +164,8 @@ async function checkSaves(page) {
     const slots = page.getByRole("radio");
     check(await slots.count() === 10, "there should be ten slots");
     await slots.nth(0).locator("img").waitFor({ timeout: 10000 });
-    check(await slots.nth(0).locator("img").evaluate((image) => image.naturalWidth) > 0, "a save has no picture");
+    // It may still be loading when it appears. This fails if it can't be
+    await slots.nth(0).locator("img").evaluate((image) => image.decode());
     const [download] = await Promise.all([
         page.waitForEvent("download", { timeout: 30000 }),
         button(page, "Download").click(),
