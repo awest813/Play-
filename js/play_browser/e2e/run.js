@@ -22,7 +22,14 @@ const LAUNCH_OPTIONS = {
     // one there: xvfb-run -a node e2e/run.js shot.png 2 firefox
     firefox: {
         headless: false,
-        firefoxUserPrefs: { "webgl.disabled": false, "webgl.force-enabled": true, "media.autoplay.default": 0 },
+        firefoxUserPrefs: {
+            "webgl.disabled": false,
+            "webgl.force-enabled": true,
+            "media.autoplay.default": 0,
+            // Full screen inside the window: xvfb has no window manager to
+            // make the window itself bigger
+            "full-screen-api.ignore-widgets": true,
+        },
     },
 };
 try {
