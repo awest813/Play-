@@ -55,8 +55,9 @@ jobs:
     - name: Install Vulkan SDK
       run: |
         if((Get-FileHash VulkanSDK.exe -Algorithm SHA256).Hash -ne "${{ env.VULKAN_SDK_SHA256 }}") { throw "Unexpected contents in VulkanSDK.exe" }
-        cmd.exe /c start /wait .\VulkanSDK.exe in --al --im -c com.lunarg.vulkan.32bit
-        foreach($lib in "Lib", "Lib32") { if(!(Test-Path "C:\VulkanSDK\${{ env.VULKAN_SDK_VERSION }}\$lib\vulkan-1.lib")) { throw "The Vulkan SDK has no $lib\vulkan-1.lib" } }
+        cmd.exe /c start /wait .\VulkanSDK.exe in --al --im -c com.lunarg.vulkan.core
+        $lib = "C:\VulkanSDK\${{ env.VULKAN_SDK_VERSION }}\Lib\vulkan-1.lib"
+        if(!(Test-Path $lib)) { throw "The Vulkan SDK wasn't installed" }
         echo "VULKAN_SDK=C:\VulkanSDK\${{ env.VULKAN_SDK_VERSION }}" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
     - name: Install Qt
       uses: jurplel/install-qt-action@v4
@@ -76,7 +77,9 @@ jobs:
       run: |
         mkdir build
         cd build
-        cmake .. -G"${{ matrix.build-type }}" -A ${{ matrix.target-platform }} -DUSE_QT=on -DBUILD_LIBRETRO_CORE=yes -DBUILD_PSFPLAYER=yes -DDEBUGGER_INCLUDED=${{ matrix.has-debugger }} "-DCMAKE_CXX_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/INCREMENTAL:NO /DEBUG /OPT:REF /OPT:ICF"
+        # Vulkan is loaded at run time: its library (64-bit only) isn't linked,
+        # but has to be found
+        cmake .. -G"${{ matrix.build-type }}" -A ${{ matrix.target-platform }} "-DVulkan_LIBRARY=$env:VULKAN_SDK\Lib\vulkan-1.lib" -DUSE_QT=on -DBUILD_LIBRETRO_CORE=yes -DBUILD_PSFPLAYER=yes -DDEBUGGER_INCLUDED=${{ matrix.has-debugger }} "-DCMAKE_CXX_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/INCREMENTAL:NO /DEBUG /OPT:REF /OPT:ICF"
     - name: Build
       run: |
         cd build
