@@ -126,6 +126,37 @@ async function checkPicture(page, when) {
     check(colors >= MIN_COLORS, `no picture ${when}: ${colors} colors`);
 }
 
+// Parts of gs_scenes that the GS copies within its own frame buffer, which
+// WebGL can't do directly: [where from, where to], out of 640x448
+const COPIES = [
+    // Local copy: the first triangle
+    [[60, 40], [540, 380]],
+    [[50, 70], [530, 410]],
+    [[110, 32], [590, 372]],
+    // A sprite textured from the frame buffer: the blue triangle
+    [[236, 50], [610, 290]],
+];
+
+async function checkCopies(page) {
+    const image = (await page.locator("#outputCanvas").screenshot()).toString("base64");
+    const colors = await page.evaluate(async ({ image, copies }) => {
+        const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + image)).blob());
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        // The picture is 4:3, in the middle
+        const width = Math.min(bitmap.width, bitmap.height * 4 / 3);
+        const height = width * 3 / 4;
+        const color = ([x, y]) => [...context.getImageData(
+            Math.floor((bitmap.width - width) / 2 + (x + 0.5) * width / 640),
+            Math.floor((bitmap.height - height) / 2 + (y + 0.5) * height / 448), 1, 1).data].slice(0, 3);
+        return copies.map((points) => points.map(color));
+    }, { image, copies: COPIES });
+    colors.forEach(([from, to], i) => {
+        check(from.every((value, channel) => Math.abs(value - to[channel]) <= 16),
+            `copy ${i} within the frame buffer isn't right: ${from} became ${to}`);
+    });
+}
+
 // The rate the page shows, updated every second, must not be zero
 async function checkRuns(page, when) {
     await page.waitForTimeout(2500);
@@ -253,6 +284,7 @@ async function play(page, screenshotPath) {
     await open(page, "gs_scenes.elf");
     await checkPicture(page, "after starting");
     await checkRuns(page, "after starting");
+    await checkCopies(page);
     if(screenshotPath) {
         await page.screenshot({ path: screenshotPath });
     }

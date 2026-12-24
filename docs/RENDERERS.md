@@ -67,10 +67,23 @@ reports how many pixels differ in each. The scenes cover these features:
 A sprite textured from the frame buffer it draws to, where it overlaps its
 own source, gives no one answer on the console. What it reads depends on the
 GS texture cache. Vulkan reads the frame buffer as it was before the sprite.
-OpenGL reads it while drawing it, so the sprite repeats.
+OpenGL reads it while drawing it, so the sprite repeats. On the web it reads a
+copy, as Vulkan does.
+
+## On the web
+
+WebGL refuses two things that OpenGL allows, and draws nothing: copying within
+one frame buffer, and drawing with a texture of the frame buffer that's being
+drawn to. The renderer goes through a copy there. The browser test checks both
+with `gs_scenes.elf`.
+
+WebGL also has no texture swizzles, so the alpha of a frame buffer can't be used
+as an 8 bit texture (`PSMT8H`, which *Yakuza* does).
 
 ## OpenGL fixes found by the comparison
 
+- **Local copies and the scissor.** The scissor area cut off copies within GS
+  memory. It only applies to drawing.
 - **Half-pixel offset.** The GS samples coverage and attributes at a pixel's
   integer position, and OpenGL at its centre. Vulkan shifted its geometry by
   half a pixel to match, OpenGL didn't. So every textured primitive sampled

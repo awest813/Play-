@@ -359,6 +359,9 @@ private:
 
 	void FlushVertexBuffer();
 	void DoRenderPass();
+#ifdef __EMSCRIPTEN__
+	void CopyFeedbackTexture(const FramebufferPtr&);
+#endif
 
 	void CopyToFb(int32, int32, int32, int32, int32, int32, int32, int32, int32, int32);
 	void DrawToDepth(unsigned int, uint64);
@@ -439,6 +442,11 @@ private:
 
 	Framework::OpenGl::ProgramPtr m_copyToFbProgram;
 	Framework::OpenGl::CTexture m_copyToFbTexture;
+#ifdef __EMSCRIPTEN__
+	Framework::OpenGl::CTexture m_feedbackTexture;
+	uint32 m_feedbackTextureWidth = 0;
+	uint32 m_feedbackTextureHeight = 0;
+#endif
 	Framework::OpenGl::CBuffer m_copyToFbVertexBuffer;
 	Framework::OpenGl::CVertexArray m_copyToFbVertexArray;
 	GLint m_copyToFbSrcPositionUniform = -1;

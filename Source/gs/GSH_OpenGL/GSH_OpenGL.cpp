@@ -103,6 +103,9 @@ void CGSH_OpenGL::ReleaseImpl()
 	m_presentVertexArray.Reset();
 	m_copyToFbProgram.reset();
 	m_copyToFbTexture.Reset();
+#ifdef __EMSCRIPTEN__
+	m_feedbackTexture.Reset();
+#endif
 	m_copyToFbVertexBuffer.Reset();
 	m_copyToFbVertexArray.Reset();
 	m_primBuffer.Reset();
@@ -1796,10 +1799,25 @@ void CGSH_OpenGL::DoRenderPass()
 		m_validGlState |= GLSTATE_DEPTHMASK;
 	}
 
+	GLuint texture0Handle = m_renderState.texture0Handle;
+#ifdef __EMSCRIPTEN__
+	//WebGL refuses to draw with a texture of the frame buffer that's being drawn to
+	for(const auto& framebuffer : m_framebuffers)
+	{
+		if((framebuffer->m_framebuffer != m_renderState.framebufferHandle) ||
+		   (framebuffer->m_texture != m_renderState.texture0Handle)) continue;
+		CopyFeedbackTexture(framebuffer);
+		texture0Handle = m_feedbackTexture;
+		//The copy is only good for this draw
+		m_validGlState &= ~GLSTATE_TEXTURE;
+		break;
+	}
+#endif
+
 	if((m_validGlState & GLSTATE_TEXTURE) == 0)
 	{
 		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, m_renderState.texture0Handle);
+		glBindTexture(GL_TEXTURE_2D, texture0Handle);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, m_renderState.texture0MinFilter);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, m_renderState.texture0MagFilter);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, m_renderState.texture0WrapS);
@@ -1813,7 +1831,10 @@ void CGSH_OpenGL::DoRenderPass()
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-		m_validGlState |= GLSTATE_TEXTURE;
+		if(texture0Handle == m_renderState.texture0Handle)
+		{
+			m_validGlState |= GLSTATE_TEXTURE;
+		}
 	}
 
 	if((m_validGlState & GLSTATE_FRAMEBUFFER) == 0)
@@ -1855,6 +1876,32 @@ void CGSH_OpenGL::DoRenderPass()
 
 	m_drawCallCount++;
 }
+
+#ifdef __EMSCRIPTEN__
+void CGSH_OpenGL::CopyFeedbackTexture(const FramebufferPtr& framebuffer)
+{
+	uint32 width = framebuffer->m_width * m_fbScale;
+	uint32 height = framebuffer->m_height * m_fbScale;
+
+	glActiveTexture(GL_TEXTURE0);
+	if((m_feedbackTexture == 0) || (m_feedbackTextureWidth != width) || (m_feedbackTextureHeight != height))
+	{
+		m_feedbackTexture = Framework::OpenGl::CTexture::Create();
+		glBindTexture(GL_TEXTURE_2D, m_feedbackTexture);
+		glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
+		m_feedbackTextureWidth = width;
+		m_feedbackTextureHeight = height;
+	}
+	else
+	{
+		glBindTexture(GL_TEXTURE_2D, m_feedbackTexture);
+	}
+
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer->m_framebuffer);
+	glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+	CHECKGLERROR();
+}
+#endif
 
 void CGSH_OpenGL::DrawToDepth(unsigned int primitiveType, uint64 primReg)
 {
@@ -2223,11 +2270,23 @@ void CGSH_OpenGL::ProcessLocalToLocalTransfer()
 		int32 width = trxReg.nRRW * m_fbScale;
 		int32 height = trxReg.nRRH * m_fbScale;
 		bool sameFramebuffer = (srcFramebuffer == dstFramebuffer);
+
+		//Transfers aren't drawing: the scissor area doesn't apply to them, but it does to blits
+		glDisable(GL_SCISSOR_TEST);
+		m_validGlState &= ~GLSTATE_SCISSOR;
+
 		bool overlaps = sameFramebuffer &&
 		                (srcX < dstX + width) && (dstX < srcX + width) &&
 		                (srcY < dstY + height) && (dstY < srcY + height);
 
-		if(overlaps)
+#ifdef __EMSCRIPTEN__
+		//WebGL refuses any blit within one buffer
+		bool needsCopy = sameFramebuffer;
+#else
+		bool needsCopy = overlaps;
+#endif
+
+		if(needsCopy)
 		{
 			//GL leaves a blit within one buffer undefined where the rectangles overlap:
 			//go through a copy of the source
