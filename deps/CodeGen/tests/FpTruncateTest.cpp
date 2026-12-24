@@ -37,8 +37,8 @@ static bool IsSame(float result, double expected)
 static bool IsSumExact(double op1, double op2)
 {
 	double large = std::fmax(std::fabs(op1), std::fabs(op2));
-	double small = std::fmin(std::fabs(op1), std::fabs(op2));
-	return (small == 0) || std::isinf(large) || ((large / small) < (1 << 28));
+	double smaller = std::fmin(std::fabs(op1), std::fabs(op2));
+	return (smaller == 0) || std::isinf(large) || ((large / smaller) < (1 << 28));
 }
 
 void CFpTruncateTest::CheckOperations()
