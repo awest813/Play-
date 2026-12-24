@@ -166,7 +166,7 @@ namespace
 	std::string SerializeOverrides(const std::string& gameId, const toml::table& overrides)
 	{
 		std::ostringstream output;
-		output << "# Play! settings for " << gameId << "\n";
+		output << "# Play settings for " << gameId << "\n";
 		output << "# Each value here overrides the global setting of the same key while this game runs.\n";
 		toml::table root;
 		root.insert("settings", overrides);
@@ -358,7 +358,7 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	        Describe(PAGE::VIDEO, GS_RAM_READS_ENABLED, "Enable GS RAM reads",
 	                 "Let games read back what they drew. Turning it off is faster, but breaks some effects."),
 	        Describe(PAGE::VIDEO, VULKAN_BASIC_FEATURES, "Vulkan: use basic device features only (slower)",
-	                 "For drivers that have trouble with the usual drawing method. Applies the next time Play! starts."),
+	                 "For drivers that have trouble with the usual drawing method. Applies the next time Play starts."),
 	        Describe(PAGE::VIDEO, PIPELINE_CACHE, "Keep compiled shaders on disk",
 	                 "Prepares the shaders a game used before when it starts, to avoid stutters (Vulkan)."),
 

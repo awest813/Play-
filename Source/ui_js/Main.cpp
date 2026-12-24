@@ -119,7 +119,7 @@ static Play::CCore::StateCallback MakeStateCallback(STATE_ACTION action)
 
 int main(int argc, const char** argv)
 {
-	printf("Play! - Version %s\r\n", PLAY_VERSION);
+	printf("Play - Version %s\r\n", PLAY_VERSION);
 	return 0;
 }
 

@@ -74,7 +74,7 @@ test("starts without the older files if they cannot be read", async () => {
 });
 
 test("does not instantiate the module when the browser cannot run it", async () => {
-    (browserProblem as jest.Mock).mockResolvedValue("This browser has no WebGL2. Chrome or Firefox can run Play!.");
+    (browserProblem as jest.Mock).mockResolvedValue("This browser has no WebGL2. Chrome or Firefox can run Play.");
     await expect(initPlayModule()).rejects.toThrow(/WebGL2/);
     expect(Play).not.toHaveBeenCalled();
 });

@@ -125,9 +125,9 @@ static const char* GetFaceButtonName(SDL_GamepadButtonLabel label)
 
 CInputProviderSDL3::CInputProviderSDL3()
 {
-	//Play! handles Ctrl+C as any program does
+	//Play handles Ctrl+C as any program does
 	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
-	//SDL has no window here, so it can't tell whether Play! has the focus
+	//SDL has no window here, so it can't tell whether Play has the focus
 	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 	if(!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
 	{

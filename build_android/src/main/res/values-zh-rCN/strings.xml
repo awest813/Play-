@@ -3,8 +3,8 @@
 
 	<!-- Application Navigation -->
 
-	<string name="about_play">关于Play!</string>
-	<string name="about_play_emu">Play! PlayStation 2模拟器</string>
+	<string name="about_play">关于Play</string>
+	<string name="about_play_emu">Play PlayStation 2模拟器</string>
 	<string name="about_play_version">版本：</string>
 	<string name="about_play_date">日期：</string>
 	<string name="about_play_founder">作者</string>
@@ -155,5 +155,5 @@
 	<string name="gameinfo_edit_activity_gamecover_default">默认</string>
 	
 	<string name="permission_dialog_title">权限请求</string>
-	<string name="permission_dialog_summary">Play! 需要存储访问（读/写）的权限。否则Play! 将无法找到您的游戏或保存进度。</string>
+	<string name="permission_dialog_summary">Play 需要存储访问（读/写）的权限。否则Play 将无法找到您的游戏或保存进度。</string>
 </resources>

@@ -1,0 +1,163 @@
+# Building Play
+
+All dependencies except Qt are in `deps` (see `deps/VENDORED.md`), so a plain
+clone is enough:
+
+```
+git clone https://github.com/awest813/Play-.git
+cd Play-
+```
+
+You need CMake 3.23 or later for the presets used below (3.15 without them) and
+a C++20 compiler. The workflows in `.github/workflows` build every platform on
+each push, so they always show a setup that works.
+
+| Platform | Preset | Needs |
+|---|---|---|
+| Windows | `windows-x86_64-vs`, `windows-x86_32-vs` | Visual Studio 2022, Qt |
+| macOS | `macos-xcode` | Xcode, Qt |
+| Linux | `linux-ninja` | GCC 9 or later, Ninja, Qt |
+| iOS | `ios-xcode` | Xcode |
+| Web | `wasm-ninja` | Emscripten, Ninja |
+| Android | none: uses Gradle | Android SDK |
+
+A preset builds in `build_cmake/build/<preset>`. Qt can be version 6 or 5. If
+CMake doesn't find it, add `-DCMAKE_PREFIX_PATH=<Qt directory>`, the directory
+that holds Qt's `bin` and `lib`.
+
+## Windows
+
+```cmd
+cmake --preset windows-x86_64-vs -DCMAKE_PREFIX_PATH=C:\Qt\<version>\<compiler>
+cmake --build build_cmake/build/windows-x86_64-vs --config Release
+```
+
+You can also open `CMakeLists.txt` in Qt Creator, or the generated solution in
+Visual Studio. For another version of Visual Studio, name its generator:
+
+```cmd
+cmake -B build -G "Visual Studio 18 2026" -A x64 -DUSE_QT=ON -DCMAKE_PREFIX_PATH=C:\Qt\<version>\<compiler>
+cmake --build build --config Release
+```
+
+## macOS
+
+```bash
+cmake --preset macos-xcode -DCMAKE_PREFIX_PATH=~/Qt/<version>/macos
+cmake --build build_cmake/build/macos-xcode --config Release
+```
+
+For the Vulkan renderer, install the Vulkan SDK and set `VULKAN_SDK` first.
+[MACOS.md](MACOS.md) covers packaging and signing.
+
+## Linux
+
+Besides Qt, SDL (in `deps/SDL3`) needs the headers of the sound systems and
+udev. On Debian and Ubuntu:
+
+```bash
+sudo apt install cmake ninja-build qt6-base-dev libcurl4-openssl-dev libgl1-mesa-dev libglu1-mesa-dev \
+    libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev
+cmake --preset linux-ninja
+cmake --build --preset linux-ninja-release
+```
+
+With Qt 5, install its X11 Extras module too.
+
+## iOS
+
+```bash
+cmake --preset ios-xcode -DCMAKE_PREFIX_PATH=$VULKAN_SDK
+cmake --build build_cmake/build/ios-xcode --config Release
+```
+
+To run it on a device, set up code signing in Xcode: set `CODE_SIGNING_ALLOWED`
+to `YES` on the `Play` target, then fill in *Signing & Capabilities*. See
+[IOS.md](IOS.md) for what the device needs.
+
+## Android
+
+Open `build_android` in Android Studio, or use Gradle. Gradle finds the SDK
+through `ANDROID_HOME`, or a line `sdk.dir=<SDK directory>` in
+`build_android/local.properties`:
+
+```bash
+cd build_android
+./gradlew assembleDebug
+```
+
+For a signed release, define these in a `gradle.properties` file in
+`build_android` or in your `GRADLE_USER_HOME`, then run
+`./gradlew assembleRelease`:
+
+```
+PLAY_RELEASE_STORE_FILE=/location/to/my/key.jks
+PLAY_RELEASE_STORE_PASSWORD=mysuperhardpassword
+PLAY_RELEASE_KEY_ALIAS=myalias
+PLAY_RELEASE_KEY_PASSWORD=myevenharderpassword
+```
+
+Keep passwords out of commits: `GRADLE_USER_HOME` is the safer place.
+
+## Web
+
+With [Emscripten](https://emscripten.org/) active in the shell:
+
+```bash
+emcmake cmake --preset wasm-ninja
+cmake --build --preset wasm-ninja-release
+
+BUILT=build_cmake/build/wasm-ninja/Source/ui_js/Release
+cp $BUILT/Play.js js/play_browser/src/
+cp $BUILT/Play.js $BUILT/Play.wasm js/play_browser/public/
+
+cd js/play_browser
+npm install
+npm start
+```
+
+[WEB.md](WEB.md) explains how the page works and how to test it. Two limits of
+browsers:
+
+- WebAssembly has no control over the floating point environment. Rounding
+  towards zero is emulated for scalar operations, but vector operations (VU)
+  round to nearest, except where a game is known to need otherwise or if
+  "Exact VU addition" is enabled. This can cause issues in some games.
+- Browsers without WebAssembly tail calls (before Chrome 112, Firefox 121 and
+  Safari 18.2) work, but slower.
+
+## libretro core
+
+Add `-DBUILD_LIBRETRO_CORE=ON` to the CMake command of any desktop or iOS
+build. For Android, `build_retro/android_build.sh` builds it.
+
+## Sanitizer builds
+
+The `asan` and `tsan` presets build the emulator core and its tests with Clang, without any UI frontend:
+
+- `asan`: AddressSanitizer and UndefinedBehaviorSanitizer
+- `tsan`: ThreadSanitizer
+
+```
+cmake --preset asan
+cmake --build --preset asan
+ctest --preset asan
+```
+
+Use `tsan` in place of `asan` for the thread sanitizer build. On Debian/Ubuntu, Clang's sanitizer runtime comes from the `libclang-rt-<version>-dev` package.
+
+To add sanitizers to any other build, set `PLAY_SANITIZERS` to a semicolon-separated list (`address`, `undefined`, `thread`, `leak`), for example `-DPLAY_SANITIZERS="address;undefined"`. GCC's UndefinedBehaviorSanitizer reports a false null-pointer error in the VU instruction dispatch, so use Clang for `undefined`. Clang's `function` check is turned off automatically because code generated by the JIT can't satisfy it.
+
+The `tsan` test preset sets `report_signal_unsafe=0`. The EE executor's handler for write faults on protected memory invalidates JIT blocks, which allocates memory. That is safe here because those faults only come from guest writes in JIT code, never from inside the allocator, but ThreadSanitizer can't tell.
+
+The `Tests` GitHub Actions workflow (`.github/workflows/tests.yaml`) runs the `asan` preset and the regression suite on every push and pull request, along with a short fuzzing run (see `tests/fuzz/README.md`). The `tsan` preset and a longer fuzzing run happen nightly. On some kernels ThreadSanitizer fails to start with "unexpected memory mapping". Lowering the address-space randomization with `sudo sysctl vm.mmap_rnd_bits=28` fixes that, and the workflow does it.
+
+## Benchmarks
+
+`playbench` (`tools/Benchmark`) runs a PS2 program or disc image headless, with the frame limiter off, and reports frames per second. Built with the `profile` preset, it also reports the time per frame spent in each emulator part (EE, IOP, SPU, VU, VIF, GIF, GS sync). `tests/bench` holds a suite of small open-source benchmark programs for it, and the `Tests` workflow runs them on every push. See `tests/bench/README.md` and `docs/PERFORMANCE.md`.
+
+```
+cmake --preset profile
+cmake --build --preset profile
+tools/Benchmark/RunBenchmarks.py build_cmake/build/profile/tools/Benchmark/playbench
+```

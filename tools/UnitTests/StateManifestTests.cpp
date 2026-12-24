@@ -55,7 +55,7 @@ TEST_CASE("states from newer builds are refused with a reason")
 		manifest.build = "9.99";
 		auto error = CompatibilityError(manifest);
 		CHECK(error.find("newer format") != std::string::npos);
-		CHECK(error.find("Play! 9.99") != std::string::npos);
+		CHECK(error.find("Play 9.99") != std::string::npos);
 	}
 	SUBCASE("newer section layout")
 	{

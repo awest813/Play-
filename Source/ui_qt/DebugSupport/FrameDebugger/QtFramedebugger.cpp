@@ -453,7 +453,7 @@ void QtFramedebugger::on_actionLoad_Dump_triggered()
 
 	QFileDialog dialog(this);
 	dialog.setFileMode(QFileDialog::ExistingFile);
-	dialog.setNameFilter(tr("Play! Frame Dumps (*.dmp.zip);;All files (*.*)"));
+	dialog.setNameFilter(tr("Play Frame Dumps (*.dmp.zip);;All files (*.*)"));
 	dialog.setDirectory(PathToQString(frameDumpsPath));
 	if(dialog.exec())
 	{

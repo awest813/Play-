@@ -4,7 +4,7 @@
 #include "resource.h"
 #include <boost/filesystem.hpp>
 
-#define APP_NAME _T("Play! Media Center")
+#define APP_NAME _T("Play Media Center")
 #define WNDSTYLE (WS_CAPTION | WS_POPUP | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_SYSMENU | WS_MINIMIZEBOX)
 #define WNDSTYLEEX (0)
 

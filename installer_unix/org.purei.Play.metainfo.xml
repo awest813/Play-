@@ -4,10 +4,10 @@
   <launchable type="desktop-id">org.purei.Play.desktop</launchable>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>BSD-2-Clause</project_license>
-  <name>Play!</name>
+  <name>Play</name>
   <summary>A Playstation 2 emulator</summary>
   <description>
-    <p>Play! is a PlayStation2 emulator for Windows, macOS, UNIX, Android, iOS and web browser platforms.</p>
+    <p>Play is a PlayStation2 emulator for Windows, macOS, UNIX, Android, iOS and web browser platforms.</p>
   </description>
   <url type="homepage">https://purei.org/</url>
   <url type="bugtracker">https://github.com/jpd002/Play-/issues</url>

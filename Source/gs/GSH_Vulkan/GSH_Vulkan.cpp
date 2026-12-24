@@ -104,8 +104,8 @@ Framework::Vulkan::CInstance CGSH_Vulkan::CreateInstance(bool useValidationLayer
 #endif
 
 	auto appInfo = Framework::Vulkan::ApplicationInfo();
-	appInfo.pApplicationName = "Play!";
-	appInfo.pEngineName = "Play!";
+	appInfo.pApplicationName = "Play";
+	appInfo.pEngineName = "Play";
 	//Up to 1.2, which has the device features of the faster paths. A device
 	//without them still runs, with the others.
 	appInfo.apiVersion = std::min<uint32>(Framework::Vulkan::CLoader::GetInstance().GetInstanceApiVersion(), VK_API_VERSION_1_2);

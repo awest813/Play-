@@ -17,8 +17,8 @@ static const VkApplicationInfo* GetApplicationInfo()
 {
 	static VkApplicationInfo appInfo = {};
 	appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-	appInfo.pApplicationName = "Play!";
-	appInfo.pEngineName = "Play!";
+	appInfo.pApplicationName = "Play";
+	appInfo.pEngineName = "Play";
 	//As in CGSH_Vulkan::CreateInstance
 	appInfo.apiVersion = std::min<uint32>(Framework::Vulkan::CLoader::GetInstance().GetInstanceApiVersion(), VK_API_VERSION_1_2);
 	return &appInfo;

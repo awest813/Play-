@@ -472,7 +472,7 @@ void MainWindow::CreateStatusBar()
 		statusBar()->addWidget(m_gsLabel);
 	}
 #endif
-	m_msgLabel->setText(QString("Play! v%1 - %2").arg(PLAY_VERSION).arg(__DATE__));
+	m_msgLabel->setText(QString("Play v%1 - %2").arg(PLAY_VERSION).arg(__DATE__));
 
 	m_fpsTimer = new QTimer(this);
 	connect(m_fpsTimer, SIGNAL(timeout()), this, SLOT(updateStats()));
@@ -680,7 +680,7 @@ void MainWindow::on_actionAbout_triggered()
 void MainWindow::HandleOnExecutableChange()
 {
 	UpdateUI();
-	auto titleString = QString("Play! - [ %1 ] - %2").arg(QString::fromStdString(m_core->GetExecutableName()), QString(PLAY_VERSION));
+	auto titleString = QString("Play - [ %1 ] - %2").arg(QString::fromStdString(m_core->GetExecutableName()), QString(PLAY_VERSION));
 	setWindowTitle(titleString);
 	ui->bootablesView->AsyncResetModel(true);
 }

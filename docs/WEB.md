@@ -83,7 +83,7 @@ Every block of PS2 code becomes a small WebAssembly module
 
 ## Building and testing
 
-The README says how to build. In `js/play_browser`:
+[BUILDING.md](BUILDING.md) says how to build. In `js/play_browser`:
 
 ```
 npm test                      # the page alone, with a stand-in for the emulator

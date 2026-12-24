@@ -1,7 +1,7 @@
 #include "NativeShared.h"
 #include <android/log.h>
 
-#define LOG_NAME "Play!"
+#define LOG_NAME "Play"
 
 void Log_Print(const char* fmt, ...)
 {

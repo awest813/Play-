@@ -112,11 +112,11 @@ void SaveStateManagerDialog::RefreshSlot(unsigned int slot)
 		}
 		else if(info.build.empty())
 		{
-			details = tr("Saved by an old version of Play!.");
+			details = tr("Saved by an old version of Play.");
 		}
 		else
 		{
-			details = tr("Saved by Play! %1.").arg(QString::fromStdString(info.build));
+			details = tr("Saved by Play %1.").arg(QString::fromStdString(info.build));
 		}
 	}
 	item->setText(tr("Slot %1\n%2").arg(slot).arg(state.description));

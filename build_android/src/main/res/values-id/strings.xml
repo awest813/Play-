@@ -3,8 +3,8 @@
 
 	<!-- Application Navigation -->
 
-	<string name="about_play">Tentang Play!</string>
-	<string name="about_play_emu">Play! PlayStation 2 Emulator</string>
+	<string name="about_play">Tentang Play</string>
+	<string name="about_play_emu">Play PlayStation 2 Emulator</string>
 	<string name="about_play_version">Versi:</string>
 	<string name="about_play_date">Tanggal:</string>
 	<string name="about_play_founder">Dibuat oleh</string>
@@ -155,5 +155,5 @@
 	<string name="gameinfo_edit_activity_gamecover_default">Default</string>
 
 	<string name="permission_dialog_title">Permintaan Izin</string>
-	<string name="permission_dialog_summary">Play! membutuhkan akses penyimpanan (read/write). Tanpa itu, Play! tdk akan bisa mencari permainan atau menyimpan progressmu.</string>
+	<string name="permission_dialog_summary">Play membutuhkan akses penyimpanan (read/write). Tanpa itu, Play tdk akan bisa mencari permainan atau menyimpan progressmu.</string>
 </resources>

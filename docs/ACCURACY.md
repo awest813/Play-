@@ -1,9 +1,9 @@
 # Accuracy log
 
-This file records changes that make Play! behave more like real hardware,
+This file records changes that make Play behave more like real hardware,
 measured with the `ps2autotests` suite (`tests/ps2autotests`). Each test's
 `.expected` file was captured on a real PS2, and the AutoTest goldens
-(`tests/goldens/ps2autotests`) record what Play! currently does. A change in
+(`tests/goldens/ps2autotests`) record what Play currently does. A change in
 accuracy shows up as a golden that differs, and the change's commit updates
 that golden.
 

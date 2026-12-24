@@ -159,7 +159,7 @@ void QtDebugger::RegisterPreferences()
 
 void QtDebugger::UpdateTitle()
 {
-	std::string sTitle("Play! - Debugger");
+	std::string sTitle("Play - Debugger");
 
 	if(GetCurrentView() != NULL)
 	{

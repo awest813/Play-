@@ -3,7 +3,7 @@
 #include "TestEnvironment.h"
 #include <doctest/doctest.h>
 
-//Every arcade definition shipped with Play! must parse.
+//Every arcade definition shipped with Play must parse.
 TEST_CASE("arcade definitions parse")
 {
 	fs::path definitionsPath = PLAY_TEST_ARCADEDEFS_DIR;

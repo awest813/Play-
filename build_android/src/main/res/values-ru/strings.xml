@@ -3,8 +3,8 @@
 
 	<!-- Application Navigation -->
 
-	<string name="about_play">О приложении Play!</string>
-	<string name="about_play_emu">Play! PlayStation 2 Emulator</string>
+	<string name="about_play">О приложении Play</string>
+	<string name="about_play_emu">Play PlayStation 2 Emulator</string>
 	<string name="about_play_version">Версия:</string>
 	<string name="about_play_date">Дата:</string>
 	<string name="about_play_founder">Created by</string>
@@ -155,5 +155,5 @@
 	<string name="gameinfo_edit_activity_gamecover_default">По умолчанию</string>
 	
 	<string name="permission_dialog_title">Запрос разрешения</string>
-	<string name="permission_dialog_summary">Play! требуется доступ к хранилищу (чтение/запись). Без него Play! не сможет найти игры или сохранить прогресс.</string>
+	<string name="permission_dialog_summary">Play требуется доступ к хранилищу (чтение/запись). Без него Play не сможет найти игры или сохранить прогресс.</string>
 </resources>

@@ -75,7 +75,7 @@ void WriteGoldenRecord(const fs::path& path, const GOLDEN_RECORD& record)
 	{
 		throw std::runtime_error("Failed to open '" + path.string() + "' for writing.");
 	}
-	output << "# Play! AutoTest golden record. Regenerate with 'autotest --goldens <dir> --update-goldens <testdir>'.\n";
+	output << "# Play AutoTest golden record. Regenerate with 'autotest --goldens <dir> --update-goldens <testdir>'.\n";
 	output << "version " << GOLDEN_FORMAT_VERSION << "\n";
 	output << "outcome " << OutcomeToString(record.outcome) << "\n";
 	output << "expected " << ExpectedOutputToString(record.expectedOutput) << "\n";

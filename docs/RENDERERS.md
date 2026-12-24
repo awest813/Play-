@@ -1,6 +1,6 @@
 # Renderers
 
-Play! has two renderers (GS handlers). The Qt frontend's setting is `video.gshandler`.
+Play has two renderers (GS handlers). The Qt frontend's setting is `video.gshandler`.
 
 - **Vulkan**, the default on desktop and Android, and on Apple platforms
   through MoltenVK. It draws GS memory as the console does, pixel by pixel

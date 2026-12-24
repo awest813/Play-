@@ -1,4 +1,4 @@
-# Installs Play! as a user would, runs a program with each renderer, checks its
+# Installs Play as a user would, runs a program with each renderer, checks its
 # picture, and removes it. Needs the software graphics drivers that
 # build-windows.yaml sets up (MESA_DIR, MESA_DRIVER and VULKAN_DRIVERS_KEY).
 #

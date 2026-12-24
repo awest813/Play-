@@ -51,7 +51,7 @@ export function Home({ state, games, canOpen, pick, onFile, onGame, onForget }: 
         <p className="lede">Open a disc image you made from your own game. It stays on this device, and no BIOS file is needed.</p>
         {cannotRun ? (
           <div className="notice notice-error" role="alert">
-            <h2>Play! can't run here</h2>
+            <h2>Play can't run here</h2>
             <p>{state.message}</p>
           </div>
         ) : (

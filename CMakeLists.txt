@@ -17,14 +17,14 @@ include(Header)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PlaySanitizers.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PlayFuzzing.cmake)
 
-set(BUILD_PLAY ON CACHE BOOL "Build Play! Emulator")
+set(BUILD_PLAY ON CACHE BOOL "Build Play Emulator")
 set(BUILD_PSFPLAYER OFF CACHE BOOL "Build PsfPlayer")
 set(BUILD_TESTS ON CACHE BOOL "Build Tests")
 set(USE_AOT_CACHE OFF CACHE BOOL "Use AOT block cache")
 set(BUILD_AOT_CACHE OFF CACHE BOOL "Build AOT block cache (for PsfPlayer only)")
 set(BUILD_LIBRETRO_CORE OFF CACHE BOOL "Build Libretro Core")
 
-set(PROJECT_NAME "Play!")
+set(PROJECT_NAME "Play")
 set(PROJECT_Version 0.30)
 
 if(BUILD_TESTS)

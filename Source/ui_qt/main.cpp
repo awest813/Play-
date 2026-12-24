@@ -27,7 +27,7 @@ int main(int argc, char* argv[])
 #endif
 	QApplication a(argc, argv);
 
-	QCoreApplication::setApplicationName("Play!");
+	QCoreApplication::setApplicationName("Play");
 	QCoreApplication::setApplicationVersion("Version: " PLAY_VERSION);
 
 	qRegisterMetaType<std::string>();

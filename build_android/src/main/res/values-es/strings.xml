@@ -3,8 +3,8 @@
 
 	<!-- Application Navigation -->
 
-	<string name="about_play">Acerca de Play!</string>
-	<string name="about_play_emu">Play! PlayStation 2 Emulator</string>
+	<string name="about_play">Acerca de Play</string>
+	<string name="about_play_emu">Play PlayStation 2 Emulator</string>
 	<string name="about_play_version">Versión:</string>
 	<string name="about_play_date">Fecha:</string>
 	<string name="about_play_founder">Creado por</string>
@@ -155,5 +155,5 @@
 	<string name="gameinfo_edit_activity_gamecover_default">Predeterminada</string>
 
 	<string name="permission_dialog_title">Solicitud de Permisos</string>
-	<string name="permission_dialog_summary">Play! necesita acceso al almacenamiento del dispositivo (escritura/lectura). Sin él, Play! no podrá encontrar tus juegos o guardar tu progreso en ellos.</string>
+	<string name="permission_dialog_summary">Play necesita acceso al almacenamiento del dispositivo (escritura/lectura). Sin él, Play no podrá encontrar tus juegos o guardar tu progreso en ellos.</string>
 </resources>

@@ -24,7 +24,7 @@ CompatibilityReportDialog::CompatibilityReportDialog(const CompatibilityReport::
 	auto renderer = CAppConfig::GetInstance().GetPreferenceInteger(PREF_VIDEO_GS_HANDLER);
 	m_report = QString::fromStdString(CompatibilityReport::Create(
 	    game, {
-	              {"Play! version", PLAY_VERSION},
+	              {"Play version", PLAY_VERSION},
 	              {"System", (QSysInfo::prettyProductName() + ", " + QSysInfo::currentCpuArchitecture()).toStdString()},
 	              {"Renderer", (renderer == GS_HANDLER_OPENGL) ? "OpenGL" : "Vulkan"},
 	          }));

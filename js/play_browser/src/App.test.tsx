@@ -130,7 +130,7 @@ test('waits for the module', () => {
 test('explains when the browser cannot run the emulator', async () => {
   (initPlayModule as jest.Mock).mockImplementation(() => Promise.reject(new Error('This browser cannot draw WebGL2 from a worker.')));
   setupApp().dispatch(init());
-  expect(await screen.findByRole('alert')).toHaveTextContent("Play! can't run here");
+  expect(await screen.findByRole('alert')).toHaveTextContent("Play can't run here");
   expect(screen.getByRole('alert')).toHaveTextContent('WebGL2 from a worker');
   expect(screen.queryByLabelText('Open a game')).not.toBeInTheDocument();
 });
@@ -143,7 +143,7 @@ test('boots an elf from the virtual filesystem', async () => {
   expect(PlayModule.FS.open).toHaveBeenCalledWith('/work/demo.ELF', 'w+');
   expect(PlayModule.bootElf).toHaveBeenCalledWith('/work/demo.ELF');
   expect(PlayModule.bootDiscImage).not.toHaveBeenCalled();
-  expect(document.title).toBe('demo.ELF - Play!');
+  expect(document.title).toBe('demo.ELF - Play');
   // The same file can be chosen again.
   expect(gameInput().value).toBe('');
 });
@@ -347,7 +347,7 @@ test('rejects a file that is not a save', async () => {
   await setupGame();
   userEvent.click(button('Saves'));
   userEvent.upload(screen.getByLabelText('Open a save'), new File([Uint8Array.from([1, 2, 3, 4])], 'notes.zip'));
-  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('That file is not a Play! save.'));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('That file is not a Play save.'));
   expect(PlayModule.importState).not.toHaveBeenCalled();
 });
 

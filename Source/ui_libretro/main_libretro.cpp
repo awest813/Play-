@@ -239,7 +239,7 @@ void SetupInputHandler()
 void retro_get_system_info(struct retro_system_info* info)
 {
 	*info = {};
-	info->library_name = "Play!";
+	info->library_name = "Play";
 	info->library_version = PLAY_VERSION;
 	info->need_fullpath = true;
 	info->valid_extensions = "elf|iso|cso|isz|cue|chd";
@@ -561,7 +561,7 @@ bool retro_load_game(const retro_game_info* info)
 	ApplyOptions();
 	if(!SetupRenderer())
 	{
-		retro_message message = {"Play! needs a video driver with Vulkan or OpenGL.", 300};
+		retro_message message = {"Play needs a video driver with Vulkan or OpenGL.", 300};
 		g_environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 		StopCore();
 		return false;

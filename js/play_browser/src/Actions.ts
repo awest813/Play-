@@ -445,7 +445,7 @@ export const importStateFile = createAsyncThunk<void, { file: File, slot: number
             return thunkAPI.rejectWithValue("Could not read that save.");
         }
         if(!isZip(data)) {
-            return thunkAPI.rejectWithValue("That file is not a Play! save.");
+            return thunkAPI.rejectWithValue("That file is not a Play save.");
         }
         try {
             writeFile(IMPORT_PATH, data);

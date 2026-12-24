@@ -1,4 +1,4 @@
-# Play! on macOS
+# Play on macOS
 
 ## Installing
 
@@ -25,7 +25,7 @@ with **Open Anyway**.
 
 ## Building and releasing
 
-`README.md` has the build steps. For the app that others will download:
+[BUILDING.md](BUILDING.md) has the build steps. For the app that others will download:
 
 - `macdeployqt` copies Qt into the app. Every other file must be added before
   the app is signed: macOS reports an app with files that its signature doesn't

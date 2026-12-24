@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs a program in Play! with each renderer, checks its picture, and quits.
+# Runs a program in Play with each renderer, checks its picture, and quits.
 # Needs Xvfb, openbox, xdotool, ImageMagick and Mesa's software drivers.
 #
 # Usage: try_linux_app.sh <program, such as the AppImage>
@@ -36,7 +36,7 @@ try_app()
 	import -window root "app_$NAME.png"
 	if ! kill -0 $PID; then cat "$WORK/log"; echo "Stopped"; return 1; fi
 	cat "$WORK/log"
-	local WINDOW=$(xdotool search --onlyvisible --name '^Play!' | head -1)
+	local WINDOW=$(xdotool search --onlyvisible --name '^Play( |$)' | head -1)
 	[ -n "$WINDOW" ] || { echo "No window"; kill $PID; return 1; }
 	if [ $DRAWS = 1 ]; then
 		convert "app_$NAME.png" -gravity center -crop 400x300+0+0 +repage -type TrueColor "BMP3:$WORK/app.bmp"

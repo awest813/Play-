@@ -26,10 +26,10 @@ self.onmessage = function(event) {
 
 export function describeBrowserProblem(caps: BrowserCapabilities): string | null {
     if(!caps.webAssembly) {
-        return "This browser has no WebAssembly. Chrome or Firefox can run Play!.";
+        return "This browser has no WebAssembly. Chrome or Firefox can run Play.";
     }
     if(!caps.crossOriginIsolated || !caps.sharedArrayBuffer) {
-        return "Play! needs a cross-origin isolated page so it can start threads. The host has to send Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy. Chrome or Firefox can run it once those headers are present.";
+        return "Play needs a cross-origin isolated page so it can start threads. The host has to send Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy. Chrome or Firefox can run it once those headers are present.";
     }
     if(!caps.offscreenCanvas || !caps.transferControlToOffscreen) {
         return "This browser cannot hand the picture to a worker. Chrome or Firefox can.";

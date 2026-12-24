@@ -1,4 +1,4 @@
-# Play! Overhaul: Audit and Plan
+# Play Overhaul: Audit and Plan
 
 _Status: approved direction · Date: 2026-12-15 · Decisions recorded in §6_
 

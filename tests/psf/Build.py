@@ -15,7 +15,7 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "src")
 TEXT_ADDRESS = 0x80010000
-TAGS = {"title": "Tone", "artist": "Play!", "game": "Tests"}
+TAGS = {"title": "Tone", "artist": "Play", "game": "Tests"}
 
 def main():
 	prefix = os.environ.get("CROSS_PREFIX", "mipsel-linux-gnu-")

@@ -1,6 +1,6 @@
 # Fuzzing corpora
 
-Play! reads disc images and executables that come from users, so their parsers have to survive malformed input. `tools/Fuzz` has one libFuzzer target for each parser:
+Play reads disc images and executables that come from users, so their parsers have to survive malformed input. `tools/Fuzz` has one libFuzzer target for each parser:
 
 | Target | Parser | Corpus |
 |---|---|---|
@@ -31,7 +31,7 @@ ctest --preset asan -R Fuzz
 
 ## Fuzzing
 
-Fuzzing needs Clang. The `fuzz` preset builds the targets with libFuzzer, AddressSanitizer and UndefinedBehaviorSanitizer. It only builds the headless parts of Play!:
+Fuzzing needs Clang. The `fuzz` preset builds the targets with libFuzzer, AddressSanitizer and UndefinedBehaviorSanitizer. It only builds the headless parts of Play:
 
 ```
 cmake --preset fuzz

@@ -498,7 +498,7 @@ function App() {
   }, [state.messageId, state.warning]);
 
   useEffect(() => {
-    document.title = playing ? `${state.fileName} - Play!` : "Play!";
+    document.title = playing ? `${state.fileName} - Play` : "Play";
     if(!playing) {
       setPanel(null);
     }
@@ -518,7 +518,7 @@ function App() {
   return (
     <div className={playing ? "app app-playing" : "app"}>
       <header className="topbar">
-        <p className="brand">Play!</p>
+        <p className="brand">Play</p>
         {playing ? <p className="now-playing" title={state.fileName}>{state.fileName}</p> : null}
         {playing ? (
           <FileButton

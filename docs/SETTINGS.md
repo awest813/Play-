@@ -106,7 +106,7 @@ line). Keys this build does not know are kept when the file is saved.
 
 **Compatibility Report...**, in the Qt library's context menu, makes a text for
 a game's entry on the [compatibility tracker](https://github.com/jpd002/Play-compatibility)
-(`Source/ui_shared/CompatibilityReport`): the game, the version of Play!, the
+(`Source/ui_shared/CompatibilityReport`): the game, the version of Play, the
 system, the game's overrides, and the global settings that aren't the defaults.
 Directories and files are left out, since they can hold the user's name. The
 user copies or saves it; nothing is sent. The game's part can be used as that

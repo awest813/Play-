@@ -10,7 +10,7 @@
 !undef GitDescribeOut
 
 ; The name of the installer
-Name "Play! v${APP_VERSION}"
+Name "Play v${APP_VERSION}"
 
 ; The file to write
 OutFile "Play-x86-64.exe"
@@ -61,7 +61,7 @@ RequestExecutionLevel admin
 !define REG_UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\Play"
 
 ; The stuff to install
-Section "Play! (required)"
+Section "Play (required)"
 
   SectionIn RO
   
@@ -95,7 +95,7 @@ Section "Play! (required)"
   WriteRegStr HKLM SOFTWARE\NSIS_Play "Install_Dir" "$INSTDIR"
   
   ; Write the uninstall keys for Windows
-  WriteRegStr HKLM "${REG_UNINSTALL}" "DisplayName" "Play!"
+  WriteRegStr HKLM "${REG_UNINSTALL}" "DisplayName" "Play"
   WriteRegStr HKLM "${REG_UNINSTALL}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegDWORD HKLM "${REG_UNINSTALL}" "NoModify" 1
   WriteRegDWORD HKLM "${REG_UNINSTALL}" "NoRepair" 1
@@ -108,9 +108,13 @@ SectionEnd
 ; Optional section (can be disabled by the user)
 Section "Start Menu Shortcuts"
 
-  CreateDirectory "$SMPROGRAMS\Play!"
-  CreateShortCut "$SMPROGRAMS\Play!\Uninstall.lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0
-  CreateShortCut "$SMPROGRAMS\Play!\Play!.lnk" "$INSTDIR\Play.exe" "" "$INSTDIR\Play.exe" 0
+  ; Older versions had another name
+  Delete "$SMPROGRAMS\Play!\*.*"
+  RMDir "$SMPROGRAMS\Play!"
+
+  CreateDirectory "$SMPROGRAMS\Play"
+  CreateShortCut "$SMPROGRAMS\Play\Uninstall.lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0
+  CreateShortCut "$SMPROGRAMS\Play\Play.lnk" "$INSTDIR\Play.exe" "" "$INSTDIR\Play.exe" 0
   
 SectionEnd
 
@@ -127,6 +131,7 @@ Section "Uninstall"
   DeleteRegKey HKLM SOFTWARE\NSIS_Play
   
   ; Remove shortcuts, if any
+  Delete "$SMPROGRAMS\Play\*.*"
   Delete "$SMPROGRAMS\Play!\*.*"
   
   ; Remove files and uninstaller
@@ -149,6 +154,7 @@ Section "Uninstall"
   RMDir $INSTDIR\styles
   RMDir $INSTDIR\imageformats
   RMDir $INSTDIR\arcadedefs
+  RMDir "$SMPROGRAMS\Play"
   RMDir "$SMPROGRAMS\Play!"
   RMDir "$INSTDIR"
 

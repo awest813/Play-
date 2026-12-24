@@ -85,7 +85,7 @@ std::string StateManifest::Serialize(const MANIFEST& manifest)
 	root.insert("sections", std::move(sections));
 
 	std::ostringstream output;
-	output << "# Play! save state manifest\n";
+	output << "# Play save state manifest\n";
 	output << root << "\n";
 	return output.str();
 }
@@ -133,11 +133,11 @@ MANIFEST StateManifest::Parse(const std::string& text)
 
 void StateManifest::CheckCompatibility(const MANIFEST& manifest)
 {
-	auto madeBy = manifest.build.empty() ? std::string("an unknown version of Play!") : string_format("Play! %s", manifest.build.c_str());
+	auto madeBy = manifest.build.empty() ? std::string("an unknown version of Play") : string_format("Play %s", manifest.build.c_str());
 	if(manifest.formatVersion > FORMAT_VERSION)
 	{
 		throw CIncompatibleStateException(
-		    string_format("This state was saved by %s in a newer format (version %u). This build reads up to version %u. Update Play! to load it.",
+		    string_format("This state was saved by %s in a newer format (version %u). This build reads up to version %u. Update Play to load it.",
 		                  madeBy.c_str(), manifest.formatVersion, FORMAT_VERSION));
 	}
 	const auto& current = GetCurrentSectionVersions();
@@ -147,13 +147,13 @@ void StateManifest::CheckCompatibility(const MANIFEST& manifest)
 		if(currentIterator == current.end())
 		{
 			throw CIncompatibleStateException(
-			    string_format("This state was saved by %s and holds data ('%s') that this build doesn't know. Update Play! to load it.",
+			    string_format("This state was saved by %s and holds data ('%s') that this build doesn't know. Update Play to load it.",
 			                  madeBy.c_str(), name.c_str()));
 		}
 		if(version > currentIterator->second)
 		{
 			throw CIncompatibleStateException(
-			    string_format("This state was saved by %s with a newer '%s' layout (version %u; this build reads up to %u). Update Play! to load it.",
+			    string_format("This state was saved by %s with a newer '%s' layout (version %u; this build reads up to %u). Update Play to load it.",
 			                  madeBy.c_str(), name.c_str(), version, currentIterator->second));
 		}
 		if(version < currentIterator->second)

@@ -1,4 +1,4 @@
-# Play! on a Chromebook
+# Play on a Chromebook
 
 | | Web version | Android app | Linux version |
 |---|---|---|---|

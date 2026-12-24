@@ -18,7 +18,7 @@ files into it:
 Format 2 adds `manifest.toml` to the archive:
 
 ```toml
-# Play! save state manifest
+# Play save state manifest
 build = '0.70-12-gabcdef0'
 format = 2
 game = 'SLUS_203.12;1'
@@ -32,7 +32,7 @@ vm_timing = 1
 ```
 
 - `format` is the archive format, 2 since the manifest was added.
-- `build` is the Play! version that wrote the state, shown in error messages.
+- `build` is the Play version that wrote the state, shown in error messages.
 - `game` is the running executable's name. Loading a state made with another
   game is allowed, but logged.
 - `bios` is the BIOS that ran the machine: `hle` for the built-in one, or
@@ -61,7 +61,7 @@ The loader reads the manifest and checks it before it changes anything:
   `vm_timing` section; the machine keeps its current timing for those.
 - **A newer format, a newer section version, or an unknown section:** the
   state is refused with a message that names the build that wrote it and says
-  to update Play!. The running game is left as it was.
+  to update Play. The running game is left as it was.
 - **Another BIOS or another dump:** refused, with a message that says which
   BIOS the state needs. A state holds the BIOS's own memory, so it can't
   move between them.

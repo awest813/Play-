@@ -15,7 +15,7 @@ void CDisplaySleepBlocker::SetBlocked(bool blocked)
 	if(blocked)
 	{
 		auto result = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionLevelOn,
-		                                          CFSTR("Play! is running a game"), &m_assertion);
+		                                          CFSTR("Play is running a game"), &m_assertion);
 		m_blocked = (result == kIOReturnSuccess);
 	}
 	else

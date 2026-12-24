@@ -131,7 +131,7 @@ jobs:
       run: |
         cd build
         ${{ env.QT_ROOT_DIR }}\bin\windeployqt.exe ./Source/ui_qt/Release --no-system-d3d-compiler --no-quick-import --no-opengl-sw --no-compiler-runtime --no-translations
-        # Qt and Play! need the C++ runtime, which not every system has
+        # Qt and Play need the C++ runtime, which not every system has
         $arch = if("${{ matrix.target-platform }}" -eq "x64") { "x64" } else { "x86" }
         $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
         $crt = Get-ChildItem "$vs\VC\Redist\MSVC\14.*\$arch\Microsoft.VC143.CRT" | Sort-Object { [version]$_.Parent.Parent.Name } | Select-Object -Last 1

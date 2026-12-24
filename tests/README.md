@@ -47,7 +47,7 @@ Only records that changed are rewritten. Say in the commit message which tests c
 - `--max-frames <n>` stops a test that hasn't finished after `<n>` frames (default 3600).
 - `--outdir <dir>` writes `.result` files under `<dir>` instead of next to each test.
 
-AutoTest uses a fresh settings directory for every run, so your own Play! settings never affect the results, and AutoTest never changes them.
+AutoTest uses a fresh settings directory for every run, so your own Play settings never affect the results, and AutoTest never changes them.
 
 ## Private game corpus
 
