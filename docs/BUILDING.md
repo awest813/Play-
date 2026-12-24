@@ -152,6 +152,8 @@ The `tsan` test preset sets `report_signal_unsafe=0`. The EE executor's handler 
 
 The `Tests` GitHub Actions workflow (`.github/workflows/tests.yaml`) runs the `asan` preset and the regression suite on every push and pull request, along with a short fuzzing run (see `tests/fuzz/README.md`). The `tsan` preset and a longer fuzzing run happen nightly. On some kernels ThreadSanitizer fails to start with "unexpected memory mapping". Lowering the address-space randomization with `sudo sysctl vm.mmap_rnd_bits=28` fixes that, and the workflow does it.
 
+`docs/TESTING.md` lists every check that runs, and how to run each one.
+
 ## Benchmarks
 
 `playbench` (`tools/Benchmark`) runs a PS2 program or disc image headless, with the frame limiter off, and reports frames per second. Built with the `profile` preset, it also reports the time per frame spent in each emulator part (EE, IOP, SPU, VU, VIF, GIF, GS sync). `tests/bench` holds a suite of small open-source benchmark programs for it, and the `Tests` workflow runs them on every push. See `tests/bench/README.md` and `docs/PERFORMANCE.md`.

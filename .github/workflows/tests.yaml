@@ -12,6 +12,11 @@ name: Tests
 # Nightly and on manual runs, in addition:
 #   tsan        the tests under ThreadSanitizer
 #   fuzz        a longer libFuzzer run
+#   tidy        clang-tidy on the project's own code (.clang-tidy)
+#   coverage    how much of the code the tests run
+# On pushes to the default branch, bench also adds its results to the speed
+# history, and speed-page publishes that if GitHub Pages is on. docs/TESTING.md
+# describes all of these.
 
 on:
   push:
@@ -117,6 +122,69 @@ jobs:
     - name: Test
       run: ctest --preset tsan
 
+  tidy:
+    name: clang-tidy
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install dependencies
+      run: |
+        # A third-party repository on the runner can fail to refresh. That
+        # doesn't matter for the Ubuntu packages installed here.
+        sudo apt-get update || echo "::warning::apt-get update reported errors"
+        # The Vulkan and OpenGL headers, so that the renderers are checked too
+        sudo apt-get install -y $APT_PACKAGES clang-tidy-18 libvulkan-dev libglew-dev libgl1-mesa-dev
+    - name: Configure
+      run: cmake --preset tidy
+    - name: Check
+      run: python3 tools/RunClangTidy.py build_cmake/build/tidy --clang-tidy clang-tidy-18 --out tidy-results
+    - name: Summarize
+      if: always()
+      run: cat tidy-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+    - name: Upload findings
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: tidy-results
+        path: tidy-results
+        if-no-files-found: ignore
+
+  coverage:
+    name: Test coverage
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install dependencies
+      run: |
+        # A third-party repository on the runner can fail to refresh. That
+        # doesn't matter for the Ubuntu packages installed here.
+        sudo apt-get update || echo "::warning::apt-get update reported errors"
+        # The software renderers, so that the renderer tests run and count
+        sudo apt-get install -y $APT_PACKAGES llvm libvulkan-dev mesa-vulkan-drivers \
+          libglew-dev libgl1-mesa-dev libegl1 libgl1-mesa-dri
+    - name: Configure
+      run: cmake --preset coverage
+    - name: Build
+      run: cmake --build --preset coverage -j $(nproc)
+    - name: Test
+      run: python3 tools/RunCoverage.py build_cmake/build/coverage --out coverage-results
+    - name: Summarize
+      if: always()
+      run: cat coverage-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+    - name: Upload report
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: coverage
+        path: |
+          coverage-results/html
+          coverage-results/summary.*
+        if-no-files-found: ignore
+
   fuzz:
     name: Fuzzing
     runs-on: ubuntu-24.04
@@ -168,6 +236,10 @@ jobs:
     name: Benchmarks
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+      # To download the speed history from an earlier run
+      actions: read
     steps:
     - uses: actions/checkout@v7
     - name: Install dependencies
@@ -175,29 +247,42 @@ jobs:
         # A third-party repository on the runner can fail to refresh. That
         # doesn't matter for the Ubuntu packages installed here.
         sudo apt-get update || echo "::warning::apt-get update reported errors"
-        sudo apt-get install -y $APT_PACKAGES
+        sudo apt-get install -y $APT_PACKAGES valgrind
     # The profile preset adds the per-zone times (EE, IOP, VU, GIF...). Its
     # timers cost a few percent of speed, which the numbers here include.
     - name: Configure
       run: cmake --preset profile
     - name: Build
       run: cmake --build --preset profile -j $(nproc)
-    # Results from the last push to the default branch, to compare with. Runners
-    # differ in speed, so the comparison is a hint, not a verdict.
-    - name: Restore baseline
-      uses: actions/cache/restore@v4
-      with:
-        path: bench-baseline
-        key: bench-baseline-${{ github.run_id }}
-        restore-keys: bench-baseline-
+    # The results of the earlier commits on the default branch: the last one's
+    # are what these are compared with. Each run there leaves the history, with
+    # its own results added, as an artifact for the next. If it can't be
+    # downloaded this must fail, or a new history would replace it. Only
+    # artifacts from this repository's branch count, not from a fork's.
+    - name: Get the speed history
+      env:
+        GH_TOKEN: ${{ github.token }}
+        BRANCH: ${{ github.event.repository.default_branch || 'master' }}
+      run: |
+        mkdir -p bench-history
+        id=$(BRANCH="$BRANCH" gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=bench-history&per_page=100" --jq '
+          [.artifacts[] | select((.expired | not) and .workflow_run.head_branch == env.BRANCH
+            and .workflow_run.head_repository_id == .workflow_run.repository_id)]
+          | sort_by(.created_at) | last | .id // empty')
+        if [ -n "$id" ]; then
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > bench-history.zip
+          unzip -q bench-history.zip -d bench-history
+        else
+          echo "No history yet"
+        fi
     - name: Run benchmarks
       run: |
         baseline=()
-        if [ -f bench-baseline/results.json ]; then
-          baseline=(--baseline bench-baseline/results.json)
+        if [ -f bench-history/results.json ]; then
+          baseline=(--baseline bench-history/results.json)
         fi
         python3 tools/Benchmark/RunBenchmarks.py build_cmake/build/profile/tools/Benchmark/playbench \
-          --runs 3 --out bench-results "${baseline[@]}"
+          --runs 3 --instructions --out bench-results "${baseline[@]}"
         cat bench-results/summary.md >> "$GITHUB_STEP_SUMMARY"
     - name: Upload results
       if: always()
@@ -206,12 +291,39 @@ jobs:
         name: bench-results
         path: bench-results
         if-no-files-found: ignore
-    - name: Update baseline
+    - name: Add to the speed history
       if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-      run: mkdir -p bench-baseline && cp bench-results/results.json bench-baseline/
-    - name: Save baseline
+      run: >
+        python3 tools/Benchmark/SpeedHistory.py bench-history --add bench-results/results.json
+        --commit "$GITHUB_SHA" --date "$(git log -1 --format=%cI)" --subject "$(git log -1 --format=%s)"
+        --repository "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+    - name: Upload the speed history
       if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-      uses: actions/cache/save@v4
+      uses: actions/upload-artifact@v7
       with:
-        path: bench-baseline
-        key: bench-baseline-${{ github.run_id }}
+        name: bench-history
+        path: bench-history
+
+  # Publishes the speed history as a web page. Skipped until GitHub Pages is
+  # turned on, with "GitHub Actions" as its source.
+  speed-page:
+    name: Publish the speed page
+    needs: bench
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event.repository.has_pages
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+    - uses: actions/download-artifact@v7
+      with:
+        name: bench-history
+        path: site
+    - uses: actions/upload-pages-artifact@v4
+      with:
+        path: site
+    - uses: actions/deploy-pages@v4
+      id: deploy

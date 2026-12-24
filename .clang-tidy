@@ -1,0 +1,37 @@
+# The checks tools/RunClangTidy.py runs (docs/TESTING.md, "Static analysis").
+# The code has no findings, so each new one is a failure in the nightly run.
+#
+# Left out are the checks that mostly report what an emulator does on purpose
+# (sign and width conversions, integers used as pointers) or only style.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-branch-clone,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-empty-catch,
+  -bugprone-exception-escape,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-macro-parentheses,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-narrowing-conversions,
+  -bugprone-reserved-identifier,
+  -bugprone-signed-char-misuse,
+  -bugprone-suspicious-string-compare,
+  -bugprone-suspicious-enum-usage,
+  -bugprone-switch-missing-default-case,
+  -bugprone-unchecked-optional-access,
+  clang-analyzer-*,
+  -clang-analyzer-deadcode.DeadStores,
+  -clang-analyzer-optin.cplusplus.VirtualCall,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-security.insecureAPI.strcpy,
+  misc-throw-by-value-catch-by-reference,
+  misc-redundant-expression,
+  misc-unconventional-assign-operator,
+  performance-*,
+  -performance-avoid-endl,
+  -performance-enum-size,
+  -performance-inefficient-string-concatenation,
+  -performance-no-int-to-ptr,
+  -performance-unnecessary-value-param
+WarningsAsErrors: '*'

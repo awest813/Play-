@@ -250,6 +250,14 @@ The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in:
 - Grow the regression corpus with each compatibility fix (one test or golden per fixed issue).
 - Publish a performance dashboard tracking fps per corpus title per commit.
 
+**Status (phase 8):** the machinery is in place; growing the corpus never ends. `docs/TESTING.md` describes all of it.
+
+- **Every push:** AddressSanitizer and UBSan, a minute of fuzzing for each target, and the benchmarks. **Every night:** ThreadSanitizer, 20 minutes of fuzzing for each target, clang-tidy and a coverage report.
+- **ThreadSanitizer** had failed every night, on the machine's status being read while its own thread changed it. That's fixed, and nothing else was hiding behind it.
+- **clang-tidy** checks the code in `Source` and `tools` that the headless Linux build has. Its first run found real faults: an exception thrown as a pointer, which nothing would catch; Namco System 246 hard disk reads past 4 GB going to the wrong place; null pointers from the program not checked in `cdvdman`; and reads of unmapped 64 and 128 bit addresses giving whatever was on the host's stack. All are fixed.
+- **Coverage:** the tests run 57.7% of the lines in `Source`. The lowest are the IOP modules (33%), and code with no test at all: PlayStation 1 mode (`psx`), hard disk images (`hdd`) and memory card imports (`saves`).
+- **Speed by commit:** each push to `master` adds to a history of host instructions and fps per benchmark, drawn as a web page. Instructions are what to go by, as fps differs by 30% between CI machines. Commercial titles aren't in it: they need the private corpus (0.3b).
+
 ---
 
 ## 4. Suggested sequence of first PRs

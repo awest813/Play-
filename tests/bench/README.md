@@ -68,8 +68,11 @@ tools/Benchmark/RunBenchmarks.py build_cmake/build/profile/tools/Benchmark/playb
 Every test build also runs each program for a few frames (`Bench_*` tests in
 CTest), to catch a program that no longer boots. The `Benchmarks` job of the
 `Tests` workflow runs the suite on every push and pull request and compares it
-with the last run on the default branch. Runner speed varies, so that
-comparison is a hint, and the job never fails because of a slowdown.
+with the last run on the default branch. The job never fails because of a
+slowdown, but it warns when a program takes over 3% more host instructions
+(`--instructions`, which needs valgrind). Runner speed varies, so its fps is
+only a hint. Results are kept for each commit: see
+[`docs/TESTING.md`](../../docs/TESTING.md#speed-by-commit).
 
 Baseline numbers are in [`docs/PERFORMANCE.md`](../../docs/PERFORMANCE.md).
 

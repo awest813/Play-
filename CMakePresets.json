@@ -246,6 +246,31 @@
             }
         },
         {
+            "name": "coverage",
+            "displayName": "Test coverage (Clang, see tools/RunCoverage.py)",
+            "inherits": [
+                "SANITIZER"
+            ],
+            "cacheVariables": {
+                "CMAKE_C_FLAGS": "-fprofile-instr-generate -fcoverage-mapping",
+                "CMAKE_CXX_FLAGS": "-fprofile-instr-generate -fcoverage-mapping"
+            }
+        },
+        {
+            "name": "tidy",
+            "displayName": "Static analysis (clang-tidy, see tools/RunClangTidy.py)",
+            "inherits": [
+                "SANITIZER"
+            ],
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": {
+                    "type": "BOOL",
+                    "value": "ON"
+                }
+            }
+        },
+        {
             "name": "HEADLESS_RELEASE",
             "description": "Headless core and tools, optimized, built with the default compiler (no UI frontends).",
             "generator": "Ninja",
@@ -364,6 +389,10 @@
         {
             "name": "fuzz",
             "configurePreset": "fuzz"
+        },
+        {
+            "name": "coverage",
+            "configurePreset": "coverage"
         },
         {
             "name": "bench",

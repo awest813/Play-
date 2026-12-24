@@ -131,7 +131,7 @@ cmake --build --preset linux-ninja-release
 |---|---|
 | [Settings](docs/SETTINGS.md) | [Building](docs/BUILDING.md) |
 | [Save states](docs/SAVE_STATES.md) | [Coding guidelines](CONTRIBUTING.md) |
-| [Renderers](docs/RENDERERS.md) | [Tests](tests/README.md) |
+| [Renderers](docs/RENDERERS.md) | [Testing](docs/TESTING.md) and the [test programs](tests/README.md) |
 | [BIOS modes](docs/BIOS.md) | [Accuracy](docs/ACCURACY.md) and [timing](docs/TIMING.md) |
 | [Arcade games](docs/ARCADE.md) | [Threads](docs/THREADING.md) and [performance](docs/PERFORMANCE.md) |
 | [macOS](docs/MACOS.md), [iOS](docs/IOS.md), [Chromebook](docs/CHROMEBOOK.md), [web](docs/WEB.md) | [Overhaul plan](docs/OVERHAUL_PLAN.md) |
