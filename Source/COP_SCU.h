@@ -79,6 +79,10 @@ public:
 	//to the performance counters.
 	static void SyncPerfCounters(CMIPS*);
 
+	//Called by generated code
+	static void HandleTLBRead(CMIPS*);
+	static void HandleTLBWrite(CMIPS*);
+
 protected:
 	void SetupReflectionTables();
 	void EmitSyncPerfCounters();
@@ -109,9 +113,6 @@ protected:
 	MIPSReflection::SUBTABLE m_ReflMtPerfTable;
 
 private:
-	static void HandleTLBRead(CMIPS*);
-	static void HandleTLBWrite(CMIPS*);
-
 	typedef void (CCOP_SCU::*InstructionFuncConstant)();
 
 	static InstructionFuncConstant m_pOpGeneral[0x20];

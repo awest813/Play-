@@ -346,6 +346,7 @@ private:
 
 	void LoadELF(Framework::CStream*, const char*, const ArgumentList&);
 
+	void LoadProgramsInRam(CELF32&);
 	void LoadExecutableInternal();
 	void UnloadExecutable();
 

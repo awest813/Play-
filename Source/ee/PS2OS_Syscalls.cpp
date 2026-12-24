@@ -209,7 +209,7 @@ void CPS2OS::sc_SetSyscall()
 	uint32 number = m_ee.m_State.nGPR[SC_PARAM0].nV[0];
 	uint32 address = m_ee.m_State.nGPR[SC_PARAM1].nV[0];
 
-	if(number < 0x100)
+	if(number < CUSTOM_SYSCALL_COUNT)
 	{
 		GetCustomSyscallTable()[number] = address;
 	}

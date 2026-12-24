@@ -1,8 +1,12 @@
 #include "WasmFunctions.h"
 #include "BasicBlock.h"
+#include "COP_SCU.h"
 #include "Jitter_CodeGen_Wasm.h"
 #include "MemoryUtils.h"
+#include "ee/PS2OS.h"
 
+extern "C" void TrapHandler(CMIPS*);
+extern "C" void HandleTLBException(CMIPS*);
 extern "C" uint32 LWL_Proxy(uint32, uint32, CMIPS*);
 extern "C" uint32 LWR_Proxy(uint32, uint32, CMIPS*);
 extern "C" uint64 LDL_Proxy(uint32, uint64, CMIPS*);
@@ -25,6 +29,10 @@ extern "C" uint32 VuEfu_ComputeProxy(CMIPS*, uint32, uint32, uint32);
 //Generated WebAssembly code needs to know the signature of what it calls.
 void WasmFunctions::Register()
 {
+	static bool registered = false;
+	if(registered) return;
+	registered = true;
+
 	//fesetround has no effect. Truncating vectors is slow, so only blocks that need it
 	//do so (see CVuBasicBlock and CEeBasicBlock).
 	Jitter::CCodeGen_Wasm::SetDefaultRoundingModes(Jitter::CJitter::ROUND_TRUNCATE, Jitter::CJitter::ROUND_NEAREST);
@@ -62,6 +70,13 @@ void WasmFunctions::Register()
 	        {reinterpret_cast<uintptr_t>(&Ps2Float_RsqrtProxy), "iii"},
 	        {reinterpret_cast<uintptr_t>(&VuEfu_ComputeProxy), "iiiii"},
 	        {reinterpret_cast<uintptr_t>(&COP_SCU_SyncPerfCountersProxy), "vi"},
+	        {reinterpret_cast<uintptr_t>(&CCOP_SCU::HandleTLBRead), "vi"},
+	        {reinterpret_cast<uintptr_t>(&CCOP_SCU::HandleTLBWrite), "vi"},
+	        {reinterpret_cast<uintptr_t>(&CPS2OS::TranslateAddress), "iii"},
+	        {reinterpret_cast<uintptr_t>(&CPS2OS::TranslateAddressTLB), "iii"},
+	        {reinterpret_cast<uintptr_t>(&CPS2OS::CheckTLBExceptions), "iiii"},
+	        {reinterpret_cast<uintptr_t>(&HandleTLBException), "vi"},
+	        {reinterpret_cast<uintptr_t>(&TrapHandler), "vi"},
 	    };
 	for(const auto& function : functions)
 	{

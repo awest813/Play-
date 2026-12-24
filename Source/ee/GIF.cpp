@@ -469,9 +469,15 @@ uint32 CGIF::ProcessMultiplePackets(const uint8* memory, uint32 memorySize, uint
 void CGIF::ProcessFifoWrite(uint32 address, uint32 value)
 {
 	static constexpr uint32 qwSize = 0x10;
+	if(m_fifoIndex == FIFO_SIZE)
+	{
+		//Another path is active, or PATH3 is masked, and the EE didn't wait
+		CLog::GetInstance().Warn(LOG_NAME, "FIFO is full, dropping a write.\r\n");
+		return;
+	}
 	*reinterpret_cast<uint32*>(m_fifoBuffer + m_fifoIndex) = value;
 	m_fifoIndex += 4;
-	if(m_fifoIndex == qwSize)
+	if((m_fifoIndex % qwSize) == 0)
 	{
 		DrainFifo();
 	}
@@ -479,8 +485,10 @@ void CGIF::ProcessFifoWrite(uint32 address, uint32 value)
 
 void CGIF::DrainFifo()
 {
-	uint32 processed = ProcessMultiplePackets(m_fifoBuffer, m_fifoIndex, 0, m_fifoIndex, CGsPacketMetadata(3));
-	assert(processed <= m_fifoIndex);
+	//The last quadword can be incomplete: its words are written one at a time
+	uint32 available = m_fifoIndex & ~0x0F;
+	uint32 processed = ProcessMultiplePackets(m_fifoBuffer, available, 0, available, CGsPacketMetadata(3));
+	assert(processed <= available);
 	uint32 remainSize = m_fifoIndex - processed;
 	memmove(m_fifoBuffer, m_fifoBuffer + processed, remainSize);
 	m_fifoIndex = remainSize;
@@ -504,7 +512,6 @@ uint32 CGIF::ReceiveDMA(uint32 address, uint32 qwc, uint32 unused, bool tagInclu
 	}
 
 	address &= (memorySize - 1);
-	assert((address + size) <= memorySize);
 
 	uint32 start = address;
 	uint32 end = address + size;
@@ -538,7 +545,10 @@ uint32 CGIF::ReceiveDMA(uint32 address, uint32 qwc, uint32 unused, bool tagInclu
 		//Check that we have enough space to write the contents of transfer to FIFO
 		if((dataSize + m_fifoIndex) <= FIFO_SIZE)
 		{
-			memcpy(m_fifoBuffer + m_fifoIndex, memory + address, dataSize);
+			for(uint32 offset = 0; offset < dataSize; offset += 0x10)
+			{
+				memcpy(m_fifoBuffer + m_fifoIndex + offset, memory + ((address + offset) & (memorySize - 1)), 0x10);
+			}
 			m_fifoIndex += dataSize;
 			return qwc;
 		}
@@ -546,7 +556,15 @@ uint32 CGIF::ReceiveDMA(uint32 address, uint32 qwc, uint32 unused, bool tagInclu
 		return 0;
 	}
 
-	address += ProcessMultiplePackets(memory, memorySize, address, end, CGsPacketMetadata(3));
+	//A transfer that goes past the end of the memory continues at its start
+	if(address < memorySize)
+	{
+		address += ProcessMultiplePackets(memory, memorySize, address, std::min<uint32>(end, memorySize), CGsPacketMetadata(3));
+	}
+	if((address >= memorySize) && (address < end))
+	{
+		address += ProcessMultiplePackets(memory, memorySize, address - memorySize, end - memorySize, CGsPacketMetadata(3));
+	}
 	assert(address <= end);
 
 	return (address - start) / 0x10;

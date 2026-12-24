@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include "MIPSInstructionFactory.h"
 #include "MIPS.h"
+#include "MemoryUtils.h"
 #include "BitManip.h"
 #include "COP_SCU.h"
 //Last: other headers define offsetof again
@@ -33,7 +34,7 @@ void CMIPSInstructionFactory::SetupQuickVariables(uint32 nAddress, CMipsJitter* 
 	m_nOpcode = m_pCtx->m_pMemoryMap->GetInstruction(m_nAddress);
 }
 
-static void HandleTLBException(CMIPS*)
+extern "C" void HandleTLBException(CMIPS*)
 {
 	//Will exit CPU execution loop with an exception pending
 }
@@ -136,6 +137,69 @@ void CMIPSInstructionFactory::ComputeMemAccessAddrNoXlat()
 		m_codeGen->PushCst((int16)nImmediate);
 		m_codeGen->Add();
 	}
+}
+
+//For quads that aren't in directly accessible memory. 'valueOffset' is where the
+//value is in CMIPS. Some code generators can't use 128-bit values in calls, and
+//go through words (proxies for quads ignore the low bits of the address).
+void CMIPSInstructionFactory::LoadQuadFromProxy(size_t valueOffset)
+{
+	ComputeMemAccessAddrNoXlat();
+
+	if(m_codeGen->GetCodeGen()->Has128BitsCallOperands())
+	{
+		m_codeGen->PushCtx();
+		m_codeGen->PushIdx(1);
+		m_codeGen->Call(reinterpret_cast<void*>(&MemoryUtils_GetQuadProxy), 2, Jitter::CJitter::RETURN_VALUE_128);
+		m_codeGen->MD_PullRel(valueOffset);
+	}
+	else
+	{
+		m_codeGen->PushCst(~0x0F);
+		m_codeGen->And();
+
+		for(uint32 i = 0; i < 4; i++)
+		{
+			m_codeGen->PushCtx();
+			m_codeGen->PushIdx(1);
+			m_codeGen->PushCst(i * 4);
+			m_codeGen->Add();
+			m_codeGen->Call(reinterpret_cast<void*>(&MemoryUtils_GetWordProxy), 2, Jitter::CJitter::RETURN_VALUE_32);
+			m_codeGen->PullRel(valueOffset + (i * 4));
+		}
+	}
+
+	m_codeGen->PullTop();
+}
+
+void CMIPSInstructionFactory::StoreQuadToProxy(size_t valueOffset)
+{
+	ComputeMemAccessAddrNoXlat();
+
+	if(m_codeGen->GetCodeGen()->Has128BitsCallOperands())
+	{
+		m_codeGen->PushCtx();
+		m_codeGen->MD_PushRel(valueOffset);
+		m_codeGen->PushIdx(2);
+		m_codeGen->Call(reinterpret_cast<void*>(&MemoryUtils_SetQuadProxy), 3, Jitter::CJitter::RETURN_VALUE_NONE);
+	}
+	else
+	{
+		m_codeGen->PushCst(~0x0F);
+		m_codeGen->And();
+
+		for(uint32 i = 0; i < 4; i++)
+		{
+			m_codeGen->PushCtx();
+			m_codeGen->PushRel(valueOffset + (i * 4));
+			m_codeGen->PushIdx(2);
+			m_codeGen->PushCst(i * 4);
+			m_codeGen->Add();
+			m_codeGen->Call(reinterpret_cast<void*>(&MemoryUtils_SetWordProxy), 3, Jitter::CJitter::RETURN_VALUE_NONE);
+		}
+	}
+
+	m_codeGen->PullTop();
 }
 
 void CMIPSInstructionFactory::ComputeMemAccessRefIdx(uint32 accessSize, bool forWrite)

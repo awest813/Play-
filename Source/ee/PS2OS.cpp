@@ -203,6 +203,17 @@ void CPS2OS::LoadELF(Framework::CStream* stream, const char* executablePath, con
 		throw std::runtime_error("Not an executable ELF file.");
 	}
 
+	bool hasProgram = false;
+	for(unsigned int i = 0; i < header.nProgHeaderCount; i++)
+	{
+		auto program = elf->GetProgram(i);
+		hasProgram |= (program != nullptr) && (program->nFileSize != 0) && (program->nVAddress < m_ramSize);
+	}
+	if(!hasProgram)
+	{
+		throw std::runtime_error("There is no program in this ELF file. It may be incomplete.");
+	}
+
 	UnloadExecutable();
 
 	m_elf = std::move(elf);
@@ -231,25 +242,25 @@ void CPS2OS::LoadELF(Framework::CStream* stream, const char* executablePath, con
 	CLog::GetInstance().Print(LOG_NAME, "Loaded '%s' executable file.\r\n", executablePath);
 }
 
+//Whatever is outside of the RAM is left out (CELF makes sure that segments are
+//inside the file).
+void CPS2OS::LoadProgramsInRam(CELF32& elf)
+{
+	for(unsigned int i = 0; i < elf.GetHeader().nProgHeaderCount; i++)
+	{
+		auto p = elf.GetProgram(i);
+		if((p == nullptr) || (p->nFileSize == 0)) continue;
+		if(p->nVAddress >= m_ramSize) continue;
+		uint32 size = std::min<uint32>(p->nFileSize, m_ramSize - p->nVAddress);
+		memcpy(m_ram + p->nVAddress, elf.GetContent() + p->nOffset, size);
+		m_sif.NotifyEeRamWrite(p->nVAddress, size);
+	}
+}
+
 void CPS2OS::LoadExecutableInternal()
 {
-	//Copy program in main RAM
 	const auto& header = m_elf->GetHeader();
-	for(unsigned int i = 0; i < header.nProgHeaderCount; i++)
-	{
-		auto p = m_elf->GetProgram(i);
-		if(p != nullptr)
-		{
-			if(p->nFileSize == 0) continue;
-			if(p->nVAddress >= m_ramSize)
-			{
-				assert(false);
-				continue;
-			}
-			memcpy(m_ram + p->nVAddress, m_elf->GetContent() + p->nOffset, p->nFileSize);
-			m_sif.NotifyEeRamWrite(p->nVAddress, p->nFileSize);
-		}
-	}
+	LoadProgramsInRam(*m_elf);
 
 	m_ee.m_State.nPC = header.nEntryPoint;
 	m_ee.m_State.nGPR[CMIPS::A0].nV[0] = header.nEntryPoint;
@@ -337,17 +348,7 @@ uint32 CPS2OS::LoadExecutable(const char* path, const char* section)
 	//Load all program sections
 	{
 		CElf32File executable(*fileStream);
-		const auto& header = executable.GetHeader();
-		for(unsigned int i = 0; i < header.nProgHeaderCount; i++)
-		{
-			auto p = executable.GetProgram(i);
-			if(p)
-			{
-				memcpy(m_ram + p->nVAddress, executable.GetContent() + p->nOffset, p->nFileSize);
-				m_sif.NotifyEeRamWrite(p->nVAddress, p->nFileSize);
-			}
-		}
-
+		LoadProgramsInRam(executable);
 		result = executable.GetHeader().nEntryPoint;
 	}
 
@@ -407,8 +408,11 @@ void CPS2OS::HandleInterrupt(int32 cpuIntLine)
 
 	if(m_currentThreadId != m_idleThreadId)
 	{
-		auto thread = m_threads[m_currentThreadId];
-		ThreadSaveContext(thread, true);
+		//Threads are in RAM, where a broken program can overwrite them
+		if(auto thread = m_threads[m_currentThreadId])
+		{
+			ThreadSaveContext(thread, true);
+		}
 
 		m_idleEvaluator.NotifyEvent(Ee::CIdleEvaluator::EVENT_INTERRUPT, 0);
 	}
@@ -507,8 +511,10 @@ void CPS2OS::HandleSyscall()
 
 		if(m_currentThreadId != m_idleThreadId)
 		{
-			auto thread = m_threads[m_currentThreadId];
-			ThreadLoadContext(thread, true);
+			if(auto thread = m_threads[m_currentThreadId])
+			{
+				ThreadLoadContext(thread, true);
+			}
 		}
 		ThreadShakeAndBake();
 	}
@@ -538,7 +544,7 @@ void CPS2OS::HandleSyscall()
 			traceEvent.function = description.substr(0, description.find('('));
 		}
 
-		if(GetCustomSyscallTable()[func] == 0)
+		if((func >= CUSTOM_SYSCALL_COUNT) || (GetCustomSyscallTable()[func] == 0))
 		{
 #ifdef _DEBUG
 			DisassembleSysCall(static_cast<uint8>(func & 0xFF));

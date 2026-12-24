@@ -101,21 +101,7 @@ void CCOP_VU::LQC2()
 	}
 	m_codeGen->Else();
 	{
-		if(m_codeGen->GetCodeGen()->Has128BitsCallOperands())
-		{
-			ComputeMemAccessAddrNoXlat();
-
-			m_codeGen->PushCtx();
-			m_codeGen->PushIdx(1);
-			m_codeGen->Call(reinterpret_cast<void*>(&MemoryUtils_GetQuadProxy), 2, Jitter::CJitter::RETURN_VALUE_128);
-			m_codeGen->MD_PullRel(offsetof(CMIPS, m_State.nCOP2[m_nFT]));
-
-			m_codeGen->PullTop();
-		}
-		else
-		{
-			m_codeGen->Break();
-		}
+		LoadQuadFromProxy(offsetof(CMIPS, m_State.nCOP2[m_nFT]));
 	}
 	m_codeGen->EndIf();
 }
@@ -135,21 +121,7 @@ void CCOP_VU::SQC2()
 	}
 	m_codeGen->Else();
 	{
-		if(m_codeGen->GetCodeGen()->Has128BitsCallOperands())
-		{
-			ComputeMemAccessAddrNoXlat();
-
-			m_codeGen->PushCtx();
-			m_codeGen->MD_PushRel(offsetof(CMIPS, m_State.nCOP2[m_nFT]));
-			m_codeGen->PushIdx(2);
-			m_codeGen->Call(reinterpret_cast<void*>(&MemoryUtils_SetQuadProxy), 3, Jitter::CJitter::RETURN_VALUE_NONE);
-
-			m_codeGen->PullTop();
-		}
-		else
-		{
-			m_codeGen->Break();
-		}
+		StoreQuadToProxy(offsetof(CMIPS, m_State.nCOP2[m_nFT]));
 	}
 	m_codeGen->EndIf();
 }

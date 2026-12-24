@@ -168,6 +168,9 @@ protected:
 	{
 		auto block = m_blockLookup.FindBlockAt(startAddress);
 
+		//A block that always branches can have no link to the next one: the
+		//recompiler leaves out what can't be reached
+		if(block->HasLinkSlot(LINK_SLOT_NEXT))
 		{
 			uint32 nextBlockAddress = (endAddress + 4) & m_addressMask;
 			const auto linkSlot = LINK_SLOT_NEXT;
@@ -180,6 +183,10 @@ protected:
 				block->LinkBlock(linkSlot, nextBlock);
 				link->second.live = true;
 			}
+		}
+		else
+		{
+			block->SetOutLink(LINK_SLOT_NEXT, std::end(m_blockOutLinks));
 		}
 
 		if((branchAddress != MIPS_INVALID_PC) && block->HasLinkSlot(LINK_SLOT_BRANCH))

@@ -265,13 +265,15 @@ BasicBlockPtr CEeExecutor::BlockFactory(CMIPS& context, uint32 start, uint32 end
 	//so it keeps generating exceptions, making the game slower)
 	if(start >= 0x100000 && start < PS2::EE_RAM_SIZE)
 	{
+		//Without a branch, a block can go past the end of the RAM
+		uint32 protectEnd = std::min<uint32>(end, PS2::EE_RAM_SIZE - 4);
 		if(m_softwareCodeProtection)
 		{
-			MarkCodePages(start, end);
+			MarkCodePages(start, protectEnd);
 		}
 		else
 		{
-			SetMemoryProtected(m_ram + start, blockSize, true);
+			SetMemoryProtected(m_ram + start, (protectEnd - start) + 4, true);
 		}
 	}
 

@@ -30,6 +30,8 @@ public:
 protected:
 	void ComputeMemAccessAddr();
 	void ComputeMemAccessAddrNoXlat();
+	void LoadQuadFromProxy(size_t);
+	void StoreQuadToProxy(size_t);
 	void ComputeMemAccessRefIdx(uint32, bool forWrite = false);
 	void ComputeMemAccessPageRef(bool forWrite = false);
 

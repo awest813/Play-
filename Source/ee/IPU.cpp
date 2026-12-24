@@ -250,6 +250,12 @@ void CIPU::SetRegister(uint32 nAddress, uint32 nValue)
 			m_IPU_CTRL &= ~IPU_CTRL_ECD;
 			m_IPU_CTRL &= ~IPU_CTRL_SCD;
 			unsigned int nCmd = (nValue >> 28);
+			if((nCmd >= IPU_CMD_MAX) || !m_commands[nCmd])
+			{
+				CLog::GetInstance().Warn(LOG_NAME, "Unhandled command execution requested (%d).\r\n", nCmd);
+				m_currentCmdId = IPU_INVALID_CMDID;
+				break;
+			}
 			m_currentCmdId = m_lastCmdId = nCmd;
 			InitializeCommand(nValue);
 			m_isBusy = true;

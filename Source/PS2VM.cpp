@@ -1216,6 +1216,14 @@ void CPS2VM::EmuThread()
 		}
 	}
 	static_cast<CEeExecutor*>(m_ee->m_EE.m_executor.get())->RemoveExceptionHandler();
+#ifdef __EMSCRIPTEN__
+	//Generated code can only be freed by the thread that made it, and the
+	//browser's worker that ran this one will be used again.
+	m_ee->m_EE.m_executor->Reset();
+	m_ee->m_VU0.m_executor->Reset();
+	m_ee->m_VU1.m_executor->Reset();
+	m_iop->m_cpu.m_executor->Reset();
+#endif
 #ifdef __ANDROID__
 	Framework::CJavaVM::DetachCurrentThread();
 #endif
