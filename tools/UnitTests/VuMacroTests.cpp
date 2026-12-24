@@ -2,10 +2,10 @@
 #include <cstring>
 #include <random>
 #include "FpUtils.h"
-#include "PS2VM.h"
 #include "Ps2Float.h"
 #include "ee/EeExecutor.h"
 #include "gs/GSH_Null.h"
+#include "TestMachine.h"
 //Last: doctest defines short macros (MESSAGE...) that clash with Play's names.
 #include <doctest/doctest.h>
 
@@ -44,9 +44,6 @@ namespace
 		//than maxUlps
 		unsigned int Add(const uint32* a, const uint32* b, uint32 maxUlps)
 		{
-			//As set up on the emulation thread (CPS2VM::EmuThread)
-			fesetround(FE_TOWARDZERO);
-			FpUtils::SetDenormalHandlingMode();
 			auto& ee = m_vm.m_ee->m_EE;
 			memcpy(ee.m_State.nCOP2[1].nV, a, 16);
 			memcpy(ee.m_State.nCOP2[2].nV, b, 16);
@@ -54,7 +51,12 @@ namespace
 			//The loop after VADD counts as idle and leaves a status set
 			ee.m_State.nHasException = MIPS_EXCEPTION_NONE;
 			ee.m_State.nDelayedJumpAddr = MIPS_INVALID_PC;
-			ee.m_executor->Execute(16);
+			m_vm.RunOnEmulationThread([&]() {
+				//As set up in CPS2VM::EmuThread
+				fesetround(FE_TOWARDZERO);
+				FpUtils::SetDenormalHandlingMode();
+				ee.m_executor->Execute(16);
+			});
 			unsigned int mismatches = 0;
 			for(unsigned int i = 0; i < 4; i++)
 			{
@@ -63,11 +65,10 @@ namespace
 				uint32 distance = (result > expected) ? (result - expected) : (expected - result);
 				if(distance > maxUlps) mismatches++;
 			}
-			fesetround(FE_TONEAREST);
 			return mismatches;
 		}
 
-		CPS2VM m_vm;
+		CTestMachine m_vm;
 
 	private:
 		static const uint32 CODE_ADDRESS = 0x100000;

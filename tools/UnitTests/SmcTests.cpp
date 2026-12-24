@@ -1,8 +1,8 @@
 #include <cstring>
 #include <vector>
-#include "PS2VM.h"
 #include "ee/EeExecutor.h"
 #include "gs/GSH_Null.h"
+#include "TestMachine.h"
 //Last: doctest defines short macros (MESSAGE...) that clash with Play's names.
 #include <doctest/doctest.h>
 
@@ -31,9 +31,8 @@ namespace
 		{
 			m_vm.Initialize();
 			m_vm.CreateGSHandler(CGSH_Null::GetFactoryFunction());
-			auto executor = static_cast<CEeExecutor*>(Ee().m_executor.get());
-			executor->UseSoftwareCodeProtection();
-			executor->Reset();
+			static_cast<CEeExecutor*>(Ee().m_executor.get())->UseSoftwareCodeProtection();
+			ResetExecutor();
 		}
 
 		~CSmcFixture()
@@ -58,7 +57,12 @@ namespace
 			ee.m_State.nPC = address;
 			ee.m_State.nHasException = MIPS_EXCEPTION_NONE;
 			ee.m_State.nDelayedJumpAddr = MIPS_INVALID_PC;
-			ee.m_executor->Execute(16);
+			m_vm.RunOnEmulationThread([&]() { ee.m_executor->Execute(16); });
+		}
+
+		void ResetExecutor()
+		{
+			m_vm.RunOnEmulationThread([this]() { Ee().m_executor->Reset(); });
 		}
 
 		uint32 RunTarget()
@@ -67,7 +71,7 @@ namespace
 			return Ee().m_State.nGPR[CMIPS::V0].nV[0];
 		}
 
-		CPS2VM m_vm;
+		CTestMachine m_vm;
 	};
 }
 
@@ -128,4 +132,52 @@ TEST_CASE("SMC: stores to data pages don't drop code")
 	fixture.Run(WRITER_ADDRESS);
 	CHECK(*reinterpret_cast<uint32*>(fixture.m_vm.m_ee->m_ram + 0x300000) == 0x12345678);
 	CHECK(fixture.RunTarget() == 1);
+}
+
+TEST_CASE("SMC: a block can go past the end of the RAM")
+{
+	CSmcFixture fixture;
+	//The end of the RAM is all NOPs: nothing ends the block before it
+	fixture.Run(PS2::EE_RAM_SIZE - 0x10);
+	CHECK(fixture.Ee().m_State.nPC >= PS2::EE_RAM_SIZE);
+}
+
+TEST_CASE("Quad stores to pages with code, and to registers")
+{
+	//Neither is directly accessible memory. The low bits of the address are ignored.
+	const uint32 OP_SQ_T0_T1 = 0x7D280000;     //sq t0, 0(t1)
+	const uint32 OP_LQ_T2_T1 = 0x792A0000;     //lq t2, 0(t1)
+	const uint32 OP_SQC2_VF1_T1 = 0xF9210000;  //sqc2 vf1, 0(t1)
+	const uint32 OP_LQC2_VF2_T1 = 0xD9220000;  //lqc2 vf2, 0(t1)
+	const uint32 T0_COMP_ADDRESS = 0x10000020; //only the first word of a register can be written
+
+	CSmcFixture fixture;
+	auto& ee = fixture.Ee();
+	uint16 value = 1;
+	for(uint32 storeOp : {OP_SQ_T0_T1, OP_SQC2_VF1_T1})
+	{
+		fixture.WriteCode(TARGET_ADDRESS, {LoadV0(value), OP_LOOP, OP_NOP});
+		fixture.ResetExecutor();
+		CHECK(fixture.RunTarget() == value);
+		value++;
+
+		const uint32 code[4] = {LoadV0(value), OP_LOOP, OP_NOP, 0x12345678};
+		memcpy(ee.m_State.nGPR[CMIPS::T0].nV, code, sizeof(code));
+		memcpy(ee.m_State.nCOP2[1].nV, code, sizeof(code));
+		ee.m_State.nGPR[CMIPS::T1].nV[0] = TARGET_ADDRESS + 6;
+		fixture.WriteCode(WRITER_ADDRESS, {storeOp, OP_LOOP, OP_NOP});
+		fixture.Run(WRITER_ADDRESS);
+		CHECK(memcmp(fixture.m_vm.m_ee->m_ram + TARGET_ADDRESS, code, sizeof(code)) == 0);
+		CHECK(fixture.RunTarget() == value);
+		value++;
+
+		ee.m_State.nGPR[CMIPS::T0].nV[0] = value;
+		ee.m_State.nCOP2[1].nV[0] = value;
+		ee.m_State.nGPR[CMIPS::T1].nV[0] = T0_COMP_ADDRESS + 6;
+		fixture.WriteCode(WRITER_ADDRESS, {storeOp, OP_LQ_T2_T1, OP_LQC2_VF2_T1, OP_LOOP, OP_NOP});
+		fixture.ResetExecutor();
+		fixture.Run(WRITER_ADDRESS);
+		CHECK(ee.m_State.nGPR[CMIPS::T2].nV[0] == value);
+		CHECK(ee.m_State.nCOP2[2].nV[0] == value);
+	}
 }

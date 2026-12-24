@@ -349,6 +349,20 @@ TEST_CASE("IPU IDEC decodes an MPEG-1 intra stream like the reference decoder")
 
 //Not run by default: decodes the test stream many times, to profile the IPU
 //(PlayUnitTests --no-skip -tc="IPU IDEC benchmark").
+TEST_CASE("IPU ignores commands that don't exist")
+{
+	CINTC intc;
+	CIPU ipu(intc);
+	ipu.Reset();
+	//PACK isn't handled, and the last one doesn't exist
+	for(uint32 command : {0x80000000U, 0xF0000000U})
+	{
+		ipu.SetRegister(CIPU::IPU_CMD, command);
+		CHECK_FALSE(ipu.WillExecuteCommand());
+		CHECK((ipu.GetRegister(CIPU::IPU_CTRL) & 0x80000000) == 0);
+	}
+}
+
 TEST_CASE("IPU IDEC benchmark" * doctest::skip())
 {
 	auto stream = ReadFile(g_streamPath);

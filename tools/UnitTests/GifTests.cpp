@@ -24,15 +24,15 @@ namespace
 		}
 
 		//Starts a normal-mode GIF DMA of one PACKED packet (A+D write to NOP).
-		void StartPath3Transfer()
+		void StartPath3Transfer(uint32 address = 0x10000)
 		{
-			const uint32 address = 0x10000;
 			uint64 packet[4] = {};
 			packet[0] = 1 | (1ULL << 15) | (1ULL << 60); //NLOOP=1, EOP, PACKED, NREG=1
 			packet[1] = 0xE;                             //REGS: A+D
 			packet[2] = 0;
 			packet[3] = 0x7F; //NOP
-			memcpy(m_vm.m_ee->m_ram + address, packet, sizeof(packet));
+			memcpy(m_vm.m_ee->m_ram + address, packet, 0x10);
+			memcpy(m_vm.m_ee->m_ram + ((address + 0x10) & (PS2::EE_RAM_SIZE - 1)), packet + 2, 0x10);
 			auto& dmac = m_vm.m_ee->m_dmac;
 			dmac.SetRegister(CDMAC::D_CTRL, 1);
 			dmac.SetRegister(CDMAC::D2_MADR, address);
@@ -92,6 +92,48 @@ TEST_CASE("PATH3 stays masked until both GIF_MODE.M3R and MSKPATH3 are cleared")
 TEST_CASE("Unmasked PATH3 transfers run straight away")
 {
 	CGifFixture fixture;
+	fixture.StartPath3Transfer();
+	CHECK(!fixture.IsPath3DmaRunning());
+}
+
+TEST_CASE("PATH3 transfers continue at the start of the RAM after its end")
+{
+	CGifFixture fixture;
+	//The tag is in the last quadword, the data in the first
+	fixture.StartPath3Transfer(PS2::EE_RAM_SIZE - 0x10);
+	CHECK(!fixture.IsPath3DmaRunning());
+}
+
+TEST_CASE("GIF FIFO writes while PATH3 is masked")
+{
+	CGifFixture fixture;
+	auto& gif = fixture.m_vm.m_ee->m_gif;
+	auto writeQuad = [&](const uint32(&words)[4]) {
+		for(uint32 i = 0; i < 4; i++)
+		{
+			gif.SetRegister(CGIF::GIF_FIFO_START + (i * 4), words[i]);
+		}
+	};
+
+	//More than what fits (16 quadwords): the rest is dropped
+	gif.SetRegister(CGIF::GIF_MODE, CGIF::GIF_MODE_M3R);
+	for(uint32 i = 0; i < 64; i++)
+	{
+		writeQuad({0x8000, 0, 0, 0}); //NLOOP = 0, EOP
+	}
+
+	//Goes through with the next write, or the next transfer
+	gif.SetRegister(CGIF::GIF_MODE, 0);
+	fixture.StartPath3Transfer();
+	CHECK(!fixture.IsPath3DmaRunning());
+
+	//A transfer that starts after half of a quadword
+	gif.SetRegister(CGIF::GIF_FIFO_START, 0x8000);
+	fixture.StartPath3Transfer();
+	for(uint32 i = 1; i < 4; i++)
+	{
+		gif.SetRegister(CGIF::GIF_FIFO_START + (i * 4), 0);
+	}
 	fixture.StartPath3Transfer();
 	CHECK(!fixture.IsPath3DmaRunning());
 }

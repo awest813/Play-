@@ -23,6 +23,21 @@ add_executable(autotest
 	TraceRecorder.h
 )
 target_link_libraries(autotest PlayCore)
+if(EMSCRIPTEN)
+	# Runs in Node.js, off its main thread, which can't wait for others
+	target_link_options(autotest PRIVATE
+		"--bind"
+		"-sENVIRONMENT=node,worker"
+		"-sNODERAWFS"
+		"-sPROXY_TO_PTHREAD"
+		"-sALLOW_TABLE_GROWTH"
+		"-sALLOW_MEMORY_GROWTH"
+		"-sINITIAL_MEMORY=268435456"
+		"-sMAXIMUM_MEMORY=1073741824"
+		"-sWASM_BIGINT"
+		"-sEXIT_RUNTIME"
+	)
+endif()
 
 # Runs the ps2autotests corpus and compares every test with its golden record.
 # To accept a change in behaviour, regenerate the records (see tests/README.md).

@@ -26,6 +26,9 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL "${CMAKE_SOURCE_DIR}")
 		set(TARGET_PLATFORM_JS TRUE)
 		set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fexceptions")
 		set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -pthread")
+		# For every thread. The default is 64 KB, and going past it silently
+		# overwrites other memory.
+		add_link_options("-sSTACK_SIZE=1048576")
 		add_definitions(-DHAVE_UNISTD_H) # Needed for zlib to build properly
 	else()
 		message("-- Generating for Unix compatible platform --")

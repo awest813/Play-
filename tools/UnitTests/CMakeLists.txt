@@ -25,13 +25,13 @@ if(NOT TARGET audio_queue)
 		${CMAKE_CURRENT_BINARY_DIR}/AudioQueue
 	)
 endif()
-if(NOT TARGET sh_sdl3)
+if(NOT EMSCRIPTEN AND NOT TARGET sh_sdl3)
 	add_subdirectory(
 		${CMAKE_CURRENT_SOURCE_DIR}/../../Source/sound/SH_SDL3
 		${CMAKE_CURRENT_BINARY_DIR}/SH_SDL3
 	)
 endif()
-if(NOT TARGET input_sdl3)
+if(NOT EMSCRIPTEN AND NOT TARGET input_sdl3)
 	add_subdirectory(
 		${CMAKE_CURRENT_SOURCE_DIR}/../../Source/input/InputProviderSDL3
 		${CMAKE_CURRENT_BINARY_DIR}/InputProviderSDL3
@@ -46,17 +46,16 @@ add_executable(PlayUnitTests
 	CoreTests.cpp
 	EventSchedulerTests.cpp
 	FpuCompareInputsTests.cpp
-	GamepadTests.cpp
 	GifTests.cpp
 	IopKernelTests.cpp
 	IpuTests.cpp
 	TimerDeadlineTests.cpp
 	VuMacroTests.cpp
 	McServTests.cpp
+	OpticalMediaTests.cpp
 	PadViewTests.cpp
 	BiosImageTests.cpp
 	LleBiosTests.cpp
-	SdlAudioTests.cpp
 	SettingsTests.cpp
 	SmcTests.cpp
 	Main.cpp
@@ -66,8 +65,27 @@ add_executable(PlayUnitTests
 	StateManifestTests.cpp
 	StringFormatTests.cpp
 	TestEnvironment.h
+	TestMachine.h
 )
-target_link_libraries(PlayUnitTests input_sdl3 sh_sdl3 PlayCore audio_queue doctest)
+target_link_libraries(PlayUnitTests PlayCore audio_queue doctest)
+if(EMSCRIPTEN)
+	# Runs in Node.js, off its main thread, which can't wait for others
+	target_link_options(PlayUnitTests PRIVATE
+		"--bind"
+		"-sENVIRONMENT=node,worker"
+		"-sNODERAWFS"
+		"-sPROXY_TO_PTHREAD"
+		"-sALLOW_TABLE_GROWTH"
+		"-sALLOW_MEMORY_GROWTH"
+		"-sINITIAL_MEMORY=268435456"
+		"-sMAXIMUM_MEMORY=2147483648"
+		"-sWASM_BIGINT"
+		"-sEXIT_RUNTIME"
+	)
+else()
+	target_sources(PlayUnitTests PRIVATE GamepadTests.cpp SdlAudioTests.cpp)
+	target_link_libraries(PlayUnitTests input_sdl3 sh_sdl3)
+endif()
 target_include_directories(PlayUnitTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../deps/Framework/include)
 target_compile_definitions(PlayUnitTests PRIVATE PLAY_TEST_BENCH_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench"
 	PLAY_TEST_STATES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/states"

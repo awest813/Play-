@@ -240,7 +240,7 @@ The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in:
 - All ctest targets pass, including the new `PlayQtTests`, `LibretroTest` and `UiSharedTests`, and AutoTest matches every golden. The web player's page tests pass and now run in CI.
 - **Seen working:** the Qt frontend's dialogs (headless), the libretro core in RetroArch with both renderers, and the web player in headless Chromium.
 - **CI:** the platform builds had been failing for some time, unnoticed. The causes are fixed: GCC 9 (Linux), NDK 25 and 32-bit Android, MSVC's `min` macro, the iOS unit test link, two undefined behaviours found by the sanitizers, and a rounding difference on 32-bit ARM (`docs/ACCURACY.md`).
-- **Not checked:** the Android and iOS apps on a device (they are only built, and Android's settings screen was run under Robolectric), Firefox and Safari, and commercial games.
+- **Not checked:** the Android and iOS apps on a device (they are only built, and Android's settings screen was run under Robolectric), Safari, and commercial games. Firefox was added to CI later (`docs/WEB.md`).
 
 **After phase 7, macOS and Chromebooks:** the renderer and Qt tests also run on macOS, where they were skipped, and CI starts the packaged app (`docs/MACOS.md`). The Android app takes keyboards, all of a controller's buttons and window resizing, and the AppImage runs on Debian 12 (`docs/CHROMEBOOK.md`).
 

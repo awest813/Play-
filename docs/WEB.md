@@ -49,6 +49,9 @@ functions that the page puts on the module.
 - **Settings:** `getSettings` returns the same pages as the mobile apps', from
   the registry ([SETTINGS.md](SETTINGS.md)). `SettingsPanel.tsx` lists the ones
   that make no sense here.
+- **Discs** aren't copied: the emulator asks the page's thread for each part of
+  the file. That thread must never wait for the emulator, or both stop. Anything
+  that reads a disc belongs on the emulation thread.
 - **Files** are in the origin private file system. `OpfsBackend.cpp` builds
   Emscripten's code for it with a fix: without that, about one page in twenty
   never got ready.
@@ -63,13 +66,20 @@ Every block of PS2 code becomes a small WebAssembly module
 - **Helper functions** are called through the emulator's own function table.
   Blocks can only call what `WasmFunctions::Register` lists: a helper that's
   missing from it fails when the first block that needs it is compiled.
+- **Threads** each have their own copy of the function table, so a block only
+  exists on the thread that compiled it, which is also the only one that can
+  free it. Every thread has a stack of 1 MB (`Header.cmake`): Emscripten's
+  default is 64 KB, and nothing notices when that is too small.
+- **128-bit values** can't be given to helper functions here. Loads and stores of
+  quadwords that need one go through four words instead.
 - **Block linking:** a block jumps straight to the next one with a tail call.
   The destination is in a small array that each block has (its link slots).
   Browsers without tail calls go back to the dispatcher after each block.
 - **Floating point:** WebAssembly rounds to nearest and keeps denormals. The
   generated code turns denormals into zeros, as the PS2 does, and scalar
-  operations truncate. Vector operations only truncate in blocks that ask for
-  exact additions, because it made VU code twice as slow.
+  operations truncate, with the largest number for what is too big. Vector
+  operations only truncate in blocks that ask for exact additions, because it
+  made VU code twice as slow.
 
 ## Building and testing
 
@@ -82,5 +92,15 @@ node e2e/run.js shot.png 3    # the built page in Chrome, with tests/bench's pro
 node e2e/run.js shot.png 2 firefox    # opens a window
 ```
 
-The recompiler's own tests (`CodeGenTestSuite`) and `VuTest` are built with the
-emulator and run in Node.js, which CI does too.
+The browser test plays the programs and discs made from them, and also opens
+damaged files. `js/psfplayer_browser` has one too, which listens to a tone.
+
+These are built with the emulator and run in Node.js, 24 or later (before that,
+Node.js needs about 480 KB of memory for each block of generated code). CI runs
+them all:
+
+- `CodeGenTestSuite`, the recompiler's own tests
+- `VuTest`, `SpuTest`, `GsAreaTest` and `PlayUnitTests`, as on the other systems
+- `autotest`, with programs whose results on a real PS2 are known. It gives
+  exactly the same results as on a computer:
+  `node autotest.js --goldens tests/goldens/ps2autotests tests/ps2autotests/tests`

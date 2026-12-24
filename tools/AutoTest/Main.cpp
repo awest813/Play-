@@ -549,6 +549,8 @@ int main(int argc, const char** argv)
 	try
 	{
 		g_dataPath = MakeDataPath();
+		//The first test's settings are applied before it creates a machine
+		Play::Settings::RegisterAll();
 		ScanAndExecuteTests(options.testRoot, options, testReportWriter, summary);
 	}
 	catch(const std::exception& exception)

@@ -4,10 +4,10 @@
 #include <vector>
 #include "COP_FPU.h"
 #include "FpUtils.h"
-#include "PS2VM.h"
 #include "Ps2Float.h"
 #include "ee/EeExecutor.h"
 #include "gs/GSH_Null.h"
+#include "TestMachine.h"
 //Last: doctest defines short macros (MESSAGE...) that clash with Play's names.
 #include <doctest/doctest.h>
 
@@ -61,7 +61,7 @@ namespace
 			return result;
 		}
 
-		CPS2VM m_vm;
+		CTestMachine m_vm;
 	};
 }
 
@@ -106,10 +106,7 @@ TEST_CASE("FPU compare inputs: ps2.ee.fpuexactcompares makes compared sums exact
 		auto& ee = fixture.m_vm.m_ee->m_EE;
 		static_cast<CEeExecutor*>(ee.m_executor.get())->SetFpuExactCompareInputs(exactCompares);
 		//Drop the blocks compiled with the previous value
-		ee.m_executor->Reset();
-		//As set up on the emulation thread (CPS2VM::EmuThread)
-		fesetround(FE_TOWARDZERO);
-		FpUtils::SetDenormalHandlingMode();
+		fixture.m_vm.RunOnEmulationThread([&]() { ee.m_executor->Reset(); });
 		std::mt19937 rng(99);
 		unsigned int mismatches = 0;
 		for(unsigned int i = 0; i < 1000; i++)
@@ -121,10 +118,14 @@ TEST_CASE("FPU compare inputs: ps2.ee.fpuexactcompares makes compared sums exact
 			ee.m_State.nPC = CODE_ADDRESS;
 			ee.m_State.nHasException = MIPS_EXCEPTION_NONE;
 			ee.m_State.nDelayedJumpAddr = MIPS_INVALID_PC;
-			ee.m_executor->Execute(16);
+			fixture.m_vm.RunOnEmulationThread([&]() {
+				//As set up in CPS2VM::EmuThread
+				fesetround(FE_TOWARDZERO);
+				FpUtils::SetDenormalHandlingMode();
+				ee.m_executor->Execute(16);
+			});
 			if(ee.m_State.nCOP1[3] != Ps2Float::Add(a, b).value) mismatches++;
 		}
-		fesetround(FE_TONEAREST);
 		return mismatches;
 	};
 

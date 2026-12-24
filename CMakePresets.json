@@ -313,7 +313,11 @@
                 "Play",
                 "PsfPlayer",
                 "CodeGenTestSuite",
-                "VuTest"
+                "VuTest",
+                "autotest",
+                "SpuTest",
+                "GsAreaTest",
+                "PlayUnitTests"
             ]
         },
         {
@@ -324,7 +328,11 @@
                 "Play",
                 "PsfPlayer",
                 "CodeGenTestSuite",
-                "VuTest"
+                "VuTest",
+                "autotest",
+                "SpuTest",
+                "GsAreaTest",
+                "PlayUnitTests"
             ]
         },
         {

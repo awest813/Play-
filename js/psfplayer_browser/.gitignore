@@ -1,0 +1,4 @@
+# Built with Emscripten and copied here (README.md)
+/src/PsfPlayer.js
+/public/PsfPlayer.js
+/public/PsfPlayer.wasm

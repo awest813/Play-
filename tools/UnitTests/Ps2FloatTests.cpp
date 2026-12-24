@@ -153,6 +153,12 @@ TEST_CASE("Ps2Float addition agrees with round-toward-zero")
 	}
 	int previousMode = fegetround();
 	fesetround(FE_TOWARDZERO);
+	if(fegetround() != FE_TOWARDZERO)
+	{
+		//WebAssembly only rounds to nearest: there is nothing to compare with
+		MESSAGE("This host can't round toward zero");
+		return;
+	}
 	bool same = true;
 	for(unsigned int i = 0; i < inputs.size(); i += 2)
 	{

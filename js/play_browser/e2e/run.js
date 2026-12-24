@@ -12,6 +12,7 @@
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
+const { compressDiscImage, makeDiscImage } = require("./disc");
 
 let playwright;
 const LAUNCH_OPTIONS = {
@@ -87,11 +88,16 @@ async function waitForStatus(page, text) {
     console.log(`  ${await status(page)}`);
 }
 
-async function open(page, program) {
+// 'file' is a program's name, or a file in memory: { name, mimeType, buffer }
+async function chooseFile(page, file) {
     const input = page.getByLabel("Open a game", { exact: true }).and(page.locator("input:enabled"));
     await input.waitFor({ state: "attached", timeout: 60000 });
-    await input.setInputFiles(path.join(PROGRAMS_PATH, program));
-    await waitForGame(page, program);
+    await input.setInputFiles(typeof file === "string" ? path.join(PROGRAMS_PATH, file) : file);
+}
+
+async function open(page, file) {
+    await chooseFile(page, file);
+    await waitForGame(page, typeof file === "string" ? file : file.name);
 }
 
 async function waitForGame(page, program) {
@@ -268,9 +274,37 @@ async function play(page, screenshotPath) {
         await checkRuns(page, `in ${program}`);
     }
     await checkPad(page);
+    await checkDiscs(page);
     await open(page, "gs_scenes.elf");
     await checkPicture(page, "after coming back");
     console.log(`  ${await checkRuns(page, "after coming back")}`);
+}
+
+const makeFile = (name, buffer) => ({ name, mimeType: "application/octet-stream", buffer });
+
+// Unlike programs, which are copied, a disc is read while the game runs.
+async function checkDiscs(page) {
+    const iso = makeDiscImage("SLUS_999.99", fs.readFileSync(path.join(PROGRAMS_PATH, "gs_scenes.elf")));
+    await open(page, makeFile("disc.iso", iso));
+    await checkPicture(page, "from a disc");
+    await button(page, "Save").click();
+    await waitForStatus(page, "Saved in slot 1.");
+
+    await open(page, makeFile("disc.cso", compressDiscImage(iso)));
+    await checkPicture(page, "from a compressed disc");
+    await button(page, "Load").click();
+    await waitForStatus(page, "Loaded slot 1.");
+    await checkRuns(page, "after loading a disc's save");
+
+    // Files that can't start say why, and don't stop others from starting
+    for(const [name, data] of [["damaged.iso", Buffer.alloc(100000)], ["short.elf", fs.readFileSync(path.join(PROGRAMS_PATH, "gs_scenes.elf")).subarray(0, 60)]]) {
+        await chooseFile(page, makeFile(name, data));
+        await page.getByRole("alert").waitFor({ timeout: 30000 });
+        console.log(`  ${name}: ${await page.getByRole("alert").first().innerText()}`);
+    }
+    await open(page, makeFile("disc.iso", iso));
+    await checkPicture(page, "from a disc again");
+    console.log(`  disc: ${await checkRuns(page, "from a disc again")}`);
 }
 
 // What pad_view.elf shows of the controller: the bits of the pressed buttons,

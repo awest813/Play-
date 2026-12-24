@@ -6,6 +6,7 @@
 #include <mutex>
 #include <thread>
 #include "MemStream.h"
+#include "StdStreamUtils.h"
 #include "core/Core.h"
 #include "core/Settings.h"
 #include "gs/GSH_Null.h"
@@ -90,6 +91,21 @@ TEST_CASE("CCore reports boot failures")
 	CHECK(!result.error.empty());
 	CHECK_FALSE(fixture.m_core.BootIopModule(GetTestDataPath() / "missing.irx"));
 	CHECK_FALSE(fixture.m_core.IsRunning());
+}
+
+TEST_CASE("CCore refuses a program that is cut short")
+{
+	//Only the ELF header is there
+	auto path = GetTestDataPath() / "short.elf";
+	{
+		uint8 header[60] = {};
+		Framework::CreateInputStdStream(GetBenchProgramPath("gs_scenes.elf").native()).Read(header, sizeof(header));
+		Framework::CreateOutputStdStream(path.native()).Write(header, sizeof(header));
+	}
+	CCoreFixture fixture;
+	auto result = fixture.m_core.BootElf(path);
+	CHECK_FALSE(result);
+	CHECK(result.error.find("incomplete") != std::string::npos);
 }
 
 TEST_CASE("CCore runs an EE program")

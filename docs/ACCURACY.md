@@ -49,6 +49,9 @@ applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
 | IOP kernel: `pAllocateVpl` returns `KE_ILLEGAL_MEMSIZE` for more than the pool can hold; IOP `printf`/`sprintf` honour widths, flags and precisions (and print `%p` without `0x`) | `kernel/iop/vpool/pallocate`, `kernel/iop/libc/sprintf` | 72 |
 | IOP `printf` returns the number of characters printed; it returned whatever was left in V0. Found with the syscall trace tool (`tools/SyscallTrace`) | no test checks the result | 72 |
 | WebAssembly floating point: results that are denormals become zeros, and scalar operations round towards zero, as on the other hosts. Vector operations do too in blocks that use exact additions (`ps2.vu.accurateadd` and the Tri-Ace `ADDi` hint); the others still round to nearest. `CodeGenTestSuite` (`FpDenormalTest`, `FpTruncateTest`) and `VuTest` now check this on WebAssembly | — (unit test) | 72 |
+| WebAssembly runs the whole suite in CI and matches every golden. That took: overflow gives the largest number instead of infinity, also in vectors; TLB, trap and address translation helpers can be called; a call whose result is unused compiles; `LQC2`/`SQC2` work outside directly accessible memory (registers, and pages that also hold code) | all 78 give the same result as x86-64 | 72 |
+| VU EFU: `EATAN`, `EATANxy` and `EATANxz` use PS2 float arithmetic too, so that every host gives the same result | `vu/lower/efu` | 72 |
+| GIF: DMA transfers that go past the end of the RAM continue at its start; word writes to a FIFO that can't drain no longer go past its end. IPU: commands that don't exist are ignored instead of crashing | — (unit test) | 72 |
 
 ## SPU2 audit (phase 6.4)
 
