@@ -11,6 +11,8 @@ public:
 	void Compile(Jitter::CJitter&) override;
 
 private:
+	void CheckOperations();
+
 	struct CONTEXT
 	{
 		ALIGN16

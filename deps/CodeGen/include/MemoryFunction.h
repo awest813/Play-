@@ -52,7 +52,9 @@ private:
 #if defined(__EMSCRIPTEN__)
 	void CreateWasmFunction();
 
-	emscripten::val m_wasmModule;
+	//Functions and modules only exist on the thread that made them
+	emscripten::EM_VAL m_wasmModule = nullptr;
+	uint32 m_threadId = 0;
 	std::unique_ptr<uint32[]> m_linkSlots;
 #endif
 };

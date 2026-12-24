@@ -212,7 +212,11 @@ void CWasmFunctionRegistry::RegisterFunction(uintptr_t functionPtr, const char* 
 const CWasmFunctionRegistry::WASM_FUNCTION_INFO* CWasmFunctionRegistry::FindFunction(uintptr_t functionPtr)
 {
 	auto fctIterator = m_functions.find(functionPtr);
-	if(fctIterator == std::end(m_functions)) return nullptr;
+	if(fctIterator == std::end(m_functions))
+	{
+		//Calling it with a wrong signature would crash, in a place that says nothing about the cause
+		throw std::runtime_error("Generated code uses function " + std::to_string(functionPtr) + ", which isn't registered.");
+	}
 	return &fctIterator->second;
 }
 
@@ -287,8 +291,9 @@ void CCodeGen_Wasm::GenerateCode(const StatementList& statements, unsigned int s
 	PrepareSignatures(moduleBuilder, statements);
 	PrepareLocalVars(statements);
 
-	for(const auto& statement : statements)
+	for(auto statementIterator = statements.begin(); statementIterator != statements.end(); statementIterator++)
 	{
+		const auto& statement(*statementIterator);
 		bool found = false;
 		auto begin = m_matchers.lower_bound(statement.op);
 		auto end = m_matchers.upper_bound(statement.op);
@@ -308,6 +313,11 @@ void CCodeGen_Wasm::GenerateCode(const StatementList& statements, unsigned int s
 		if(!found)
 		{
 			throw std::runtime_error("No suitable emitter found for statement.");
+		}
+
+		if((statement.op == OP_CALL) && !IsCallResultUsed(statements, statementIterator))
+		{
+			m_functionStream.Write8(Wasm::INST_DROP);
 		}
 	}
 
@@ -1119,6 +1129,22 @@ void CCodeGen_Wasm::Emit_Call(const STATEMENT& statement)
 	m_functionStream.Write8(Wasm::INST_CALL_INDIRECT);
 	m_functionStream.Write8(sigIdx); //Signature index
 	m_functionStream.Write8(0x00);   //Table index
+}
+
+//When nothing uses the value that a call returned, the OP_RETVAL that would have
+//taken it from the stack is optimized out. A block that leaves a value there is
+//invalid, so it needs to be dropped. True for functions that don't return a value.
+bool CCodeGen_Wasm::IsCallResultUsed(const StatementList& statements, StatementList::const_iterator callIterator)
+{
+	auto fctInfo = CWasmFunctionRegistry::FindFunction(callIterator->src1->GetSymbol()->m_valueLow);
+	if(fctInfo->signature[0] == 'v') return true;
+	//Register allocation can put other statements in between
+	for(auto iterator = std::next(callIterator); iterator != statements.end(); iterator++)
+	{
+		if(iterator->op == OP_RETVAL) return true;
+		if((iterator->op == OP_CALL) || (iterator->op == OP_LABEL)) break;
+	}
+	return false;
 }
 
 void CCodeGen_Wasm::Emit_RetVal_Tmp(const STATEMENT& statement)

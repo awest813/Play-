@@ -144,6 +144,7 @@ void CCodeGen_Wasm::Emit_Md_Arithmetic(const STATEMENT& statement)
 	}
 
 	MdFlushDenormals();
+	MdFixOverflow(src1, src2, OP64 == Wasm::INST_F64x2_DIV);
 
 	CommitSymbol(dst);
 }
@@ -187,6 +188,73 @@ void CCodeGen_Wasm::Emit_Md_ToSingleI32(const STATEMENT& statement)
 }
 
 //Same as FlushDenormal, for every element of a vector
+//See FixTruncated. Rare enough to be worth a branch.
+void CCodeGen_Wasm::MdFixOverflow(CSymbol* src1, CSymbol* src2, bool isDivision)
+{
+	CSymbol scratch(SYM_REGISTER128, SCRATCH_REGISTER, 0);
+
+	const auto writeOp =
+	    [this](uint32 op) {
+		    m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
+		    CWasmModuleBuilder::WriteULeb128(m_functionStream, op);
+	    };
+
+	const auto pushIsInfinite =
+	    [&]() {
+		    PushLocal(&scratch);
+		    writeOp(Wasm::INST_F32x4_ABS);
+		    MdPushConstant<uint32>(0x7F800000);
+		    writeOp(Wasm::INST_F32x4_EQ);
+	    };
+
+	if(!IsVectorTruncating())
+	{
+		//This mode only comes close to truncating. Infinities also become the
+		//largest number, but the PS2 has none. A NaN stays one.
+		MdPushConstant<uint32>(0x7F7FFFFF);
+		writeOp(Wasm::INST_F32x4_PMIN);
+		MdPushConstant<uint32>(0xFF7FFFFF);
+		writeOp(Wasm::INST_F32x4_PMAX);
+		return;
+	}
+
+	PullLocal(&scratch);
+	pushIsInfinite();
+	writeOp(Wasm::INST_V128_ANY_TRUE);
+
+	m_functionStream.Write8(Wasm::INST_IF);
+	m_functionStream.Write8(Wasm::BLOCK_TYPE_VOID);
+	{
+		pushIsInfinite();
+
+		for(auto source : {src1, src2})
+		{
+			PrepareSymbolUse(source);
+			writeOp(Wasm::INST_F32x4_ABS);
+			MdPushConstant<uint32>(0x7F800000);
+			writeOp(Wasm::INST_F32x4_LT);
+			writeOp(Wasm::INST_V128_AND);
+		}
+
+		if(isDivision)
+		{
+			MdPushConstant<uint32>(0x007FFFFF);
+			PrepareSymbolUse(src2);
+			writeOp(Wasm::INST_F32x4_ABS);
+			writeOp(Wasm::INST_F32x4_LT);
+			writeOp(Wasm::INST_V128_AND);
+		}
+
+		//The mask is -1 where it applies
+		PushLocal(&scratch);
+		writeOp(Wasm::INST_I32x4_ADD);
+		PullLocal(&scratch);
+	}
+	m_functionStream.Write8(Wasm::INST_END);
+
+	PushLocal(&scratch);
+}
+
 void CCodeGen_Wasm::MdFlushDenormals()
 {
 	CSymbol scratch(SYM_REGISTER128, SCRATCH_REGISTER, 0);

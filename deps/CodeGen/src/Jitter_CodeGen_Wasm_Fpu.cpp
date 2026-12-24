@@ -82,12 +82,91 @@ void CCodeGen_Wasm::Emit_Fpu_Arithmetic(const STATEMENT& statement)
 		m_functionStream.Write8(OP32);
 	}
 
-	FlushDenormal();
+	if(IsTruncating())
+	{
+		FixTruncated(src1, src2, OP64 == Wasm::INST_F64_DIV);
+	}
+	else
+	{
+		FlushDenormal();
+	}
 
 	CommitSymbol(dst);
 }
 
 //Replaces the value at the top of the stack with a zero of the same sign if it's a denormal
+//Flushes denormals, and fixes results that are too large. Truncating never makes an
+//infinity from finite operands, but the largest number. Only a division by zero does.
+void CCodeGen_Wasm::FixTruncated(CSymbol* src1, CSymbol* src2, bool isDivision)
+{
+	CSymbol scratch(SYM_FP_REGISTER32, SCRATCH_REGISTER, 0);
+
+	const auto pushFloat =
+	    [this](uint32 value) {
+		    m_functionStream.Write8(Wasm::INST_F32_CONST);
+		    m_functionStream.Write32(value);
+	    };
+	const auto pushInteger =
+	    [this](uint32 value) {
+		    m_functionStream.Write8(Wasm::INST_I32_CONST);
+		    CWasmModuleBuilder::WriteSLeb128(m_functionStream, static_cast<int32>(value));
+	    };
+
+	//A single check, for an exponent of 0 or 255
+	m_functionStream.Write8(Wasm::INST_LOCAL_TEE);
+	CWasmModuleBuilder::WriteULeb128(m_functionStream, GetLocalIndex(&scratch));
+	m_functionStream.Write8(Wasm::INST_I32_REINTERPRET_F32);
+	pushInteger(0x7F800000);
+	m_functionStream.Write8(Wasm::INST_I32_AND);
+	pushInteger(0x00800000);
+	m_functionStream.Write8(Wasm::INST_I32_SUB);
+	pushInteger(0x7F000000);
+	m_functionStream.Write8(Wasm::INST_I32_GE_U);
+
+	m_functionStream.Write8(Wasm::INST_IF);
+	m_functionStream.Write8(Wasm::BLOCK_TYPE_VOID);
+	{
+		PushLocal(&scratch);
+		FlushDenormal();
+		PullLocal(&scratch);
+
+		//The largest number comes right before infinity: subtract 1 if it applies
+		PushLocal(&scratch);
+		m_functionStream.Write8(Wasm::INST_I32_REINTERPRET_F32);
+
+		PushLocal(&scratch);
+		m_functionStream.Write8(Wasm::INST_F32_ABS);
+		pushFloat(0x7F800000);
+		m_functionStream.Write8(Wasm::INST_F32_EQ);
+
+		for(auto source : {src1, src2})
+		{
+			PrepareSymbolUse(source);
+			m_functionStream.Write8(Wasm::INST_F32_ABS);
+			pushFloat(0x7F800000);
+			m_functionStream.Write8(Wasm::INST_F32_LT);
+			m_functionStream.Write8(Wasm::INST_I32_AND);
+		}
+
+		if(isDivision)
+		{
+			//Denormals are zeros
+			pushFloat(0x007FFFFF);
+			PrepareSymbolUse(src2);
+			m_functionStream.Write8(Wasm::INST_F32_ABS);
+			m_functionStream.Write8(Wasm::INST_F32_LT);
+			m_functionStream.Write8(Wasm::INST_I32_AND);
+		}
+
+		m_functionStream.Write8(Wasm::INST_I32_SUB);
+		m_functionStream.Write8(Wasm::INST_F32_REINTERPRET_I32);
+		PullLocal(&scratch);
+	}
+	m_functionStream.Write8(Wasm::INST_END);
+
+	PushLocal(&scratch);
+}
+
 void CCodeGen_Wasm::FlushDenormal()
 {
 	CSymbol scratch(SYM_FP_REGISTER32, SCRATCH_REGISTER, 0);

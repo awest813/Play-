@@ -44,6 +44,16 @@
 #include <sys/mman.h>
 #include <pthread.h>
 #elif defined(MEMFUNC_USE_WASM)
+#include <atomic>
+
+//Unlike a pthread_t, never used again after the thread is gone
+static uint32 GetCurrentThreadId()
+{
+	static std::atomic<uint32> nextId = 1;
+	static thread_local uint32 id = nextId++;
+	return id;
+}
+
 EM_JS_DEPS(WasmMemoryFunction, "$addFunction,$removeFunction,$wasmTable");
 EM_JS(int, WasmCreateFunction, (emscripten::EM_VAL moduleHandle, uint32* linkSlots),
 {
@@ -130,7 +140,7 @@ CMemoryFunction::CMemoryFunction(const void* code, size_t size)
 	pthread_jit_write_protect_np(true);
 #endif
 #elif defined(MEMFUNC_USE_WASM)
-	m_wasmModule = emscripten::val::take_ownership(WasmCreateModule(reinterpret_cast<uintptr_t>(code), size));
+	m_wasmModule = WasmCreateModule(reinterpret_cast<uintptr_t>(code), size);
 	m_size = size;
 	CreateWasmFunction();
 #endif
@@ -167,13 +177,19 @@ void CMemoryFunction::Reset()
 #elif defined(MEMFUNC_USE_MMAP)
 		munmap(m_code, m_size);
 #elif defined(MEMFUNC_USE_WASM)
-		WasmDeleteFunction(reinterpret_cast<int>(m_code));
+		//On another thread, these numbers belong to something else. The function
+		//can't be freed from here: its owner should do that before it ends.
+		if(m_threadId == GetCurrentThreadId())
+		{
+			WasmDeleteFunction(reinterpret_cast<int>(m_code));
+			emscripten::internal::_emval_decref(m_wasmModule);
+		}
 #endif
 	}
 	m_code = nullptr;
 	m_size = 0;
 #if defined(MEMFUNC_USE_WASM)
-	m_wasmModule = emscripten::val();
+	m_wasmModule = nullptr;
 	m_linkSlots.reset();
 #endif
 }
@@ -190,6 +206,7 @@ CMemoryFunction& CMemoryFunction::operator =(CMemoryFunction&& rhs)
 	std::swap(m_size, rhs.m_size);
 #if defined(MEMFUNC_USE_WASM)
 	std::swap(m_wasmModule, rhs.m_wasmModule);
+	std::swap(m_threadId, rhs.m_threadId);
 	std::swap(m_linkSlots, rhs.m_linkSlots);
 #endif
 	return (*this);
@@ -237,7 +254,8 @@ void CMemoryFunction::EndModify()
 void CMemoryFunction::CreateWasmFunction()
 {
 	m_linkSlots = std::make_unique<uint32[]>(MAX_LINK_SLOTS);
-	m_code = reinterpret_cast<void*>(WasmCreateFunction(m_wasmModule.as_handle(), m_linkSlots.get()));
+	m_threadId = GetCurrentThreadId();
+	m_code = reinterpret_cast<void*>(WasmCreateFunction(m_wasmModule, m_linkSlots.get()));
 }
 
 void CMemoryFunction::SetLinkSlot(uint32 slot, uintptr_t function)
@@ -251,6 +269,8 @@ CMemoryFunction CMemoryFunction::CreateInstance()
 {
 #if defined(MEMFUNC_USE_WASM)
 	CMemoryFunction result;
+	assert(m_threadId == GetCurrentThreadId());
+	emscripten::internal::_emval_incref(m_wasmModule);
 	result.m_wasmModule = m_wasmModule;
 	result.m_size = m_size;
 	result.CreateWasmFunction();

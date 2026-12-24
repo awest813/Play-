@@ -116,6 +116,9 @@ namespace Jitter
 		bool IsTruncating() const;
 		bool IsVectorTruncating() const;
 		void DemoteTruncated();
+		void FixTruncated(CSymbol*, CSymbol*, bool);
+		void MdFixOverflow(CSymbol*, CSymbol*, bool);
+		static bool IsCallResultUsed(const StatementList&, StatementList::const_iterator);
 		void MdDemoteTruncated();
 		void MdPushHighHalf(CSymbol*);
 

@@ -74,6 +74,14 @@ void CCall64Test::Compile(Jitter::CJitter& jitter)
 			jitter.Call(reinterpret_cast<void*>(&CCall64Test_AddMul64_2), 3, Jitter::CJitter::RETURN_VALUE_64);
 			jitter.PullRel64(offsetof(CONTEXT, result3));
 		}
+
+		//Value that isn't used
+		{
+			jitter.PushRel64(offsetof(CONTEXT, value0));
+			jitter.PushRel64(offsetof(CONTEXT, value1));
+			jitter.Call(reinterpret_cast<void*>(&CCall64Test_Add64), 2, Jitter::CJitter::RETURN_VALUE_64);
+			jitter.PullTop();
+		}
 	}
 	jitter.End();
 
