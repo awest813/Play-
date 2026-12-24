@@ -57,7 +57,7 @@ void CLleBiosProvider::Activate()
 	m_iop.SetRomExecution(true);
 	m_ee.SetConsoleHardware(m_sifLink.get(), m_cdvdDrive.get());
 	m_iop.SetConsoleHardware(m_sifLink.get(), m_cdvdDrive.get());
-	auto writeConsole = [this](uint8 value) { WriteConsole(value); };
+	auto writeConsole = [this](uint8 value) { WriteConsoleCharacter(value); };
 	m_ee.SetConsoleOutput(writeConsole);
 	m_iop.SetConsoleOutput(writeConsole);
 	SetupDrive();
@@ -108,7 +108,7 @@ void CLleBiosProvider::SetupDrive()
 	drive->SetNvram(driveNvram, path);
 }
 
-void CLleBiosProvider::WriteConsole(uint8 value)
+void CLleBiosProvider::WriteConsoleCharacter(uint8 value)
 {
 	if(m_programOutput)
 	{

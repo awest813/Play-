@@ -56,7 +56,7 @@ namespace Play
 		std::string GetStateIdentity() const override;
 
 	private:
-		void WriteConsole(uint8);
+		void WriteConsoleCharacter(uint8);
 		void SetupDrive();
 
 		Ee::CSubSystem& m_ee;

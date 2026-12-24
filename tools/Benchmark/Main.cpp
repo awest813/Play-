@@ -91,9 +91,9 @@ namespace
 			for(const auto& press : m_presses)
 			{
 				if((m_frame != press.frame) && (m_frame != (press.frame + BUTTON_PRESS_FRAMES))) continue;
-				for(auto interface : m_interfaces)
+				for(auto padInterface : m_interfaces)
 				{
-					interface->SetButtonState(0, press.button, m_frame == press.frame, ram);
+					padInterface->SetButtonState(0, press.button, m_frame == press.frame, ram);
 				}
 			}
 		}
