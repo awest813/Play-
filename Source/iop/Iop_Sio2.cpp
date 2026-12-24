@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <vector>
@@ -18,6 +19,9 @@
 #define STATE_REGS_XML ("sio2/regs.xml")
 #define STATE_REGS_CURRENTREGINDEX ("CurrentRegIndex")
 #define STATE_REGS_STAT6C ("Stat6C")
+#define STATE_REGS_CTRL ("Ctrl")
+#define STATE_REGS_INTRSTAT ("IntrStat")
+#define STATE_REGS_RESULTSREADY ("ResultsReady")
 
 using namespace Iop;
 
@@ -59,13 +63,17 @@ void CSio2::Reset()
 	memset(m_ctrl1, 0, sizeof(m_ctrl1));
 	memset(m_ctrl2, 0, sizeof(m_ctrl2));
 	m_stat6C = 0;
+	m_ctrl = 0;
+	m_intrStat = 0;
+	m_resultsReady = false;
 	memset(&m_padState, 0, sizeof(m_padState));
 	for(auto& pressures : m_buttonPressure)
 		pressures.fill(0xFF);
 	for(auto& padInfo : m_padState)
 	{
 		padInfo.buttonState = 0xFFFF;
-		padInfo.mode = ID_ANALOG;
+		//Real controllers start without their sticks
+		padInfo.mode = m_hardwareMode ? ID_DIGITAL : ID_ANALOG;
 		padInfo.pollMask[0] = 0xFF;
 		padInfo.pollMask[1] = 0xFF;
 		padInfo.pollMask[2] = 0x03;
@@ -90,6 +98,12 @@ void CSio2::LoadState(Framework::CZipArchiveReader& archive)
 		CRegisterStateFile registerFile(*archive.BeginReadFile(STATE_REGS_XML));
 		m_currentRegIndex = registerFile.GetRegister32(STATE_REGS_CURRENTREGINDEX);
 		m_stat6C = registerFile.GetRegister32(STATE_REGS_STAT6C);
+		if(m_hardwareMode)
+		{
+			m_ctrl = registerFile.GetRegister32(STATE_REGS_CTRL);
+			m_intrStat = registerFile.GetRegister32(STATE_REGS_INTRSTAT);
+			m_resultsReady = registerFile.GetRegister32(STATE_REGS_RESULTSREADY) != 0;
+		}
 	}
 
 	archive.BeginReadFile(STATE_REGS)->Read(&m_regs, sizeof(m_regs));
@@ -110,6 +124,12 @@ void CSio2::SaveState(Framework::CZipArchiveWriter& archive)
 		auto registerFile = std::make_unique<CRegisterStateFile>(STATE_REGS_XML);
 		registerFile->SetRegister32(STATE_REGS_CURRENTREGINDEX, m_currentRegIndex);
 		registerFile->SetRegister32(STATE_REGS_STAT6C, m_stat6C);
+		if(m_hardwareMode)
+		{
+			registerFile->SetRegister32(STATE_REGS_CTRL, m_ctrl);
+			registerFile->SetRegister32(STATE_REGS_INTRSTAT, m_intrStat);
+			registerFile->SetRegister32(STATE_REGS_RESULTSREADY, m_resultsReady ? 1 : 0);
+		}
 		archive.InsertFile(std::move(registerFile));
 	}
 
@@ -166,8 +186,141 @@ void CSio2::SetAxisState(unsigned int padNumber, PS2::CControllerInfo::BUTTON ax
 	padState.analogStickState[axisIndex[axis]] = axisValue;
 }
 
+void CSio2::SetHardwareMode(bool enabled, std::function<void()> onStart)
+{
+	if(m_hardwareMode != enabled)
+	{
+		m_hardwareMode = enabled;
+		Reset();
+	}
+	m_onStart = std::move(onStart);
+}
+
+uint32 CSio2::ReadHardwareRegister(uint32 address)
+{
+	if((address >= REG_BASE) && (address <= REG_BASE_END))
+	{
+		return m_regs[(address - REG_BASE) / 4];
+	}
+	if((address >= REG_PORT0_CTRL1) && (address <= REG_PORT3_CTRL2))
+	{
+		unsigned int portId = (address - REG_PORT0_CTRL1) / 8;
+		return (address & 4) ? m_ctrl2[portId] : m_ctrl1[portId];
+	}
+	switch(address)
+	{
+	case REG_DATA_IN:
+	{
+		if(m_outputBuffer.empty()) return 0;
+		uint8 value = m_outputBuffer.front();
+		m_outputBuffer.pop_front();
+		return value;
+	}
+	case REG_CTRL:
+		//A transfer is over as soon as it starts
+		return m_ctrl & ~CTRL_START;
+	case REG_STAT6C:
+		return m_stat6C;
+	case REG_STAT70:
+		return STAT70_VALUE;
+	case REG_INTR_STAT:
+		return m_intrStat;
+	default:
+		return 0;
+	}
+}
+
+void CSio2::WriteHardwareRegister(uint32 address, uint32 value)
+{
+	if((address >= REG_BASE) && (address <= REG_BASE_END))
+	{
+		m_regs[(address - REG_BASE) / 4] = value;
+		return;
+	}
+	if((address >= REG_PORT0_CTRL1) && (address <= REG_PORT3_CTRL2))
+	{
+		unsigned int portId = (address - REG_PORT0_CTRL1) / 8;
+		((address & 4) ? m_ctrl2[portId] : m_ctrl1[portId]) = value;
+		return;
+	}
+	switch(address)
+	{
+	case REG_DATA_OUT:
+		m_inputBuffer.push_back(static_cast<uint8>(value));
+		ProcessHardwareCommand();
+		break;
+	case REG_CTRL:
+		//The reset bits clear themselves: programs start a transfer by writing back what they read
+		m_ctrl = value & ~CTRL_RESET;
+		if(value & CTRL_RESET)
+		{
+			m_currentRegIndex = 0;
+			m_stat6C = 0;
+			m_inputBuffer.clear();
+			m_outputBuffer.clear();
+			m_resultsReady = false;
+		}
+		if(value & CTRL_START)
+		{
+			m_resultsReady = true;
+			if(m_stat6C == 0) m_stat6C = STAT_NO_DEVICE;
+			m_intrStat |= 1;
+			m_intc.AssertLine(CIntc::LINE_SIO2);
+			if(m_onStart) m_onStart();
+		}
+		break;
+	case REG_INTR_STAT:
+		m_intrStat &= ~value;
+		break;
+	}
+}
+
+void CSio2::ProcessHardwareCommand()
+{
+	enum DEVICE
+	{
+		DEVICE_CONTROLLER = 0x01,
+	};
+
+	if(m_currentRegIndex >= MAX_REGS) return;
+	uint32 currentReg = m_regs[m_currentRegIndex];
+	unsigned int portId = currentReg & 0x03;
+	uint32 srcSize = (currentReg >> 8) & 0x1FF;
+	uint32 dstSize = (currentReg >> 18) & 0x1FF;
+	if((currentReg == 0) || (m_inputBuffer.size() < srcSize)) return;
+
+	size_t outputOffset = m_outputBuffer.size();
+	bool answered = false;
+	if((srcSize >= 2) && (m_inputBuffer[0] == DEVICE_CONTROLLER) && (portId < MAX_PADS))
+	{
+		uint8 command = m_inputBuffer[1];
+		const auto& padState = m_padState[portId];
+		//These only work after command 0x43
+		bool configOnly = (command == 0x40) || (command == 0x41) || ((command >= 0x44) && (command <= 0x4F));
+		if(!configOnly || padState.configMode)
+		{
+			//Answer in full, then keep what the program asked for
+			uint32 fullSize = 9;
+			if((command == 0x42) || (command == 0x43))
+			{
+				fullSize = (padState.configMode || (padState.mode == ID_ANALOG)) ? 9 : ((padState.mode == ID_DIGITAL) ? 5 : 21);
+			}
+			m_inputBuffer.resize(std::max<size_t>(m_inputBuffer.size(), 9), 0);
+			m_outputBuffer.resize(outputOffset + fullSize, 0x00);
+			ProcessController(portId, outputOffset, fullSize, srcSize);
+			answered = true;
+		}
+	}
+	m_outputBuffer.resize(outputOffset + dstSize, 0xFF);
+	m_stat6C = answered ? STAT_ANSWERED : STAT_NO_DEVICE;
+	m_inputBuffer.clear();
+	m_currentRegIndex++;
+}
+
 uint32 CSio2::ReadRegister(uint32 address)
 {
+	if(m_hardwareMode) return ReadHardwareRegister(address);
+
 	uint32 value = 0;
 	switch(address)
 	{
@@ -187,6 +340,12 @@ uint32 CSio2::ReadRegister(uint32 address)
 
 void CSio2::WriteRegister(uint32 address, uint32 value)
 {
+	if(m_hardwareMode)
+	{
+		WriteHardwareRegister(address, value);
+		return;
+	}
+
 	if(address >= REG_BASE && address <= REG_BASE_END)
 	{
 		m_regs[(address - REG_BASE) / 4] = value;
@@ -237,6 +396,19 @@ void CSio2::WriteRegister(uint32 address, uint32 value)
 
 uint32 CSio2::ReceiveDmaIn(uint8* buffer, uint32 blockSize, uint32 blockAmount, uint32 direction)
 {
+	if(m_hardwareMode)
+	{
+		//One block for each command, whatever its size
+		for(uint32 i = 0; i < blockAmount; i++)
+		{
+			m_inputBuffer.assign(buffer, buffer + blockSize);
+			ProcessHardwareCommand();
+			m_inputBuffer.clear();
+			buffer += blockSize;
+		}
+		return blockAmount;
+	}
+
 	assert(m_currentRegIndex == 0);
 	for(uint32 i = 0; i < blockAmount; i++)
 	{
@@ -250,6 +422,27 @@ uint32 CSio2::ReceiveDmaIn(uint8* buffer, uint32 blockSize, uint32 blockAmount, 
 
 uint32 CSio2::ReceiveDmaOut(uint8* buffer, uint32 blockSize, uint32 blockAmount, uint32 direction)
 {
+	if(m_hardwareMode)
+	{
+		//Wait for the transfer to start
+		if(!m_resultsReady) return 0;
+		//Commands whose answers were read through the data register come first
+		uint32 firstReg = m_currentRegIndex - std::min<uint32>(m_currentRegIndex, blockAmount);
+		for(uint32 i = 0; i < blockAmount; i++)
+		{
+			uint32 reg = firstReg + i;
+			uint32 dstSize = (reg < MAX_REGS) ? ((m_regs[reg] >> 18) & 0x1FF) : 0;
+			for(uint32 j = 0; (j < dstSize) && !m_outputBuffer.empty(); j++)
+			{
+				uint8 value = m_outputBuffer.front();
+				m_outputBuffer.pop_front();
+				if(j < blockSize) buffer[j] = value;
+			}
+			buffer += blockSize;
+		}
+		return blockAmount;
+	}
+
 	assert(m_currentRegIndex == blockAmount);
 	for(uint32 i = 0; i < blockAmount; i++)
 	{

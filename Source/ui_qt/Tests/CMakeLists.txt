@@ -22,6 +22,7 @@ add_executable(PlayQtTests
 	TestApp.h
 )
 target_link_libraries(PlayQtTests play_qt doctest Qt::Test)
+target_include_directories(PlayQtTests PRIVATE ../../../tools/UnitTests)
 target_compile_definitions(PlayQtTests PRIVATE PLAY_TEST_BENCH_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/bench")
 
 add_test(NAME PlayQtTests COMMAND PlayQtTests)

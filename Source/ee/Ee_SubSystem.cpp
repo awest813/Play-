@@ -1,4 +1,5 @@
 #include "Ee_SubSystem.h"
+#include "../iop/Iop_CdvdDrive.h"
 #include "EeExecutor.h"
 #include "Ee_LleBios.h"
 #include "VuExecutor.h"
@@ -33,6 +34,7 @@ CSubSystem::CSubSystem(uint8* iopRam, CIopBios& iopBios)
     , m_extRom(static_cast<uint8*>(calloc(Ee::CLleBios::EXTROM_SIZE, 1)))
     , m_spr(reinterpret_cast<uint8*>(framework_aligned_alloc(PS2::EE_SPR_SIZE, 0x10)))
     , m_fakeIopRam(new uint8[FAKE_IOP_RAM_SIZE])
+    , m_iopRam(iopRam)
     , m_vuMem0(reinterpret_cast<uint8*>(framework_aligned_alloc(PS2::VUMEM0SIZE, 0x10)))
     , m_microMem0(new uint8[PS2::MICROMEM0SIZE])
     , m_vuMem1(reinterpret_cast<uint8*>(framework_aligned_alloc(PS2::VUMEM1SIZE, 0x10)))
@@ -86,7 +88,6 @@ CSubSystem::CSubSystem(uint8* iopRam, CIopBios& iopBios)
 		m_EE.m_pMemoryMap->InsertReadMap(PS2::MICROMEM1ADDR, PS2::MICROMEM1ADDR + PS2::MICROMEM1SIZE - 1, m_microMem1, 0x05);
 		m_EE.m_pMemoryMap->InsertReadMap(PS2::VUMEM1ADDR, PS2::VUMEM1ADDR + PS2::VUMEM1SIZE - 1, m_vuMem1, 0x06);
 		m_EE.m_pMemoryMap->InsertReadMap(0x12000000, 0x12FFFFFF, std::bind(&CSubSystem::IOPortReadHandler, this, PLACEHOLDER_1), 0x07);
-		m_EE.m_pMemoryMap->InsertReadMap(0x1C000000, 0x1C001000, m_fakeIopRam, 0x08);
 		m_EE.m_pMemoryMap->InsertReadMap(PS2::EE_BIOS_ADDR, PS2::EE_BIOS_ADDR + PS2::EE_BIOS_SIZE - 1, m_bios, 0x09);
 		m_EE.m_pMemoryMap->InsertReadMap(Ee::CLleBios::EXTROM_ADDR, Ee::CLleBios::EXTROM_ADDR + Ee::CLleBios::EXTROM_SIZE - 1, m_extRom, 0x0A);
 
@@ -104,6 +105,8 @@ CSubSystem::CSubSystem(uint8* iopRam, CIopBios& iopBios)
 		m_EE.m_pMemoryMap->InsertInstructionMap(0x00000000, PS2::EE_RAM_SIZE - 1, m_ram, 0x00);
 		m_EE.m_pMemoryMap->InsertInstructionMap(PS2::EE_BIOS_ADDR, PS2::EE_BIOS_ADDR + PS2::EE_BIOS_SIZE - 1, m_bios, 0x01);
 		m_EE.m_pMemoryMap->InsertInstructionMap(Ee::CLleBios::EXTROM_ADDR, Ee::CLleBios::EXTROM_ADDR + Ee::CLleBios::EXTROM_SIZE - 1, m_extRom, 0x02);
+
+		SetupIopWindows();
 
 		m_EE.m_pArch = &m_EEArch;
 		m_EE.m_pCOP[0] = &m_COP_SCU;
@@ -198,6 +201,46 @@ void CSubSystem::SetKernel(Ee::CBiosBase* kernel)
 	m_kernel = kernel;
 }
 
+void CSubSystem::SetConsoleHardware(CSifLink* sifLink, Iop::CCdvdDrive* cdvdDrive)
+{
+	m_sifLink = sifLink;
+	m_cdvdDrive = cdvdDrive;
+	m_dmac.SetSifLinkMode(sifLink != nullptr);
+	m_EEArch.SetImportStubsTrapped(sifLink == nullptr);
+	SetupIopWindows();
+}
+
+void CSubSystem::SetupIopWindows()
+{
+	//The console lets the EE reach all of the IOP's memory and devices. The HLE BIOS only
+	//has a few made-up structures there, for games that look for them.
+	m_EE.m_pMemoryMap->RemoveReadMap(IOP_RAM_WINDOW);
+	m_EE.m_pMemoryMap->RemoveWriteMap(IOP_RAM_WINDOW);
+	m_EE.m_pMemoryMap->RemoveReadMap(Iop::CCdvdDrive::REGS_START);
+	m_EE.m_pMemoryMap->RemoveWriteMap(Iop::CCdvdDrive::REGS_START);
+	if(m_sifLink)
+	{
+		m_EE.m_pMemoryMap->InsertReadMap(IOP_RAM_WINDOW, IOP_RAM_WINDOW + PS2::IOP_RAM_SIZE - 1, m_iopRam, 0x08);
+		m_EE.m_pMemoryMap->InsertWriteMap(IOP_RAM_WINDOW, IOP_RAM_WINDOW + PS2::IOP_RAM_SIZE - 1, m_iopRam, 0x08);
+		//The console's menu reads the disc type straight from the drive
+		m_EE.m_pMemoryMap->InsertReadMap(
+		    Iop::CCdvdDrive::REGS_START, Iop::CCdvdDrive::REGS_END,
+		    [this](uint32 address, uint32) { return m_cdvdDrive->ReadRegister(address); }, 0x09);
+		m_EE.m_pMemoryMap->InsertWriteMap(
+		    Iop::CCdvdDrive::REGS_START, Iop::CCdvdDrive::REGS_END,
+		    [this](uint32 address, uint32 value) { m_cdvdDrive->WriteRegister(address, value); return 0; }, 0x09);
+	}
+	else
+	{
+		m_EE.m_pMemoryMap->InsertReadMap(IOP_RAM_WINDOW, IOP_RAM_WINDOW + FAKE_IOP_RAM_SIZE - 1, m_fakeIopRam, 0x08);
+	}
+}
+
+void CSubSystem::SetConsoleOutput(std::function<void(uint8)> output)
+{
+	m_consoleOutput = std::move(output);
+}
+
 void CSubSystem::SetVpu0(std::shared_ptr<CVpu> newVpu0)
 {
 	m_vpu0 = newVpu0;
@@ -250,6 +293,10 @@ void CSubSystem::Reset(uint32 ramSize)
 
 	m_statusRegisterCheckers.clear();
 	m_isIdle = false;
+
+	m_mchRicm = 0;
+	m_mchDrd = 0;
+	m_mchChipsFound = 0;
 }
 
 int CSubSystem::ExecuteCpu(int quota)
@@ -438,6 +485,50 @@ void CSubSystem::SetupEePageTable()
 	m_EE.MapPages(0x80000000, PS2::EE_RAM_SIZE, m_ram);
 }
 
+uint32 CSubSystem::ReadMemoryControl()
+{
+	//The registers of the memory chips, read over the controller's serial
+	//link. A console BIOS sizes its memory with them, and stops if nothing answers.
+	enum MEMORY_REGISTER
+	{
+		REGISTER_INIT = 0x21,
+		REGISTER_CONFIG_A = 0x23,
+		REGISTER_CONFIG_B = 0x24,
+		REGISTER_DEVICE_ID = 0x40,
+	};
+	static const uint32 chipCount = 2;
+
+	bool isRead = ((m_mchRicm >> 6) & 0xF) == 0;
+	if(!isRead) return 0;
+	switch((m_mchRicm >> 16) & 0xFFF)
+	{
+	case REGISTER_INIT:
+		//Each chip answers once, in turn
+		if(m_mchChipsFound >= chipCount) return 0;
+		m_mchChipsFound++;
+		return 0x1F;
+	case REGISTER_CONFIG_A:
+		return 0x0D0D;
+	case REGISTER_CONFIG_B:
+		return 0x0090;
+	case REGISTER_DEVICE_ID:
+		return m_mchRicm & 0x1F;
+	default:
+		return 0;
+	}
+}
+
+void CSubSystem::WriteMemoryControl(uint32 value)
+{
+	bool isInitWrite = (((value >> 16) & 0xFFF) == 0x21) && (((value >> 6) & 0xF) == 1);
+	if(isInitWrite && !(m_mchDrd & 0x80))
+	{
+		m_mchChipsFound = 0;
+	}
+	//The top bit says the link is busy; commands finish at once
+	m_mchRicm = value & 0x7FFFFFFF;
+}
+
 uint32 CSubSystem::IOPortReadHandler(uint32 nAddress)
 {
 	uint32 nReturn = 0;
@@ -472,6 +563,23 @@ uint32 CSubSystem::IOPortReadHandler(uint32 nAddress)
 	else if(nAddress >= 0x1000F520 && nAddress <= 0x1000F59C)
 	{
 		nReturn = m_dmac.GetRegister(nAddress);
+	}
+	else if(nAddress >= CSifLink::EE_REGS_START && nAddress <= CSifLink::EE_REGS_END)
+	{
+		if(m_sifLink) nReturn = m_sifLink->ReadEeRegister(nAddress);
+	}
+	else if(nAddress == SIO_LSR)
+	{
+		//Nothing left to send
+		nReturn = 0;
+	}
+	else if(nAddress == MCH_RICM)
+	{
+		nReturn = 0;
+	}
+	else if(nAddress == MCH_DRD)
+	{
+		nReturn = ReadMemoryControl();
 	}
 	else if(nAddress >= CVpu::EE_ADDR_VU1AREA_START && nAddress <= CVpu::EE_ADDR_VU1AREA_END)
 	{
@@ -572,10 +680,29 @@ uint32 CSubSystem::IOPortWriteHandler(uint32 nAddress, uint32 nData)
 	{
 		m_intc.SetRegister(nAddress, nData);
 	}
-	else if(nAddress == 0x1000F180)
+	else if(nAddress == SIO_TXFIFO)
 	{
 		//stdout data
-		m_iopBios.GetIoman()->Write(Iop::CIoman::FID_STDOUT, 1, &nData);
+		if(m_consoleOutput)
+		{
+			m_consoleOutput(static_cast<uint8>(nData));
+		}
+		else
+		{
+			m_iopBios.GetIoman()->Write(Iop::CIoman::FID_STDOUT, 1, &nData);
+		}
+	}
+	else if(nAddress >= CSifLink::EE_REGS_START && nAddress <= CSifLink::EE_REGS_END)
+	{
+		if(m_sifLink) m_sifLink->WriteEeRegister(nAddress, nData);
+	}
+	else if(nAddress == MCH_RICM)
+	{
+		WriteMemoryControl(nData);
+	}
+	else if(nAddress == MCH_DRD)
+	{
+		m_mchDrd = nData;
 	}
 	else if(nAddress >= 0x1000F520 && nAddress <= 0x1000F59C)
 	{

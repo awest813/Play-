@@ -5,6 +5,7 @@
 #include "../PadInterface.h"
 #include <deque>
 #include <array>
+#include <functional>
 
 namespace Iop
 {
@@ -21,6 +22,12 @@ namespace Iop
 		virtual ~CSio2() = default;
 
 		void Reset();
+
+		//With a console BIOS, which drives the ports itself: the queue only
+		//completes once started, the status registers say what answered, and
+		//only controllers do. onStart is called when a transfer's results
+		//are ready for DMA channel 12.
+		void SetHardwareMode(bool, std::function<void()> onStart);
 
 		void LoadState(Framework::CZipArchiveReader&);
 		void SaveState(Framework::CZipArchiveWriter&);
@@ -59,6 +66,9 @@ namespace Iop
 
 			REG_CTRL = 0x1F808268,
 			REG_STAT6C = 0x1F80826C,
+			REG_STAT70 = 0x1F808270,
+			REG_STAT74 = 0x1F808274,
+			REG_INTR_STAT = 0x1F808280,
 		};
 
 		enum
@@ -81,6 +91,19 @@ namespace Iop
 
 		typedef std::deque<uint8> ByteBufferType;
 
+		enum HARDWARE_VALUES : uint32
+		{
+			CTRL_START = 0x00000001,
+			CTRL_RESET = 0x0000000C,
+			STAT_ANSWERED = 0x00001100,
+			STAT_NO_DEVICE = 0x0001D100,
+			STAT70_VALUE = 0x0000000F,
+		};
+
+		uint32 ReadHardwareRegister(uint32);
+		void WriteHardwareRegister(uint32, uint32);
+		void ProcessHardwareCommand();
+
 		void ProcessCommand();
 		void ProcessController(unsigned int, size_t, uint32, uint32);
 		void ProcessMultitap(unsigned int, size_t, uint32, uint32);
@@ -96,6 +119,11 @@ namespace Iop
 		uint32 m_ctrl1[MAX_PORTS];
 		uint32 m_ctrl2[MAX_PORTS];
 		uint32 m_stat6C;
+		bool m_hardwareMode = false;
+		std::function<void()> m_onStart;
+		uint32 m_ctrl = 0;
+		uint32 m_intrStat = 0;
+		bool m_resultsReady = false;
 		ByteBufferType m_inputBuffer;
 		ByteBufferType m_outputBuffer;
 

@@ -6,6 +6,7 @@
 #include "DMAC.h"
 #include "GIF.h"
 #include "SIF.h"
+#include "SifLink.h"
 #include "Vpu.h"
 #include "IPU.h"
 #include "INTC.h"
@@ -18,6 +19,11 @@
 #include "../gs/GSHandler.h"
 
 #include "signal/Signal.h"
+
+namespace Iop
+{
+	class CCdvdDrive;
+}
 
 namespace Ee
 {
@@ -48,6 +54,7 @@ namespace Ee
 		uint8* m_extRom = nullptr;
 		uint8* m_spr = nullptr;
 		uint8* m_fakeIopRam = nullptr;
+		uint8* m_iopRam = nullptr;
 
 		uint8* m_vuMem0 = nullptr;
 		uint8* m_microMem0 = nullptr;
@@ -76,6 +83,11 @@ namespace Ee
 		Ee::CBiosBase* m_kernel = nullptr;
 		//Changes the BIOS the EE runs. Takes effect at the next reset.
 		void SetKernel(Ee::CBiosBase*);
+		//The SIF link and disc drive a console BIOS uses, or null with the HLE BIOS.
+		void SetConsoleHardware(CSifLink*, Iop::CCdvdDrive*);
+		//Gets each character printed to the EE's debug port. Without one,
+		//they go to the HLE BIOS's standard output.
+		void SetConsoleOutput(std::function<void(uint8)>);
 		CIopBios& m_iopBios;
 
 		void* operator new(size_t allocSize)
@@ -89,6 +101,26 @@ namespace Ee
 		}
 
 	private:
+		enum : uint32
+		{
+			SIO_LSR = 0x1000F130,
+			SIO_TXFIFO = 0x1000F180,
+			MCH_RICM = 0x1000F430,
+			MCH_DRD = 0x1000F440,
+			IOP_RAM_WINDOW = 0x1C000000,
+		};
+
+		void SetupIopWindows();
+		uint32 ReadMemoryControl();
+		void WriteMemoryControl(uint32);
+
+		CSifLink* m_sifLink = nullptr;
+		Iop::CCdvdDrive* m_cdvdDrive = nullptr;
+		std::function<void(uint8)> m_consoleOutput;
+		//The memory controller's serial link to the memory chips
+		uint32 m_mchRicm = 0;
+		uint32 m_mchDrd = 0;
+		uint32 m_mchChipsFound = 0;
 		typedef std::map<uint32, uint32> StatusRegisterCheckerMap;
 
 		void SetupEePageTable();

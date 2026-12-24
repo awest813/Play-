@@ -45,6 +45,8 @@ public:
 	Play::CCore::BOOT_RESULT BootDisc(const fs::path&);
 	//The disc image used last
 	Play::CCore::BOOT_RESULT BootLastDisc();
+	//The console's own menu, from the BIOS dump in the settings
+	Play::CCore::BOOT_RESULT BootConsoleBios();
 	Play::CCore::BOOT_RESULT BootArcade(const fs::path& arcadeDefPath);
 	//Boots the last booted program again
 	Play::CCore::BOOT_RESULT Reset();
@@ -92,6 +94,7 @@ private:
 		DISC,
 		ELF,
 		ARCADE,
+		CONSOLE_BIOS,
 	};
 
 	enum

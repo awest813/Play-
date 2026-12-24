@@ -191,6 +191,8 @@ void CBiosImage::LoadCompanions()
 	load(".ROM1", m_rom1);
 	load(".ROM2", m_rom2);
 	load(".EROM", m_erom);
+	load(".NVM", m_nvram);
+	load(".MEC", m_mechaconVersion);
 }
 
 CBiosImage CBiosImage::LoadConfigured()
@@ -268,4 +270,14 @@ const std::vector<uint8>& CBiosImage::GetRom2() const
 const std::vector<uint8>& CBiosImage::GetErom() const
 {
 	return m_erom;
+}
+
+const std::vector<uint8>& CBiosImage::GetNvram() const
+{
+	return m_nvram;
+}
+
+const std::vector<uint8>& CBiosImage::GetMechaconVersion() const
+{
+	return m_mechaconVersion;
 }

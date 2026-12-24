@@ -72,6 +72,10 @@ namespace Play
 		const std::vector<uint8>& GetRom1() const;
 		const std::vector<uint8>& GetRom2() const;
 		const std::vector<uint8>& GetErom() const;
+		//The console's settings memory (.nvm) and its system controller's
+		//version (.mec), which dumping tools save along with the ROMs.
+		const std::vector<uint8>& GetNvram() const;
+		const std::vector<uint8>& GetMechaconVersion() const;
 
 	private:
 		CBiosImage() = default;
@@ -84,5 +88,7 @@ namespace Play
 		std::vector<uint8> m_rom1;
 		std::vector<uint8> m_rom2;
 		std::vector<uint8> m_erom;
+		std::vector<uint8> m_nvram;
+		std::vector<uint8> m_mechaconVersion;
 	};
 }

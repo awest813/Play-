@@ -43,6 +43,7 @@ add_executable(PlayUnitTests
 	ArcadeDefinitionTests.cpp
 	AudioQueueTests.cpp
 	CdvdDriveModelTests.cpp
+	ConsoleHardwareTests.cpp
 	CoreTests.cpp
 	EventSchedulerTests.cpp
 	FpuCompareInputsTests.cpp
@@ -65,6 +66,7 @@ add_executable(PlayUnitTests
 	Ps2FloatTests.cpp
 	SaveStateTests.cpp
 	StateManifestTests.cpp
+	SparseImage.h
 	StringFormatTests.cpp
 	TestEnvironment.h
 	TestMachine.h

@@ -27,11 +27,20 @@ namespace
 	const uint32 MARKER_HANDLER = 0x4;
 	const uint32 MARKER_RETURNED = 0x8;
 	const uint32 MARKER_CAUSE = 0xC;
+	const uint32 MARKER_CODE1 = 0x10; //IOP: what the routine in RAM returned
+	const uint32 MARKER_CODE2 = 0x14; //IOP: once replaced
 
 	const uint32 OP_RFE = 0x42000010;
 
 	const uint32 IOP_EXCEPTION_OFFSET = 0x180; //0xBFC00180
 	const uint32 EE_EXCEPTION_OFFSET = 0x380;  //0xBFC00380
+	const uint32 IOP_RELOAD_OFFSET = 0x400;    //0xBFC00400
+
+	const uint32 RELOADED_CODE = 0x2000;
+	//The EE's kernel window shows this part of its RAM
+	const uint32 KERNEL_WINDOW = 0xFFFF8000;
+	const uint32 KERNEL_WINDOW_RAM = 0x78000;
+	const uint32 KERNEL_WINDOW_VALUE = 0x4321;
 
 	void StoreMarker(CMIPSAssembler& assembler, uint32 offset, uint16 value)
 	{
@@ -58,6 +67,9 @@ namespace
 
 			//IOP (PRId 0x1F)
 			StoreMarker(assembler, MARKER_STARTED, 1);
+			assembler.LI(CMIPS::T9, 0xBFC00000 + IOP_RELOAD_OFFSET);
+			assembler.JALR(CMIPS::T9);
+			assembler.NOP();
 			assembler.SYSCALL();
 			StoreMarker(assembler, MARKER_RETURNED, 3);
 			assembler.MarkLabel(iopLoop);
@@ -69,6 +81,9 @@ namespace
 			assembler.LUI(CMIPS::T0, 0x0040); //BEV
 			assembler.MTC0(CMIPS::T0, CCOP_SCU::STATUS);
 			StoreMarker(assembler, MARKER_STARTED, 1);
+			assembler.ADDIU(CMIPS::T0, CMIPS::R0, KERNEL_WINDOW & 0xFFFF);
+			assembler.ADDIU(CMIPS::T2, CMIPS::R0, KERNEL_WINDOW_VALUE);
+			assembler.SW(CMIPS::T2, 0x10, CMIPS::T0);
 			assembler.SYSCALL();
 			StoreMarker(assembler, MARKER_RETURNED, 3);
 			assembler.MarkLabel(eeLoop);
@@ -99,6 +114,49 @@ namespace
 			assembler.ADDIU(CMIPS::K0, CMIPS::K0, 4);
 			assembler.MTC0(CMIPS::K0, CCOP_SCU::EPC);
 			assembler.ERET();
+		}
+
+		//IOP: runs a routine in RAM, replaces it, flushes the caches the way
+		//the R3000 does (stores while they're cut off from memory), and runs
+		//it again. t1 is uncached RAM.
+		{
+			CMIPSAssembler assembler(code.data() + IOP_RELOAD_OFFSET / 4);
+			uint32 jrRa = 0;
+			CMIPSAssembler(&jrRa).JR(CMIPS::RA);
+			auto storeRoutine = [&](uint16 result) {
+				uint32 setResult = 0;
+				CMIPSAssembler(&setResult).ADDIU(CMIPS::V0, CMIPS::R0, result);
+				assembler.LI(CMIPS::T2, jrRa);
+				assembler.SW(CMIPS::T2, RELOADED_CODE + 0, CMIPS::T1);
+				assembler.LI(CMIPS::T2, setResult);
+				assembler.SW(CMIPS::T2, RELOADED_CODE + 4, CMIPS::T1);
+			};
+			auto callRoutine = [&](uint32 marker) {
+				assembler.LI(CMIPS::T9, 0x80000000 | RELOADED_CODE);
+				assembler.JALR(CMIPS::T9);
+				assembler.NOP();
+				assembler.SW(CMIPS::V0, MARKER_BASE + marker, CMIPS::T1);
+			};
+			assembler.ADDU(CMIPS::S0, CMIPS::RA, CMIPS::R0);
+			storeRoutine(11);
+			callRoutine(MARKER_CODE1);
+			storeRoutine(22);
+			assembler.LI(CMIPS::T3, 0xFFFE0130);
+			assembler.LI(CMIPS::T2, 0x1E984); //Instruction cache
+			assembler.SW(CMIPS::T2, 0, CMIPS::T3);
+			assembler.LUI(CMIPS::T2, 0x0041); //BEV, isolate caches
+			assembler.MTC0(CMIPS::T2, CCOP_SCU::STATUS);
+			assembler.NOP();
+			//Must not reach memory
+			assembler.LUI(CMIPS::T4, 0x8000);
+			assembler.SW(CMIPS::R0, RELOADED_CODE + 0, CMIPS::T4);
+			assembler.SW(CMIPS::R0, RELOADED_CODE + 4, CMIPS::T4);
+			assembler.LUI(CMIPS::T2, 0x0040);
+			assembler.MTC0(CMIPS::T2, CCOP_SCU::STATUS);
+			assembler.NOP();
+			callRoutine(MARKER_CODE2);
+			assembler.JR(CMIPS::S0);
+			assembler.NOP();
 		}
 		return code;
 	}
@@ -166,7 +224,7 @@ namespace
 TEST_CASE("The console BIOS runs from the reset vector on both processors")
 {
 	CLleFixture fixture;
-	fixture.m_vm.SelectBios(true);
+	fixture.m_vm.SelectBios(Play::BIOS_CHOICE::FROM_SETTINGS);
 	CHECK(fixture.m_vm.m_biosProvider->GetStateIdentity().rfind("lle:", 0) == 0);
 	fixture.m_vm.Reset();
 	fixture.m_vm.m_biosProvider->BootDisc();
@@ -179,6 +237,14 @@ TEST_CASE("The console BIOS runs from the reset vector on both processors")
 		CHECK(((fixture.*marker)(MARKER_CAUSE)&0x7C) == (8 << 2)); //Syscall
 	}
 
+	//Code replaced in RAM runs once the caches are flushed
+	CHECK(fixture.IopMarker(MARKER_CODE1) == 11);
+	CHECK(fixture.IopMarker(MARKER_CODE2) == 22);
+
+	uint32 windowValue = 0;
+	memcpy(&windowValue, fixture.m_vm.m_ee->m_ram + KERNEL_WINDOW_RAM + 0x10, 4);
+	CHECK(windowValue == KERNEL_WINDOW_VALUE);
+
 	//Back out of the exception on both processors: EXL clear on the EE, the
 	//IOP's interrupt-enable stack popped (still off, as at reset).
 	CHECK((fixture.m_vm.m_ee->m_EE.m_State.nCOP0[CCOP_SCU::STATUS] & (CMIPS::STATUS_EXL | CMIPS::STATUS_ERL)) == 0);
@@ -188,7 +254,7 @@ TEST_CASE("The console BIOS runs from the reset vector on both processors")
 TEST_CASE("A console BIOS state loads only under the same dump")
 {
 	CLleFixture fixture;
-	fixture.m_vm.SelectBios(true);
+	fixture.m_vm.SelectBios(Play::BIOS_CHOICE::FROM_SETTINGS);
 	fixture.m_vm.Reset();
 	fixture.m_vm.m_biosProvider->BootDisc();
 	REQUIRE(fixture.RunUntilReturned());
@@ -201,7 +267,7 @@ TEST_CASE("A console BIOS state loads only under the same dump")
 	CHECK(fixture.m_vm.LoadStateFromStream(state));
 
 	//The built-in BIOS: refused, and says why.
-	fixture.m_vm.SelectBios(false);
+	fixture.m_vm.SelectBios(Play::BIOS_CHOICE::BUILT_IN);
 	fixture.m_vm.Reset();
 	state.Seek(0, Framework::STREAM_SEEK_SET);
 	CHECK_FALSE(fixture.m_vm.LoadStateFromStream(state));
@@ -213,18 +279,18 @@ TEST_CASE("Program files and the console BIOS setting")
 	CLleFixture fixture;
 
 	//Program files always run with the built-in BIOS.
-	fixture.m_vm.SelectBios(false);
+	fixture.m_vm.SelectBios(Play::BIOS_CHOICE::BUILT_IN);
 	CHECK(fixture.m_vm.m_biosProvider->GetStateIdentity() == "hle");
 
 	//Switching back and forth leaves the built-in BIOS working.
-	fixture.m_vm.SelectBios(true);
+	fixture.m_vm.SelectBios(Play::BIOS_CHOICE::FROM_SETTINGS);
 	CHECK(fixture.m_vm.m_biosProvider->GetStateIdentity() != "hle");
-	fixture.m_vm.SelectBios(false);
+	fixture.m_vm.SelectBios(Play::BIOS_CHOICE::BUILT_IN);
 	fixture.m_vm.Reset();
 	fixture.m_vm.m_biosProvider->BootElf(GetBenchProgramPath("ee_int.elf"));
 	CHECK(fixture.m_vm.m_biosProvider->IsExecutableLoaded());
 
 	//No dump, no console BIOS: the boot fails with the reason.
 	Play::Settings::Set(Play::Settings::BIOS_IMAGE_PATH, GetTestDataPath() / "missing.rom0");
-	CHECK_THROWS(fixture.m_vm.SelectBios(true));
+	CHECK_THROWS(fixture.m_vm.SelectBios(Play::BIOS_CHOICE::FROM_SETTINGS));
 }

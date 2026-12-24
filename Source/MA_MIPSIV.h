@@ -9,6 +9,12 @@ class CMA_MIPSIV : public CMIPSArchitecture
 public:
 	CMA_MIPSIV(MIPS_REGSIZE);
 	virtual ~CMA_MIPSIV() = default;
+
+	//The HLE BIOS links IOP modules by catching ADDIU R0, R0, x, the marker in
+	//each of their import stubs. A console BIOS links them itself: there, the
+	//instruction does nothing, as on the real processor.
+	void SetImportStubsTrapped(bool);
+
 	void CompileInstruction(uint32, CMipsJitter*, CMIPS*, uint32) override;
 	void GetInstructionMnemonic(CMIPS*, uint32, uint32, char*, unsigned int) override;
 	void GetInstructionOperands(CMIPS*, uint32, uint32, char*, unsigned int) override;
@@ -25,6 +31,8 @@ protected:
 	};
 
 	typedef std::function<void()> InstructionFunction;
+
+	bool m_importStubsTrapped = true;
 
 	InstructionFunction m_pOpGeneral[MAX_GENERAL_OPS];
 	InstructionFunction m_pOpSpecial[MAX_SPECIAL_OPS];

@@ -263,6 +263,8 @@ set(COMMON_SRC_FILES
 	ee/PS2OS_Threads.cpp
 	ee/PS2OS_Tlb.cpp
 	ee/SIF.cpp
+	ee/SifLink.cpp
+	ee/SifLink.h
 	ee/SIF.h
 	ee/Timer.cpp
 	ee/Timer.h
@@ -359,6 +361,8 @@ set(COMMON_SRC_FILES
 	iop/CdvdDriveModel.h
 	iop/Iop_Cdvdfsv.cpp
 	iop/Iop_Cdvdfsv.h
+	iop/Iop_CdvdDrive.cpp
+	iop/Iop_CdvdDrive.h
 	iop/Iop_Cdvdman.cpp
 	iop/Iop_Cdvdman.h
 	iop/Iop_Dev9.cpp

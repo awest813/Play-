@@ -5,15 +5,27 @@
 #include "ee/Ee_LleBios.h"
 #include "iop/Iop_SubSystem.h"
 #include "iop/Iop_LleBios.h"
+#include "iop/Iop_CdvdDrive.h"
+#include "ee/SifLink.h"
+#include "AppConfig.h"
+#include "Log.h"
+#include "PathUtils.h"
+#include "StdStreamUtils.h"
+
+#define LOG_NAME ("lle_bios")
 
 using namespace Play;
 
 CLleBiosProvider::CLleBiosProvider(Ee::CSubSystem& ee, Iop::CSubSystem& iop)
     : m_ee(ee)
     , m_iop(iop)
-    , m_eeBios(std::make_unique<Ee::CLleBios>(ee.m_EE, ee.m_bios, ee.m_extRom, ee.m_intc, ee.m_dmac))
+    , m_eeBios(std::make_unique<Ee::CLleBios>(ee.m_EE, ee.m_ram, ee.m_bios, ee.m_extRom, ee.m_intc, ee.m_dmac))
     , m_iopBios(std::make_shared<Iop::CLleBios>(iop.m_cpu, iop.m_intc))
+    , m_sifLink(std::make_unique<CSifLink>(ee.m_dmac, iop.m_dmac))
+    , m_cdvdDrive(std::make_unique<Iop::CCdvdDrive>(iop.m_dmac, iop.m_intc))
 {
+	m_eeBios->SetSifLink(m_sifLink.get());
+	m_iopBios->SetCdvdDrive(m_cdvdDrive.get());
 }
 
 CLleBiosProvider::~CLleBiosProvider() = default;
@@ -43,12 +55,86 @@ void CLleBiosProvider::Activate()
 	m_ee.SetKernel(m_eeBios.get());
 	m_iop.m_bios = m_iopBios;
 	m_iop.SetRomExecution(true);
+	m_ee.SetConsoleHardware(m_sifLink.get(), m_cdvdDrive.get());
+	m_iop.SetConsoleHardware(m_sifLink.get(), m_cdvdDrive.get());
+	auto writeConsole = [this](uint8 value) { WriteConsole(value); };
+	m_ee.SetConsoleOutput(writeConsole);
+	m_iop.SetConsoleOutput(writeConsole);
+	SetupDrive();
+}
+
+void CLleBiosProvider::SetupDrive()
+{
+	auto drive = m_cdvdDrive.get();
+
+	//ROMVER starts with the version, e.g. "0220" for 2.20
+	uint32 major = 0, minor = 0;
+	if(sscanf(m_image->GetInfo().version.c_str(), "%u.%u", &major, &minor) == 2)
+	{
+		drive->SetRomVersion(major, minor);
+	}
+
+	drive->SetRegion(m_image->GetInfo().regionCode);
+
+	const auto& version = m_image->GetMechaconVersion();
+	if(version.size() == Iop::CCdvdDrive::VERSION_SIZE)
+	{
+		Iop::CCdvdDrive::Version driveVersion = {};
+		std::copy(version.begin(), version.end(), driveVersion.begin());
+		drive->SetVersion(driveVersion);
+	}
+
+	//Settings changed in the BIOS's menus are kept in Play's own folder; the
+	//file next to the dump only gives the first values.
+	auto directory = CAppConfig::GetInstance().GetBasePath() / "bios_settings";
+	auto path = directory / (m_image->GetInfo().GetHashString() + ".nvm");
+	auto nvram = m_image->GetNvram();
+	try
+	{
+		Framework::PathUtils::EnsurePathExists(directory);
+		if(fs::exists(path))
+		{
+			auto stream = Framework::CreateInputStdStream(path.native());
+			nvram.resize(Iop::CCdvdDrive::NVRAM_SIZE);
+			stream.Read(nvram.data(), nvram.size());
+		}
+	}
+	catch(const std::exception& exception)
+	{
+		CLog::GetInstance().Warn(LOG_NAME, "Couldn't read the console's settings: %s.\r\n", exception.what());
+	}
+	Iop::CCdvdDrive::Nvram driveNvram = {};
+	std::copy_n(nvram.begin(), std::min<size_t>(nvram.size(), driveNvram.size()), driveNvram.begin());
+	drive->SetNvram(driveNvram, path);
+}
+
+void CLleBiosProvider::WriteConsole(uint8 value)
+{
+	if(m_programOutput)
+	{
+		m_programOutput->Write8(value);
+	}
+	if((value == '\n') || (value == '\r'))
+	{
+		if(!m_consoleLine.empty())
+		{
+			CLog::GetInstance().Print(LOG_NAME, "%s\r\n", m_consoleLine.c_str());
+		}
+		m_consoleLine.clear();
+	}
+	else if((value != 0) && (m_consoleLine.size() < 256))
+	{
+		m_consoleLine += static_cast<char>(value);
+	}
 }
 
 void CLleBiosProvider::Reset(uint32)
 {
 	//The EE side starts in Ee::CLleBios::Initialize, during the EE's reset.
 	m_iopBios->Reset();
+	m_sifLink->Reset();
+	m_cdvdDrive->Reset();
+	m_consoleLine.clear();
 	m_booted = false;
 }
 
@@ -80,9 +166,9 @@ bool CLleBiosProvider::IsExecutableLoaded() const
 	return m_booted;
 }
 
-void CLleBiosProvider::SetOpticalMedia(COpticalMedia*)
+void CLleBiosProvider::SetOpticalMedia(COpticalMedia* opticalMedia)
 {
-	//The console BIOS reads discs through the CDVD registers (step 4b.3).
+	m_cdvdDrive->SetOpticalMedia(opticalMedia);
 }
 
 void CLleBiosProvider::ConnectPad(CPadHandler*)
@@ -90,9 +176,9 @@ void CLleBiosProvider::ConnectPad(CPadHandler*)
 	//The console BIOS reads pads through SIO2, which the machine connects.
 }
 
-void CLleBiosProvider::SetProgramOutput(std::unique_ptr<Framework::CStream>)
+void CLleBiosProvider::SetProgramOutput(std::unique_ptr<Framework::CStream> stream)
 {
-	//No HLE I/O manager to send it to.
+	m_programOutput = std::move(stream);
 }
 
 void CLleBiosProvider::SetSyscallTraceListener(CSyscallTraceListener*)

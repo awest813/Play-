@@ -44,6 +44,9 @@ public:
 	void InsertWriteMap(uint32, uint32, void*, unsigned char);
 	void InsertWriteMap(uint32, uint32, const MemoryMapHandlerType&, unsigned char);
 	void InsertInstructionMap(uint32, uint32, void*, unsigned char);
+	//Takes out the map that covers an address, if there is one.
+	void RemoveReadMap(uint32);
+	void RemoveWriteMap(uint32);
 	const MemoryMapListType& GetInstructionMaps();
 	const MEMORYMAPELEMENT* GetReadMap(uint32) const;
 	const MEMORYMAPELEMENT* GetWriteMap(uint32) const;
@@ -57,6 +60,8 @@ protected:
 	MemoryMapListType m_writeMap;
 
 private:
+	static void RemoveElement(MemoryMapListType&, uint32);
+	static void InsertElement(MemoryMapListType&, const MEMORYMAPELEMENT&);
 	static void InsertMap(MemoryMapListType&, uint32, uint32, void*, unsigned char);
 	static void InsertMap(MemoryMapListType&, uint32, uint32, const MemoryMapHandlerType&, unsigned char);
 };

@@ -1,5 +1,6 @@
 //The session controller, and the dialogs that work on it.
 #include <QComboBox>
+#include <QFile>
 #include <QFileOpenEvent>
 #include <QKeyEvent>
 #include <QListWidget>
@@ -17,6 +18,7 @@
 #include "savestatemanagerdialog.h"
 #include "states/StateInfo.h"
 #include "TestApp.h"
+#include "TestBiosRom.h"
 //Last: doctest defines short macros (MESSAGE...) that clash with Play's names.
 #include <doctest/doctest.h>
 
@@ -110,6 +112,39 @@ TEST_CASE("The session boots, pauses and resets")
 
 	CHECK(session.Reset());
 	CHECK(session.IsExecutableLoaded());
+}
+
+TEST_CASE("The session starts the console BIOS")
+{
+	FIXTURE fixture;
+	auto& session = *fixture.session;
+
+	//Says why it can't without a dump
+	Play::Settings::Set(Play::Settings::BIOS_IMAGE_PATH, GetTestDataPath() / "missing.rom0");
+	auto result = session.BootConsoleBios();
+	CHECK_FALSE(result);
+	CHECK_FALSE(result.error.empty());
+	CHECK_FALSE(session.CanReset());
+
+	//An image of the test's own, whose code does nothing
+	auto romPath = GetTestDataPath() / "console.rom0";
+	auto rom = TestBiosRom::Build();
+	{
+		QFile file(QString::fromStdString(romPath.string()));
+		REQUIRE(file.open(QIODevice::WriteOnly));
+		REQUIRE(file.write(reinterpret_cast<const char*>(rom.data()), rom.size()) == static_cast<qint64>(rom.size()));
+	}
+	Play::Settings::Set(Play::Settings::BIOS_IMAGE_PATH, romPath);
+	CHECK(session.BootConsoleBios());
+	CHECK(session.IsExecutableLoaded());
+	CHECK(session.CanReset());
+	CHECK(session.Reset());
+	CHECK(session.IsExecutableLoaded());
+	session.GetCore().Pause();
+
+	//Program files still run
+	fixture.Boot();
+	Play::Settings::Set(Play::Settings::BIOS_IMAGE_PATH, fs::path());
 }
 
 TEST_CASE("The save state manager saves, shows and deletes states")

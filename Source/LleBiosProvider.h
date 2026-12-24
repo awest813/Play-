@@ -13,7 +13,10 @@ namespace Iop
 {
 	class CSubSystem;
 	class CLleBios;
+	class CCdvdDrive;
 }
+
+class CSifLink;
 
 namespace Play
 {
@@ -21,11 +24,9 @@ namespace Play
 
 	//A console BIOS: a dump of the user's own console's ROM, run as guest
 	//code from the reset vector on both processors (OVERHAUL_PLAN.md,
-	//Phase 4b). What runs so far: the ROMs are mapped, both processors
-	//start at the reset vector and take exceptions and interrupts at the
-	//BIOS's vectors. The hardware the HLE BIOS stands in for (CDVD
-	//registers, SIO2, the SIF handshake; step 4b.3) isn't emulated yet, so
-	//a console BIOS doesn't get as far as a game.
+	//Phase 4b). This class adds the hardware the HLE BIOS stands in for: the
+	//SIF link between the processors, the disc drive's registers and the
+	//debug ports the BIOS prints to.
 	class CLleBiosProvider : public CBiosProvider
 	{
 	public:
@@ -55,11 +56,18 @@ namespace Play
 		std::string GetStateIdentity() const override;
 
 	private:
+		void WriteConsole(uint8);
+		void SetupDrive();
+
 		Ee::CSubSystem& m_ee;
 		Iop::CSubSystem& m_iop;
 		std::unique_ptr<Ee::CLleBios> m_eeBios;
 		std::shared_ptr<Iop::CLleBios> m_iopBios;
 		std::shared_ptr<const CBiosImage> m_image;
+		std::unique_ptr<CSifLink> m_sifLink;
+		std::unique_ptr<Iop::CCdvdDrive> m_cdvdDrive;
+		std::unique_ptr<Framework::CStream> m_programOutput;
+		std::string m_consoleLine;
 		bool m_booted = false;
 	};
 }

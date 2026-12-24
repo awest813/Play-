@@ -13,13 +13,20 @@ console BIOS mode, dump the BIOS from a console you own.
 
 ## Status
 
-The console BIOS mode is not finished. Play maps the dump, starts both
-processors at its reset vector, and delivers system calls and interrupts to
-the BIOS's own handlers. It does not yet emulate the hardware the built-in
-BIOS stands in for: the CDVD drive controller, SIO2 (pads and memory cards)
-and the SIF handshake between the processors (step 4b.3 in
-`docs/OVERHAUL_PLAN.md`). Until then, a real BIOS stops early in its boot
-and doesn't reach a game.
+The console BIOS mode works as far as the console's own menu. It is
+tested with an American SCPH-77001 (version 2.20): the menu comes up, and a
+controller can open the Browser, System Configuration and Version
+Information. It is also tested with OpenPS2BIOS, an open source BIOS, which
+starts a disc's program. Other consoles' dumps haven't been tried.
+
+Not working yet:
+
+- **Starting a game from a console's own BIOS.** The BIOS checks that a disc
+  is genuine first, with a drive command Play doesn't answer, and then asks
+  for a PlayStation 2 disc. Use the built-in BIOS for games.
+- **Memory cards, multitaps and the DVD remote.** The console BIOS doesn't
+  find any, so the Browser shows no saved data.
+- **The clock** can't be set: it is always the computer's.
 
 ## Setting up a dump
 
@@ -27,6 +34,10 @@ and doesn't reach a game.
    ROM1, ROM2 and EROM dumps are optional. If you have them, put them next
    to ROM0 with the same name and the extensions `.rom1`, `.rom2` and
    `.erom` (either case).
+   Two more files that dumping tools save can go there as well: `.nvm`, the
+   console's settings memory (language, screen size, model name), and
+   `.mec`, the version of its system controller. Without them, the console
+   starts with empty settings, and its menu may not know its own model.
 2. Put the file in the BIOS directory, `<base path>/bios` by default
    (`ps2.bios.directory`). Play uses the first valid dump it finds there
    (`.bin`, `.rom` or `.rom0`). To pick one file, set `ps2.bios.image` to
@@ -38,6 +49,21 @@ string, and logs the version, region and date it finds, for example
 `1.60 Europe (2001-07-04)`. A file that isn't a BIOS dump is refused, and
 the boot fails with the reason: wrong size, no ROM directory, no version
 string, or a directory that runs past the end of the file.
+
+## Opening the console's menu
+
+In the desktop app, choose *File > Boot Console BIOS*. It starts your dump
+with an empty disc drive, whatever the mode setting says. If there is no
+valid dump, it says why. With `playbench`, use `--no-disc`:
+
+```
+playbench --setting ps2.bios.image=my_console.rom0 --no-disc
+```
+
+Settings changed in the console's menu are kept in
+`<base path>/bios_settings/`, in a file named after the dump's hash. Play
+never writes to the dump or the files next to it. To go back to the dump's
+own settings, delete that file.
 
 ## Per-game choice
 

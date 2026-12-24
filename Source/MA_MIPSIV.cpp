@@ -264,6 +264,11 @@ bool CMA_MIPSIV::Ensure64BitRegs()
 	return true;
 }
 
+void CMA_MIPSIV::SetImportStubsTrapped(bool trapped)
+{
+	m_importStubsTrapped = trapped;
+}
+
 void CMA_MIPSIV::CompileInstruction(uint32 address, CMipsJitter* codeGen, CMIPS* ctx, uint32 instrPosition)
 {
 	SetupQuickVariables(address, codeGen, ctx, instrPosition);
@@ -379,7 +384,7 @@ void CMA_MIPSIV::ADDI()
 //09
 void CMA_MIPSIV::ADDIU()
 {
-	if(m_nRT == 0 && m_nRS == 0)
+	if(m_importStubsTrapped && m_nRT == 0 && m_nRS == 0)
 	{
 		//Hack: PS2 IOP uses ADDIU R0, R0, $x for dynamic linking
 		m_codeGen->PushRel(offsetof(CMIPS, m_State.nPC));

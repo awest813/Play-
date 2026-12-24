@@ -13,6 +13,14 @@ class CPadHandler;
 
 namespace Play
 {
+	enum class BIOS_CHOICE
+	{
+		BUILT_IN,
+		//What ps2.bios.mode says, with the current game's override
+		FROM_SETTINGS,
+		CONSOLE,
+	};
+
 	//The BIOS a machine runs, as the rest of the machine sees it: how it
 	//attaches to the machine's devices, how it boots a program, and what it
 	//tells the machine back. The EE and IOP subsystems reach the BIOS's CPU

@@ -506,10 +506,11 @@ void CPS2VM::CreateVM()
 	ResetVM();
 }
 
-void CPS2VM::SelectBios(bool allowConsoleBios)
+void CPS2VM::SelectBios(Play::BIOS_CHOICE choice)
 {
 	Play::CBiosProvider* provider = m_hleBiosProvider.get();
-	if(allowConsoleBios && (Play::Settings::Get(Play::Settings::BIOS_MODE) == Play::Settings::BIOS_MODE_LLE))
+	bool settingsUseConsole = (Play::Settings::Get(Play::Settings::BIOS_MODE) == Play::Settings::BIOS_MODE_LLE);
+	if((choice == Play::BIOS_CHOICE::CONSOLE) || ((choice == Play::BIOS_CHOICE::FROM_SETTINGS) && settingsUseConsole))
 	{
 		auto image = std::make_shared<const Play::CBiosImage>(Play::CBiosImage::LoadConfigured());
 		CLog::GetInstance().Print(LOG_NAME, "Running the console BIOS %s from '%s'.\n",

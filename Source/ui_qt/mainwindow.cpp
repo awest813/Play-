@@ -310,6 +310,11 @@ void MainWindow::on_actionBoot_ELF_triggered()
 	}
 }
 
+void MainWindow::on_actionBoot_ConsoleBios_triggered()
+{
+	FinishBoot(m_session->BootConsoleBios());
+}
+
 bool MainWindow::BootElf(const fs::path& path)
 {
 	return FinishBoot(m_session->BootElf(path));

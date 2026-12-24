@@ -5,12 +5,14 @@
 #include "../Ps2Const.h"
 #include "INTC.h"
 #include "DMAC.h"
+#include "SifLink.h"
 #include "PS2OS.h"
 
 using namespace Ee;
 
-CLleBios::CLleBios(CMIPS& ee, uint8* rom0, uint8* extRom, CINTC& intc, CDMAC& dmac)
+CLleBios::CLleBios(CMIPS& ee, uint8* ram, uint8* rom0, uint8* extRom, CINTC& intc, CDMAC& dmac)
     : m_ee(ee)
+    , m_ram(ram)
     , m_rom0(rom0)
     , m_extRom(extRom)
     , m_intc(intc)
@@ -23,8 +25,26 @@ void CLleBios::SetImage(std::shared_ptr<const Play::CBiosImage> image)
 	m_image = std::move(image);
 }
 
+void CLleBios::SetSifLink(CSifLink* sifLink)
+{
+	m_sifLink = sifLink;
+}
+
+uint32 CLleBios::TranslateAddress(CMIPS* context, uint32 address)
+{
+	if(address >= KERNEL_WINDOW_ADDR)
+	{
+		return address - KERNEL_WINDOW_ADDR + KERNEL_WINDOW_RAM_ADDR;
+	}
+	return CPS2OS::TranslateAddress(context, address);
+}
+
 void CLleBios::Release()
 {
+	for(uint32 offset = 0; offset < KERNEL_WINDOW_SIZE; offset += MIPS_PAGE_SIZE)
+	{
+		m_ee.MapPages(KERNEL_WINDOW_ADDR + offset, MIPS_PAGE_SIZE, nullptr);
+	}
 	memset(m_extRom, 0, EXTROM_SIZE);
 }
 
@@ -47,7 +67,8 @@ void CLleBios::Initialize(uint32)
 	m_ee.m_State.nCOP0[CCOP_SCU::STATUS] = STATUS_BEV | CMIPS::STATUS_ERL;
 	m_ee.m_State.nCOP0[CCOP_SCU::CAUSE] = 0;
 	m_ee.m_State.nCOP0[CCOP_SCU::PRID] = PRID;
-	m_ee.m_pAddrTranslator = CPS2OS::TranslateAddress;
+	m_ee.m_pAddrTranslator = TranslateAddress;
+	m_ee.MapPages(KERNEL_WINDOW_ADDR, KERNEL_WINDOW_SIZE, m_ram + KERNEL_WINDOW_RAM_ADDR);
 }
 
 bool CLleBios::IsIdle() const
@@ -106,13 +127,15 @@ bool CLleBios::NotifyVBlankStart()
 	return false;
 }
 
-void CLleBios::SaveState(Framework::CZipArchiveWriter&)
+void CLleBios::SaveState(Framework::CZipArchiveWriter& archive)
 {
-	//Everything the console BIOS keeps is in the machine's memory and registers.
+	//Everything the console BIOS itself keeps is in the machine's memory and registers.
+	if(m_sifLink) m_sifLink->SaveState(archive);
 }
 
-void CLleBios::LoadState(Framework::CZipArchiveReader&)
+void CLleBios::LoadState(Framework::CZipArchiveReader& archive)
 {
+	if(m_sifLink) m_sifLink->LoadState(archive);
 }
 
 #ifdef DEBUGGER_INCLUDED

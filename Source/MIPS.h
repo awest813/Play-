@@ -189,6 +189,9 @@ public:
 	void** m_pageWriteLookup = nullptr;
 
 	std::function<void(CMIPS*)> m_emptyBlockHandler;
+	//Called when an R3000 program writes the status register (console BIOS
+	//only): it can isolate the data cache or enable interrupts that wait.
+	std::function<void(CMIPS*)> m_statusWriteHandler;
 
 	CMIPSArchitecture* m_pArch = nullptr;
 	CMIPSCoprocessor* m_pCOP[4];

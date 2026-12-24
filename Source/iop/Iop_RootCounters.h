@@ -42,6 +42,11 @@ namespace Iop
 		//NO_INTERRUPT.
 		uint64 GetTicksUntilNextInterrupt() const;
 
+		//With a console BIOS, the counters interrupt as their mode registers
+		//say: at the target, at the end of the range, or both, once or each
+		//time. The built-in BIOS only sets up a few of these cases.
+		void SetHardwareMode(bool);
+
 		uint32 ReadRegister(uint32);
 		uint32 WriteRegister(uint32, uint32);
 
@@ -108,6 +113,23 @@ namespace Iop
 			uint32 clockRemain;
 		};
 
+		enum HARDWARE_MODE_BITS : uint32
+		{
+			MODE_GATE = 0x0001,
+			MODE_RESET_AT_TARGET = 0x0008,
+			MODE_IRQ_AT_TARGET = 0x0010,
+			MODE_IRQ_AT_END = 0x0020,
+			MODE_IRQ_REPEAT = 0x0040,
+			MODE_COUNTER2_DIV8 = 0x0200,
+			MODE_IRQ_READY = 0x0400,
+			MODE_REACHED_TARGET = 0x0800,
+			MODE_REACHED_END = 0x1000,
+		};
+
+		void UpdateHardware(unsigned int, uint32 ticks);
+		void RaiseHardwareInterrupt(unsigned int);
+		uint64 GetHardwareTicksUntilInterrupt(unsigned int) const;
+
 		void DisassembleRead(uint32);
 		void DisassembleWrite(uint32, uint32);
 
@@ -121,5 +143,6 @@ namespace Iop
 		unsigned int m_hsyncClocks;
 		unsigned int m_pixelClocks;
 		Iop::CIntc& m_intc;
+		bool m_hardwareMode = false;
 	};
 }

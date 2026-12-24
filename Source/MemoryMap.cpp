@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cassert>
 #include "MemoryMap.h"
 #include "Log.h"
@@ -34,6 +35,16 @@ void CMemoryMap::InsertInstructionMap(uint32 start, uint32 end, void* pointer, u
 	InsertMap(m_instructionMap, start, end, pointer, key);
 }
 
+void CMemoryMap::RemoveReadMap(uint32 address)
+{
+	RemoveElement(m_readMap, address);
+}
+
+void CMemoryMap::RemoveWriteMap(uint32 address)
+{
+	RemoveElement(m_writeMap, address);
+}
+
 const CMemoryMap::MemoryMapListType& CMemoryMap::GetInstructionMaps()
 {
 	return m_instructionMap;
@@ -61,7 +72,7 @@ void CMemoryMap::InsertMap(MemoryMapListType& memoryMap, uint32 start, uint32 en
 	element.nEnd = end;
 	element.pPointer = pointer;
 	element.nType = MEMORYMAP_TYPE_MEMORY;
-	memoryMap.push_back(element);
+	InsertElement(memoryMap, element);
 }
 
 void CMemoryMap::InsertMap(MemoryMapListType& memoryMap, uint32 start, uint32 end, const MemoryMapHandlerType& handler, unsigned char key)
@@ -72,7 +83,22 @@ void CMemoryMap::InsertMap(MemoryMapListType& memoryMap, uint32 start, uint32 en
 	element.handler = handler;
 	element.pPointer = nullptr;
 	element.nType = MEMORYMAP_TYPE_FUNCTION;
-	memoryMap.push_back(element);
+	InsertElement(memoryMap, element);
+}
+
+void CMemoryMap::InsertElement(MemoryMapListType& memoryMap, const MEMORYMAPELEMENT& element)
+{
+	//GetMap relies on the elements being in address order.
+	auto position = std::upper_bound(memoryMap.begin(), memoryMap.end(), element.nStart,
+	                                 [](uint32 start, const MEMORYMAPELEMENT& other) { return start < other.nStart; });
+	memoryMap.insert(position, element);
+}
+
+void CMemoryMap::RemoveElement(MemoryMapListType& memoryMap, uint32 address)
+{
+	auto element = GetMap(memoryMap, address);
+	if(!element) return;
+	memoryMap.erase(memoryMap.begin() + (element - memoryMap.data()));
 }
 
 const CMemoryMap::MEMORYMAPELEMENT* CMemoryMap::GetMap(const MemoryMapListType& memoryMap, uint32 nAddress)

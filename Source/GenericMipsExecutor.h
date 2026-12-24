@@ -89,7 +89,8 @@ public:
 
 	CBasicBlock* FindBlockStartingAt(uint32 address) const
 	{
-		return m_blockLookup.FindBlockAt(address);
+		//Callers can pass a program counter, which may be in a mirror of the memory
+		return m_blockLookup.FindBlockAt(address & m_addressMask);
 	}
 
 	void Reset() override

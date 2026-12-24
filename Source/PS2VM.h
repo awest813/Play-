@@ -132,12 +132,10 @@ public:
 	std::unique_ptr<Play::CHleBiosProvider> m_hleBiosProvider;
 	std::unique_ptr<Play::CLleBiosProvider> m_lleBiosProvider;
 
-	//Picks the BIOS for the next boot: the built-in one, or the one the
-	//settings ask for (ps2.bios.mode, with the current game's override)
-	//when allowConsoleBios is set. Throws with a message for the user if
+	//Picks the BIOS for the next boot. Throws with a message for the user if
 	//the console BIOS can't be used. Call it on a paused machine, before
 	//the boot's reset.
-	void SelectBios(bool allowConsoleBios);
+	void SelectBios(Play::BIOS_CHOICE);
 
 	NewFrameEvent OnNewFrame;
 

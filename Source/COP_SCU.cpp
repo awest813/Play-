@@ -11,6 +11,11 @@ extern "C" void COP_SCU_SyncPerfCountersProxy(CMIPS* context)
 	CCOP_SCU::SyncPerfCounters(context);
 }
 
+extern "C" void COP_SCU_StatusWriteProxy(CMIPS* context)
+{
+	if(context->m_statusWriteHandler) context->m_statusWriteHandler(context);
+}
+
 // clang-format off
 const char* CCOP_SCU::m_sRegName[] = 
 {
@@ -232,6 +237,11 @@ void CCOP_SCU::MTC0()
 		break;
 	default:
 		m_codeGen->PullRel(offsetof(CMIPS, m_State.nCOP0[m_nRD]));
+		if((m_nRD == CCOP_SCU::STATUS) && (m_regSize == MIPS_REGSIZE_32))
+		{
+			m_codeGen->PushCtx();
+			m_codeGen->Call(reinterpret_cast<void*>(&COP_SCU_StatusWriteProxy), 1, Jitter::CJitter::RETURN_VALUE_NONE);
+		}
 		break;
 	}
 }

@@ -6,6 +6,7 @@
 #include "Dmac_Channel.h"
 
 class CMIPS;
+class CSifFifo;
 
 class CDMAC
 {
@@ -138,6 +139,15 @@ public:
 	void ResumeDMA8();
 	void ResumeDMA9();
 	bool IsDMA4Started() const;
+
+	//With a console BIOS, channels 5 (SIF0) and 6 (SIF1) work like the real
+	//ones: they stay busy until their end of the SIF link has moved the data
+	//(see CSifLink). With the built-in BIOS, they finish at once and CSIF
+	//interprets what was sent.
+	void SetSifLinkMode(bool);
+	//Both return how many words they moved.
+	uint32 ReceiveSif0(CSifFifo&);
+	uint32 SendSif1(CSifFifo&);
 	static bool IsEndSrcTagId(uint32);
 	static bool IsEndDstTagId(uint32);
 
@@ -185,6 +195,22 @@ private:
 		unsigned int reserved1 : 8;
 	};
 	static_assert(sizeof(D_SQWC_REG) == sizeof(uint32), "Size of D_SQWC_REG struct must be 4 bytes.");
+
+	enum : uint32
+	{
+		//The state the controller comes out of reset in. Console BIOSes check it.
+		D_ENABLE_RESET = 0x1201,
+		CHCR_MOD_MASK = 0x0C,
+		CHCR_MOD_CHAIN = 0x04,
+		CHCR_TIE = 0x80,
+		//Tag bits, where CHCR keeps them
+		CHCR_TAG_IRQ = 0x80000000,
+	};
+
+	bool IsSifTransferActive(uint32 chcr) const;
+	static uint32 WriteSifChcr(uint32 oldValue, uint32 newValue);
+	void EndSifTransfer(uint32& chcr, CHANNEL_ID);
+	uint8* GetDmaMemory(uint32 address, uint32 size);
 
 	uint64 FetchDMATag(uint32);
 
@@ -234,6 +260,8 @@ private:
 
 	Dmac::CChannel m_D9;
 	uint32 m_D9_SADR;
+
+	bool m_sifLinkMode = false;
 
 	Dmac::DmaReceiveHandler m_receiveDma5;
 	Dmac::DmaReceiveHandler m_receiveDma6;

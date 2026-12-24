@@ -47,9 +47,67 @@ namespace
 		DISC,
 	};
 
+	struct BUTTON_PRESS
+	{
+		PS2::CControllerInfo::BUTTON button = PS2::CControllerInfo::CROSS;
+		uint32 frame = 0;
+	};
+
+	//Long enough for programs that only read the pads every few frames
+	constexpr uint32 BUTTON_PRESS_FRAMES = 6;
+
+	bool ParseButtonPress(const std::string& text, BUTTON_PRESS& press)
+	{
+		auto separator = text.find('@');
+		if(separator == std::string::npos) return false;
+		auto name = text.substr(0, separator);
+		int frame = atoi(text.c_str() + separator + 1);
+		if(frame <= 0) return false;
+		press.frame = frame;
+		for(unsigned int i = PS2::CControllerInfo::DPAD_UP; i < PS2::CControllerInfo::MAX_BUTTONS; i++)
+		{
+			std::string buttonName = PS2::CControllerInfo::m_buttonName[i];
+			for(auto& c : buttonName)
+				c = static_cast<char>(tolower(c));
+			if(buttonName != name) continue;
+			press.button = static_cast<PS2::CControllerInfo::BUTTON>(i);
+			return true;
+		}
+		return false;
+	}
+
+	//Plays the --press options. Updated once per frame, on the emulation thread.
+	class CScriptedPadHandler : public CPadHandler
+	{
+	public:
+		CScriptedPadHandler(std::vector<BUTTON_PRESS> presses)
+		    : m_presses(std::move(presses))
+		{
+		}
+
+		void Update(uint8* ram) override
+		{
+			m_frame++;
+			for(const auto& press : m_presses)
+			{
+				if((m_frame != press.frame) && (m_frame != (press.frame + BUTTON_PRESS_FRAMES))) continue;
+				for(auto interface : m_interfaces)
+				{
+					interface->SetButtonState(0, press.button, m_frame == press.frame, ram);
+				}
+			}
+		}
+
+	private:
+		std::vector<BUTTON_PRESS> m_presses;
+		uint32 m_frame = 0;
+	};
+
 	struct OPTIONS
 	{
+		//Empty with --no-disc
 		fs::path programPath;
+		bool noDisc = false;
 		BOOT_TYPE bootType = BOOT_TYPE::ELF;
 		std::string name;
 		uint32 warmupFrames = 120;
@@ -61,6 +119,8 @@ namespace
 		uint32 gsRamHashFrame = 0; //0: no hash
 		fs::path gsRamDumpPath;
 		fs::path screenshotPath;
+		fs::path consolePath;
+		std::vector<BUTTON_PRESS> buttonPresses;
 		uint32 presentWidth = 0; //0: no presentation
 		uint32 presentHeight = 0;
 		CGSHandler::PRESENTATION_MODE presentMode = CGSHandler::PRESENTATION_MODE_FIT;
@@ -291,11 +351,15 @@ namespace
 		printf("\t--frames <n>\t\tFrames to measure (default 600).\n");
 		printf("\t--timeout <seconds>\tGives up after this long (default 600).\n");
 		printf("\t--disc\t\t\tBoots the file as a disc image (default: by extension, .elf is a program).\n");
+		printf("\t--no-disc\t\tStarts the console BIOS with an empty drive, for its own menu.\n");
 		printf("\t--name <name>\t\tName in the report (default: the file name).\n");
 		printf("\t--json <path>\t\tAlso writes the results to <path> as JSON.\n");
 		printf("\t--setting <key=value>\tChanges a boolean or integer setting for this run (repeatable),\n");
 		printf("\t\t\t\tfor example --setting ps2.ee.fpuaccurate=true.\n");
 		printf("\t--gs <null|vulkan|opengl>\tRenderer (default null). vulkan and opengl draw off screen.\n");
+		printf("\t--press <button@frame>\tPresses a button of the first pad for a moment (repeatable),\n");
+		printf("\t\t\t\tfor example --press cross@300.\n");
+		printf("\t--console <file>\tSaves what the program (or the console BIOS) prints.\n");
 		printf("\t--gs-ram-hash <frame>\tPrints a hash of GS memory as drawn at the start of that frame,\n");
 		printf("\t\t\t\tto compare renderers (frame 1 is the first).\n");
 		printf("\t--gs-ram-dump <path>\tAlso writes GS memory at that frame to <path>.\n");
@@ -358,6 +422,16 @@ namespace
 			{
 				if(!ParseUint(argv[++i], options.gsRamHashFrame) || options.gsRamHashFrame == 0) return false;
 			}
+			else if(arg == "--press" && hasValue)
+			{
+				BUTTON_PRESS press;
+				if(!ParseButtonPress(argv[++i], press)) return false;
+				options.buttonPresses.push_back(press);
+			}
+			else if(arg == "--console" && hasValue)
+			{
+				options.consolePath = argv[++i];
+			}
 			else if(arg == "--screenshot" && hasValue)
 			{
 				options.screenshotPath = argv[++i];
@@ -390,6 +464,10 @@ namespace
 			{
 				options.gsRamDumpPath = argv[++i];
 			}
+			else if(arg == "--no-disc")
+			{
+				options.noDisc = true;
+			}
 			else if(arg == "--disc")
 			{
 				discForced = true;
@@ -403,7 +481,7 @@ namespace
 				return false;
 			}
 		}
-		if(options.programPath.empty()) return false;
+		if(options.programPath.empty() != options.noDisc) return false;
 		if(!options.gsRamDumpPath.empty() && (options.gsRamHashFrame == 0)) return false;
 		if(!options.screenshotPath.empty() && (options.gsRamHashFrame == 0)) return false;
 		if(!options.presentCapturePath.empty() && ((options.gsRamHashFrame == 0) || (options.presentWidth == 0))) return false;
@@ -412,13 +490,13 @@ namespace
 			c = static_cast<char>(tolower(c));
 		bool isElf = (extension == ".elf");
 		options.bootType = (discForced || !isElf) ? BOOT_TYPE::DISC : BOOT_TYPE::ELF;
-		if(options.name.empty()) options.name = options.programPath.filename().string();
+		if(options.name.empty()) options.name = options.noDisc ? std::string("(no disc)") : options.programPath.filename().string();
 		return true;
 	}
 
 	int Run(const OPTIONS& options)
 	{
-		if(!fs::exists(options.programPath))
+		if(!options.noDisc && !fs::exists(options.programPath))
 		{
 			printf("Error: '%s' does not exist.\n", options.programPath.string().c_str());
 			return 2;
@@ -480,6 +558,11 @@ namespace
 			return knownRenderer ? EXIT_RENDERER_UNAVAILABLE : 2;
 		}
 		core.SetAudioHandler([]() { return new CNullSoundHandler(); });
+
+		if(!options.buttonPresses.empty())
+		{
+			core.SetInputHandler([&]() { return new CScriptedPadHandler(options.buttonPresses); });
+		}
 
 		CFrameCounter counter(core, options.warmupFrames, options.frames);
 		//At a vblank, on the emulation thread: the machine is in the same state
@@ -548,12 +631,19 @@ namespace
 		auto exitConnection = core.OnProgramExit.Connect(
 		    [&]() { counter.Finish("the program exited before the measurement was over"); });
 
-		auto bootResult = (options.bootType == BOOT_TYPE::ELF) ? core.BootElf(options.programPath) : core.BootDisc(options.programPath);
+		auto bootResult = options.noDisc                         ? core.BootConsoleBios()
+		                  : (options.bootType == BOOT_TYPE::ELF) ? core.BootElf(options.programPath)
+		                                                         : core.BootDisc(options.programPath);
 		std::string bootError = bootResult.error;
 
 		bool finished = false;
 		if(bootResult)
 		{
+			//Booting selects the BIOS, which is what prints: only set this now
+			if(!options.consolePath.empty())
+			{
+				core.SetProgramOutput(std::make_unique<Framework::CStdStream>(options.consolePath.string().c_str(), "wb"));
+			}
 			core.Resume();
 			finished = counter.Wait(std::chrono::seconds(options.timeoutSeconds));
 			core.Pause();

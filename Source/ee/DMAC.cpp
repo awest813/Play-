@@ -1,6 +1,7 @@
 #include <cstring>
 #include <stdio.h>
 #include "DMAC.h"
+#include "SifLink.h"
 #include "../Ps2Const.h"
 #include "Log.h"
 #include "../states/RegisterStateFile.h"
@@ -93,7 +94,7 @@ void CDMAC::Reset()
 {
 	m_D_CTRL <<= 0;
 	m_D_STAT = 0;
-	m_D_ENABLE = 0;
+	m_D_ENABLE = D_ENABLE_RESET;
 	m_D_PCR = 0;
 	m_D_SQWC <<= 0;
 	m_D_RBSR = 0;
@@ -264,6 +265,144 @@ void CDMAC::ResumeDMA9()
 bool CDMAC::IsDMA4Started() const
 {
 	return (m_D4.m_CHCR.nSTR != 0) && ((m_D_ENABLE & CDMAC::ENABLE_CPND) == 0);
+}
+
+void CDMAC::SetSifLinkMode(bool enabled)
+{
+	m_sifLinkMode = enabled;
+}
+
+bool CDMAC::IsSifTransferActive(uint32 chcr) const
+{
+	return ((chcr & CHCR_STR) != 0) && ((m_D_ENABLE & ENABLE_CPND) == 0);
+}
+
+uint32 CDMAC::WriteSifChcr(uint32 oldValue, uint32 newValue)
+{
+	//While a channel runs, only the start bit can be written
+	if(oldValue & CHCR_STR) return (oldValue & ~CHCR_STR) | (newValue & CHCR_STR);
+	return newValue;
+}
+
+void CDMAC::EndSifTransfer(uint32& chcr, CHANNEL_ID channelId)
+{
+	chcr &= ~CHCR_STR;
+	m_D_STAT |= (1 << channelId);
+	UpdateCpCond();
+}
+
+uint8* CDMAC::GetDmaMemory(uint32 address, uint32 size)
+{
+	if(address & 0x80000000)
+	{
+		return m_spr + (address & (PS2::EE_SPR_SIZE - size));
+	}
+	return m_ram + (address & (PS2::EE_RAM_SIZE - size));
+}
+
+uint32 CDMAC::ReceiveSif0(CSifFifo& fifo)
+{
+	if(!IsSifTransferActive(m_D5_CHCR)) return 0;
+
+	bool isChain = (m_D5_CHCR & CHCR_MOD_MASK) == CHCR_MOD_CHAIN;
+	uint32 moved = 0;
+	if(isChain && (m_D5_QWC == 0))
+	{
+		//The tag comes from the IOP, ahead of the data
+		if(fifo.GetSize() < 4) return 0;
+		uint32 tag = fifo.Read();
+		uint32 address = fifo.Read();
+		fifo.Read();
+		fifo.Read();
+		m_D5_CHCR = (m_D5_CHCR & 0xFFFF) | (tag & 0xFFFF0000);
+		m_D5_QWC = tag & 0xFFFF;
+		m_D5_MADR = address & MADR_WRITE_MASK;
+		moved += 4;
+	}
+	while((m_D5_QWC != 0) && (fifo.GetSize() >= 4))
+	{
+		auto dst = GetDmaMemory(m_D5_MADR, 0x10);
+		for(uint32 i = 0; i < 4; i++)
+		{
+			uint32 value = fifo.Read();
+			memcpy(dst + (i * 4), &value, 4);
+		}
+		if(!(m_D5_MADR & 0x80000000)) NotifyRamWrite(m_D5_MADR, 0x10);
+		m_D5_MADR += 0x10;
+		m_D5_QWC--;
+		moved += 4;
+	}
+	if(m_D5_QWC == 0)
+	{
+		bool isEnd = !isChain || IsEndDstTagId(m_D5_CHCR >> 16) ||
+		             ((m_D5_CHCR & CHCR_TIE) && (m_D5_CHCR & CHCR_TAG_IRQ));
+		if(isEnd) EndSifTransfer(m_D5_CHCR, CHANNEL_ID_SIF0);
+	}
+	return moved;
+}
+
+uint32 CDMAC::SendSif1(CSifFifo& fifo)
+{
+	if(!IsSifTransferActive(m_D6_CHCR)) return 0;
+
+	bool isChain = (m_D6_CHCR & CHCR_MOD_MASK) == CHCR_MOD_CHAIN;
+	uint32 moved = 0;
+	if(isChain && (m_D6_QWC == 0))
+	{
+		uint64 tag = FetchDMATag(m_D6_TADR);
+		uint32 address = static_cast<uint32>(tag >> 32) & MADR_WRITE_MASK;
+		m_D6_CHCR = (m_D6_CHCR & 0xFFFF) | (static_cast<uint32>(tag) & 0xFFFF0000);
+		m_D6_QWC = static_cast<uint32>(tag) & 0xFFFF;
+		uint32 afterTag = m_D6_TADR + 0x10;
+		switch((tag >> 28) & 7)
+		{
+		case Dmac::CChannel::DMATAG_SRC_REFE:
+		case Dmac::CChannel::DMATAG_SRC_REF:
+		case Dmac::CChannel::DMATAG_SRC_REFS:
+			m_D6_MADR = address;
+			m_D6_TADR = afterTag;
+			break;
+		case Dmac::CChannel::DMATAG_SRC_CNT:
+			m_D6_MADR = afterTag;
+			m_D6_TADR = afterTag + (m_D6_QWC * 0x10);
+			break;
+		case Dmac::CChannel::DMATAG_SRC_NEXT:
+			m_D6_MADR = afterTag;
+			m_D6_TADR = address;
+			break;
+		case Dmac::CChannel::DMATAG_SRC_END:
+			m_D6_MADR = afterTag;
+			break;
+		default:
+			//CALL and RET need address stack registers, which this channel lacks
+			CLog::GetInstance().Warn(LOG_NAME, "Unsupported tag 0x%08X on SIF1.\r\n", static_cast<uint32>(tag));
+			m_D6_QWC = 0;
+			EndSifTransfer(m_D6_CHCR, CHANNEL_ID_SIF1);
+			return 1;
+		}
+		//Reading a tag is progress, even when it carries no data
+		moved += 1;
+	}
+	while((m_D6_QWC != 0) && (fifo.GetFree() >= 4))
+	{
+		auto src = GetDmaMemory(m_D6_MADR, 0x10);
+		for(uint32 i = 0; i < 4; i++)
+		{
+			uint32 value = 0;
+			memcpy(&value, src + (i * 4), 4);
+			fifo.Write(value);
+		}
+		m_D6_MADR += 0x10;
+		m_D6_QWC--;
+		moved += 4;
+	}
+	if(m_D6_QWC == 0)
+	{
+		bool isEnd = !isChain || IsEndSrcTagId(m_D6_CHCR >> 16) ||
+		             ((m_D6_CHCR & CHCR_TIE) && (m_D6_CHCR & CHCR_TAG_IRQ));
+		if(isEnd) EndSifTransfer(m_D6_CHCR, CHANNEL_ID_SIF1);
+	}
+	return moved;
 }
 
 uint64 CDMAC::FetchDMATag(uint32 address)
@@ -490,6 +629,60 @@ uint32 CDMAC::GetRegister(uint32 nAddress)
 	case D5_CHCR + 0x4:
 	case D5_CHCR + 0x8:
 	case D5_CHCR + 0xC:
+		return 0;
+		break;
+
+	case D5_MADR + 0x0:
+		return m_D5_MADR;
+		break;
+	case D5_MADR + 0x4:
+	case D5_MADR + 0x8:
+	case D5_MADR + 0xC:
+		return 0;
+		break;
+
+	case D5_QWC + 0x0:
+		return m_D5_QWC;
+		break;
+	case D5_QWC + 0x4:
+	case D5_QWC + 0x8:
+	case D5_QWC + 0xC:
+		return 0;
+		break;
+
+	case D6_CHCR + 0x0:
+		return m_D6_CHCR;
+		break;
+	case D6_CHCR + 0x4:
+	case D6_CHCR + 0x8:
+	case D6_CHCR + 0xC:
+		return 0;
+		break;
+
+	case D6_MADR + 0x0:
+		return m_D6_MADR;
+		break;
+	case D6_MADR + 0x4:
+	case D6_MADR + 0x8:
+	case D6_MADR + 0xC:
+		return 0;
+		break;
+
+	case D6_QWC + 0x0:
+		return m_D6_QWC;
+		break;
+	case D6_QWC + 0x4:
+	case D6_QWC + 0x8:
+	case D6_QWC + 0xC:
+		return 0;
+		break;
+
+	case D6_TADR + 0x0:
+		return m_D6_TADR;
+		break;
+	case D6_TADR + 0x4:
+	case D6_TADR + 0x8:
+	case D6_TADR + 0xC:
 		return 0;
 		break;
 
@@ -775,6 +968,11 @@ void CDMAC::SetRegister(uint32 nAddress, uint32 nData)
 
 	//D5_CHCR
 	case D5_CHCR + 0x0:
+		if(m_sifLinkMode)
+		{
+			m_D5_CHCR = WriteSifChcr(m_D5_CHCR, nData);
+			break;
+		}
 		m_D5_CHCR = nData;
 		if(m_D5_CHCR & CHCR_STR)
 		{
@@ -808,6 +1006,11 @@ void CDMAC::SetRegister(uint32 nAddress, uint32 nData)
 
 	//D6_CHCR
 	case D6_CHCR + 0x0:
+		if(m_sifLinkMode)
+		{
+			m_D6_CHCR = WriteSifChcr(m_D6_CHCR, nData);
+			break;
+		}
 		m_D6_CHCR = nData;
 		if(m_D6_CHCR & 0x100)
 		{

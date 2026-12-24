@@ -51,6 +51,8 @@ namespace Iop
 			STATUS0 = 0x1F801070,
 			MASK0 = 0x1F801074,
 			STATUS1 = 0x1F801078,
+			//With a console BIOS: turns all interrupts on or off
+			CTRL = STATUS1,
 			MASK1 = 0x1F80107C,
 		};
 
@@ -70,8 +72,15 @@ namespace Iop
 		void SetMask(uint64);
 		bool HasPendingInterrupt();
 
+		//With a console BIOS, the registers work like the console's: one
+		//status word, and a global enable that reading turns off. The
+		//built-in BIOS keeps the DMA channels' lines in a second word.
+		void SetHardwareMode(bool);
+
 	private:
 		UNION64_32 m_status = 0;
 		UNION64_32 m_mask = 0;
+		bool m_hardwareMode = false;
+		uint32 m_ctrl = 0;
 	};
 }

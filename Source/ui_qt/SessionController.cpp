@@ -88,6 +88,17 @@ CCore::BOOT_RESULT SessionController::BootLastDisc()
 	return BootDisc(Settings::Get(Settings::DISC_IMAGE_PATH));
 }
 
+CCore::BOOT_RESULT SessionController::BootConsoleBios()
+{
+	auto result = m_core->BootConsoleBios();
+	if(result)
+	{
+		FinishBoot(BOOT_TYPE::CONSOLE_BIOS, fs::path());
+		emit Message(tr("Started the console BIOS."));
+	}
+	return result;
+}
+
 CCore::BOOT_RESULT SessionController::BootArcade(const fs::path& arcadeDefPath)
 {
 	auto result = m_core->BootArcade(arcadeDefPath);
@@ -112,6 +123,8 @@ CCore::BOOT_RESULT SessionController::Reset()
 		return BootElf(path);
 	case BOOT_TYPE::ARCADE:
 		return BootArcade(path);
+	case BOOT_TYPE::CONSOLE_BIOS:
+		return BootConsoleBios();
 	default:
 		return {false, "Nothing was booted yet."};
 	}
@@ -130,6 +143,8 @@ void SessionController::FinishBoot(BOOT_TYPE type, const fs::path& path)
 	m_pausedForFocusLoss = false;
 	m_lastBootType = type;
 	m_lastBootPath = path;
+	//Not something the game list has
+	if(type == BOOT_TYPE::CONSOLE_BIOS) return;
 	if(type != BOOT_TYPE::ARCADE)
 	{
 		TryRegisterBootable(path);

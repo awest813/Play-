@@ -3,6 +3,8 @@
 #include "GenericMipsExecutor.h"
 #include "BlockLookupTwoWay.h"
 #include "../ee/Ee_LleBios.h"
+#include "../ee/SifLink.h"
+#include "Iop_CdvdDrive.h"
 #include "../psx/PsxBios.h"
 #include "../states/MemoryStateFile.h"
 #include "../states/RegisterStateFile.h"
@@ -63,7 +65,16 @@ CSubSystem::CSubSystem(bool ps2Mode)
 	m_cpu.m_pMemoryMap->InsertReadMap(IOP_SCRATCH_ADDR, IOP_SCRATCH_ADDR + IOP_SCRATCH_SIZE - 1, m_scratchPad, 0x06);
 	m_cpu.m_pMemoryMap->InsertReadMap(HW_REG_BEGIN, HW_REG_END, std::bind(&CSubSystem::ReadIoRegister, this, std::placeholders::_1), 0x07);
 
+	//Only answer while a console BIOS runs (SetConsoleHardware)
+	m_cpu.m_pMemoryMap->InsertReadMap(CSifLink::IOP_REGS_START, CSifLink::IOP_REGS_END, std::bind(&CSubSystem::ReadLinkRegister, this, std::placeholders::_1), 0x0A);
+	m_cpu.m_pMemoryMap->InsertReadMap(CCdvdDrive::REGS_START, CCdvdDrive::REGS_END, std::bind(&CSubSystem::ReadDriveRegister, this, std::placeholders::_1), 0x0B);
+
+	m_cpu.m_pMemoryMap->InsertReadMap(CACHE_CONFIG, CACHE_CONFIG + 3, std::bind(&CSubSystem::ReadCacheConfig, this, std::placeholders::_1), 0x0C);
+
 	//Write memory map
+	m_cpu.m_pMemoryMap->InsertWriteMap(CACHE_CONFIG, CACHE_CONFIG + 3, std::bind(&CSubSystem::WriteCacheConfig, this, std::placeholders::_1, std::placeholders::_2), 0x0A);
+	m_cpu.m_pMemoryMap->InsertWriteMap(CSifLink::IOP_REGS_START, CSifLink::IOP_REGS_END, std::bind(&CSubSystem::WriteLinkRegister, this, std::placeholders::_1, std::placeholders::_2), 0x08);
+	m_cpu.m_pMemoryMap->InsertWriteMap(CCdvdDrive::REGS_START, CCdvdDrive::REGS_END, std::bind(&CSubSystem::WriteDriveRegister, this, std::placeholders::_1, std::placeholders::_2), 0x09);
 	m_cpu.m_pMemoryMap->InsertWriteMap((0 * IOP_RAM_SIZE), (0 * IOP_RAM_SIZE) + IOP_RAM_SIZE - 1, m_ram, 0x01);
 	m_cpu.m_pMemoryMap->InsertWriteMap((1 * IOP_RAM_SIZE), (1 * IOP_RAM_SIZE) + IOP_RAM_SIZE - 1, m_ram, 0x02);
 	m_cpu.m_pMemoryMap->InsertWriteMap((2 * IOP_RAM_SIZE), (2 * IOP_RAM_SIZE) + IOP_RAM_SIZE - 1, m_ram, 0x03);
@@ -85,8 +96,6 @@ CSubSystem::CSubSystem(bool ps2Mode)
 	m_dmac.SetReceiveFunction(CDmac::CHANNEL_SPU0, std::bind(&CSpuBase::ReceiveDma, &m_spuCore0, PLACEHOLDER_1, PLACEHOLDER_2, PLACEHOLDER_3, PLACEHOLDER_4));
 	m_dmac.SetReceiveFunction(CDmac::CHANNEL_SPU1, std::bind(&CSpuBase::ReceiveDma, &m_spuCore1, PLACEHOLDER_1, PLACEHOLDER_2, PLACEHOLDER_3, PLACEHOLDER_4));
 	m_dmac.SetReceiveFunction(CDmac::CHANNEL_DEV9, std::bind(&CSpeed::ReceiveDma, &m_speed, PLACEHOLDER_1, PLACEHOLDER_2, PLACEHOLDER_3, PLACEHOLDER_4));
-	m_dmac.SetReceiveFunction(CDmac::CHANNEL_SIO2in, std::bind(&CSio2::ReceiveDmaIn, &m_sio2, PLACEHOLDER_1, PLACEHOLDER_2, PLACEHOLDER_3, PLACEHOLDER_4));
-	m_dmac.SetReceiveFunction(CDmac::CHANNEL_SIO2out, std::bind(&CSio2::ReceiveDmaOut, &m_sio2, PLACEHOLDER_1, PLACEHOLDER_2, PLACEHOLDER_3, PLACEHOLDER_4));
 
 	SetupPageTable();
 }
@@ -173,6 +182,13 @@ void CSubSystem::LoadState(Framework::CZipArchiveReader& archive)
 	m_sio2.LoadState(archive);
 #endif
 	m_bios->LoadState(archive);
+	if(m_sifLink)
+	{
+		HandleStatusWrite();
+		m_cpu.m_State.nHasException = MIPS_EXCEPTION_NONE;
+		m_codeFlushPending = false;
+		m_flushedRam.reset();
+	}
 
 	//Load timing state
 	{
@@ -207,8 +223,77 @@ void CSubSystem::SetRomExecution(bool enabled)
 	}
 }
 
+void CSubSystem::SetConsoleHardware(CSifLink* sifLink, CCdvdDrive* cdvdDrive)
+{
+	m_sifLink = sifLink;
+	m_cdvdDrive = cdvdDrive;
+	bool enabled = (sifLink != nullptr);
+	m_intc.SetHardwareMode(enabled);
+	m_dmac.SetHardwareMode(enabled);
+	m_counters.SetHardwareMode(enabled);
+	m_cpuArch.SetImportStubsTrapped(!enabled);
+	if(enabled)
+	{
+		m_dmac.SetReceiveFunction(CDmac::CHANNEL_SIO2in, std::bind(&CSio2::ReceiveDmaIn, &m_sio2, PLACEHOLDER_1, PLACEHOLDER_2, PLACEHOLDER_3, PLACEHOLDER_4));
+		m_dmac.SetReceiveFunction(CDmac::CHANNEL_SIO2out, std::bind(&CSio2::ReceiveDmaOut, &m_sio2, PLACEHOLDER_1, PLACEHOLDER_2, PLACEHOLDER_3, PLACEHOLDER_4));
+	}
+	m_sio2.SetHardwareMode(enabled, [this]() { m_dmac.ResumeDma(CDmac::CHANNEL_SIO2out); });
+	if(enabled)
+	{
+		m_cpu.m_statusWriteHandler = [this](CMIPS*) { HandleStatusWrite(); };
+	}
+	else
+	{
+		m_cpu.m_statusWriteHandler = nullptr;
+	}
+}
+
+void CSubSystem::SetConsoleOutput(std::function<void(uint8)> output)
+{
+	m_consoleOutput = std::move(output);
+}
+
+void CSubSystem::HandleStatusWrite()
+{
+	static const uint32 STATUS_ISC = 0x10000;
+	uint32 status = m_cpu.m_State.nCOP0[CCOP_SCU::STATUS];
+	bool isolate = (status & STATUS_ISC) != 0;
+	if(isolate != m_cacheIsolated)
+	{
+		m_cacheIsolated = isolate;
+		if(isolate)
+		{
+			//This is how the R3000 flushes its caches: with the data cache
+			//cut off from memory, the stores that follow only clear cache lines.
+			if(!m_isolatedPage) m_isolatedPage = std::make_unique<uint8[]>(MIPS_PAGE_SIZE);
+			MapRamPages(m_isolatedPage.get(), 0);
+		}
+		else
+		{
+			MapRamPages(m_ram, MIPS_PAGE_SIZE);
+			//When it's the instruction cache, the code in memory may have
+			//changed: compile it again, once out of it. Programs clear the data
+			//cache far more often, for their DMA transfers.
+			if(m_cacheConfig & CACHE_CONFIG_INSTRUCTION) m_codeFlushPending = true;
+		}
+	}
+	bool interruptsEnabled = (status & CMIPS::STATUS_IE) && m_intc.HasPendingInterrupt();
+	if((m_codeFlushPending || interruptsEnabled) && (m_cpu.m_State.nHasException == MIPS_EXCEPTION_NONE))
+	{
+		m_cpu.m_State.nHasException = MIPS_EXCEPTION_CHECKPENDINGINT;
+	}
+}
+
 void CSubSystem::Reset()
 {
+	if(m_cacheIsolated)
+	{
+		MapRamPages(m_ram, MIPS_PAGE_SIZE);
+		m_cacheIsolated = false;
+	}
+	m_codeFlushPending = false;
+	m_cacheConfig = CACHE_CONFIG_DEFAULT;
+	m_flushedRam.reset();
 	memset(m_ram, 0, IOP_RAM_SIZE);
 	memset(m_scratchPad, 0, IOP_SCRATCH_SIZE);
 	memset(m_spuRam, 0, SPU_RAM_SIZE);
@@ -237,19 +322,85 @@ void CSubSystem::Reset()
 	m_spuIrqUpdateTicks = 0;
 }
 
+void CSubSystem::MapRamPages(uint8* memory, uint32 stride)
+{
+	for(uint32 addressBit : {0x00000000U, 0x80000000U})
+	{
+		//RAM shows up four times
+		for(uint32 offset = 0; offset < (PS2::IOP_RAM_SIZE * 4); offset += MIPS_PAGE_SIZE)
+		{
+			uint32 page = (offset % PS2::IOP_RAM_SIZE) / MIPS_PAGE_SIZE;
+			m_cpu.MapPages(addressBit | offset, MIPS_PAGE_SIZE, memory + (page * stride));
+		}
+	}
+}
+
 void CSubSystem::SetupPageTable()
 {
+	MapRamPages(m_ram, MIPS_PAGE_SIZE);
 	for(uint32 i = 0; i < 2; i++)
 	{
 		uint32 addressBit = (i == 0) ? 0 : 0x80000000;
 
-		m_cpu.MapPages(addressBit | (PS2::IOP_RAM_SIZE * 0), PS2::IOP_RAM_SIZE, m_ram);
-		m_cpu.MapPages(addressBit | (PS2::IOP_RAM_SIZE * 1), PS2::IOP_RAM_SIZE, m_ram);
-		m_cpu.MapPages(addressBit | (PS2::IOP_RAM_SIZE * 2), PS2::IOP_RAM_SIZE, m_ram);
-		m_cpu.MapPages(addressBit | (PS2::IOP_RAM_SIZE * 3), PS2::IOP_RAM_SIZE, m_ram);
-
 		m_cpu.MapPages(addressBit | PS2::IOP_SCRATCH_ADDR, PS2::IOP_SCRATCH_SIZE, m_scratchPad);
 	}
+}
+
+void CSubSystem::FlushChangedCode()
+{
+	//A flush is meant for whatever was just loaded: throwing away the rest,
+	//hundreds of times while a console starts, would mean compiling most of
+	//it over and over.
+	if(!m_flushedRam)
+	{
+		m_flushedRam = std::make_unique<uint8[]>(PS2::IOP_RAM_SIZE);
+		memcpy(m_flushedRam.get(), m_ram, PS2::IOP_RAM_SIZE);
+		m_cpu.m_executor->ClearActiveBlocksInRange(0, PS2::IOP_RAM_SIZE * 4, false);
+		return;
+	}
+	for(uint32 page = 0; page < PS2::IOP_RAM_SIZE; page += MIPS_PAGE_SIZE)
+	{
+		if(!memcmp(m_flushedRam.get() + page, m_ram + page, MIPS_PAGE_SIZE)) continue;
+		memcpy(m_flushedRam.get() + page, m_ram + page, MIPS_PAGE_SIZE);
+		for(uint32 mirror = 0; mirror < 4; mirror++)
+		{
+			uint32 address = page + (mirror * PS2::IOP_RAM_SIZE);
+			m_cpu.m_executor->ClearActiveBlocksInRange(address, address + MIPS_PAGE_SIZE, false);
+		}
+	}
+}
+
+uint32 CSubSystem::ReadCacheConfig(uint32)
+{
+	return m_cacheConfig;
+}
+
+uint32 CSubSystem::WriteCacheConfig(uint32, uint32 value)
+{
+	m_cacheConfig = value;
+	return 0;
+}
+
+uint32 CSubSystem::ReadLinkRegister(uint32 address)
+{
+	return m_sifLink ? m_sifLink->ReadIopRegister(address) : 0;
+}
+
+uint32 CSubSystem::WriteLinkRegister(uint32 address, uint32 value)
+{
+	if(m_sifLink) m_sifLink->WriteIopRegister(address, value);
+	return 0;
+}
+
+uint32 CSubSystem::ReadDriveRegister(uint32 address)
+{
+	return m_cdvdDrive ? m_cdvdDrive->ReadRegister(address) : 0;
+}
+
+uint32 CSubSystem::WriteDriveRegister(uint32 address, uint32 value)
+{
+	if(m_cdvdDrive) m_cdvdDrive->WriteRegister(address, value);
+	return 0;
 }
 
 uint32 CSubSystem::ReadIoRegister(uint32 address)
@@ -361,6 +512,10 @@ uint32 CSubSystem::WriteIoRegister(uint32 address, uint32 value)
 	{
 		m_ilink.WriteRegister(address, value);
 	}
+	else if((address == CONSOLE_PORT) && m_consoleOutput)
+	{
+		m_consoleOutput(static_cast<uint8>(value));
+	}
 	else
 	{
 		CLog::GetInstance().Warn(LOG_NAME, "Writing to an unknown hardware register (0x%08X, 0x%08X).\r\n", address, value);
@@ -400,6 +555,8 @@ void CSubSystem::CountTicks(int ticks)
 	m_counters.Update(ticks);
 	m_speed.CountTicks(ticks);
 	m_bios->CountTicks(ticks);
+	if(m_sifLink) m_sifLink->CountTicks(ticks);
+	if(m_cdvdDrive) m_cdvdDrive->CountTicks(ticks);
 	m_dmaUpdateTicks += ticks;
 	if(m_dmaUpdateTicks >= g_dmaUpdateDelay)
 	{
@@ -429,6 +586,9 @@ int CSubSystem::ExecuteCpu(int quota)
 {
 	int executed = 0;
 	CheckPendingInterrupts();
+	//The HLE BIOS reports its idle thread as an exception. A console BIOS
+	//has a real one, which would only burn time here.
+	if(m_sifLink && !m_cpu.m_State.nHasException && m_bios->IsIdle()) return 0;
 	if(!m_cpu.m_State.nHasException)
 	{
 		executed = (quota - m_cpu.m_executor->Execute(quota));
@@ -444,6 +604,11 @@ int CSubSystem::ExecuteCpu(int quota)
 		case MIPS_EXCEPTION_CHECKPENDINGINT:
 		{
 			m_cpu.m_State.nHasException = MIPS_EXCEPTION_NONE;
+			if(m_codeFlushPending)
+			{
+				m_codeFlushPending = false;
+				FlushChangedCode();
+			}
 			CheckPendingInterrupts();
 			//Needs to be cleared again because exception flag might be set by BIOS interrupt handler
 			m_cpu.m_State.nHasException = MIPS_EXCEPTION_NONE;

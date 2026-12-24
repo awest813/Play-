@@ -1,6 +1,8 @@
 #include "Iop_LleBios.h"
 #include "../COP_SCU.h"
 #include "Iop_Intc.h"
+#include "../Ps2Const.h"
+#include "Iop_CdvdDrive.h"
 
 using namespace Iop;
 
@@ -17,6 +19,11 @@ void CLleBios::Reset()
 	m_cpu.m_State.nCOP0[CCOP_SCU::STATUS] = STATUS_BEV;
 	m_cpu.m_State.nCOP0[CCOP_SCU::CAUSE] = 0;
 	m_cpu.m_State.nCOP0[CCOP_SCU::PRID] = PRID;
+}
+
+void CLleBios::SetCdvdDrive(CCdvdDrive* cdvdDrive)
+{
+	m_cdvdDrive = cdvdDrive;
 }
 
 void CLleBios::EnterException(uint32 excCode, bool fromDelaySlot)
@@ -66,16 +73,33 @@ void CLleBios::NotifyVBlankEnd()
 
 bool CLleBios::IsIdle()
 {
-	return false;
+	//The kernel's idle thread is a jump to itself, sometimes with a NOP in
+	//front. Only an interrupt gets the processor out of it.
+	static const uint32 OPCODE_NOP = 0;
+	static const uint32 OPCODE_J = 0x08000000;
+	uint32 start = m_cpu.m_State.nPC;
+	if(m_cpu.m_State.nDelayedJumpAddr != MIPS_INVALID_PC) return false;
+	if((start & 0x1FFFFFFF) >= PS2::IOP_RAM_SIZE) return false;
+	uint32 address = start;
+	uint32 opcode = m_cpu.m_pMemoryMap->GetInstruction(address & 0x1FFFFFFF);
+	if(opcode == OPCODE_NOP)
+	{
+		address += 4;
+		opcode = m_cpu.m_pMemoryMap->GetInstruction(address & 0x1FFFFFFF);
+	}
+	uint32 jumpToStart = OPCODE_J | ((start & 0x0FFFFFFF) >> 2);
+	return (opcode == jumpToStart) && (m_cpu.m_pMemoryMap->GetInstruction((address + 4) & 0x1FFFFFFF) == OPCODE_NOP);
 }
 
-void CLleBios::SaveState(Framework::CZipArchiveWriter&)
+void CLleBios::SaveState(Framework::CZipArchiveWriter& archive)
 {
-	//Everything the console BIOS keeps is in the machine's memory and registers.
+	//Everything the console BIOS itself keeps is in the machine's memory and registers.
+	if(m_cdvdDrive) m_cdvdDrive->SaveState(archive);
 }
 
-void CLleBios::LoadState(Framework::CZipArchiveReader&)
+void CLleBios::LoadState(Framework::CZipArchiveReader& archive)
 {
+	if(m_cdvdDrive) m_cdvdDrive->LoadState(archive);
 }
 
 #ifdef DEBUGGER_INCLUDED

@@ -41,6 +41,8 @@ namespace Framework
 //emulation thread sleeps until a command comes.
 namespace Play
 {
+	enum class BIOS_CHOICE;
+
 	class CCore
 	{
 	public:
@@ -101,6 +103,10 @@ namespace Play
 		//call Resume() to run it. On failure, the error says why.
 		BOOT_RESULT BootElf(const fs::path&);
 		BOOT_RESULT BootDisc(const fs::path&);
+		//Starts the console BIOS dump the settings point to, with an empty
+		//disc drive, whichever BIOS the settings choose for games: the
+		//console's own menu comes up. Fails without a valid dump.
+		BOOT_RESULT BootConsoleBios();
 		//Runs an IOP module (.irx) on its own, as the test tools do.
 		BOOT_RESULT BootIopModule(const fs::path&);
 		//Boots an arcade machine from its definition, a file name in the app's
@@ -228,7 +234,7 @@ namespace Play
 	private:
 		void ConnectProgramEvents();
 		template <typename BootFunction>
-		void BootAsync(bool allowConsoleBios, BootFunction, BootCallback);
+		void BootAsync(BIOS_CHOICE, BootFunction, BootCallback);
 
 		std::unique_ptr<CPS2VM> m_virtualMachine;
 		std::vector<Framework::CSignal<void()>::Connection> m_connections;

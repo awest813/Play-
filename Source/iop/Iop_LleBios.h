@@ -6,6 +6,7 @@
 namespace Iop
 {
 	class CIntc;
+	class CCdvdDrive;
 
 	//The IOP side of a console BIOS: the dump's own code runs, and this
 	//class does what the R3000 does in hardware on an exception: it pushes
@@ -37,6 +38,9 @@ namespace Iop
 		//Puts the IOP in its reset state, at the reset vector.
 		void Reset();
 
+		//Saved with the IOP's state.
+		void SetCdvdDrive(CCdvdDrive*);
+
 		//Iop::CBiosBase
 		void HandleException() override;
 		void HandleInterrupt() override;
@@ -57,5 +61,6 @@ namespace Iop
 
 		CMIPS& m_cpu;
 		CIntc& m_intc;
+		CCdvdDrive* m_cdvdDrive = nullptr;
 	};
 }

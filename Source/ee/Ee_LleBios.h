@@ -6,6 +6,7 @@
 
 class CINTC;
 class CDMAC;
+class CSifLink;
 
 namespace Play
 {
@@ -41,6 +42,12 @@ namespace Ee
 			EXCCODE_INTERRUPT = 0,
 			EXCCODE_SYSCALL = 8,
 
+			//The kernel's own data, reached through a fixed TLB entry: the end
+			//of the address space, so that code can use offsets from register 0.
+			KERNEL_WINDOW_ADDR = 0xFFFF8000,
+			KERNEL_WINDOW_SIZE = 0x8000,
+			KERNEL_WINDOW_RAM_ADDR = 0x78000,
+
 			//Where the optional ROMs go, from 0x1E000000.
 			EXTROM_ADDR = 0x1E000000,
 			EXTROM_SIZE = 0x800000,
@@ -50,9 +57,11 @@ namespace Ee
 		};
 
 		//rom0 and extRom are the EE's ROM buffers (EE_BIOS_SIZE and EXTROM_SIZE bytes).
-		CLleBios(CMIPS&, uint8* rom0, uint8* extRom, CINTC&, CDMAC&);
+		CLleBios(CMIPS&, uint8* ram, uint8* rom0, uint8* extRom, CINTC&, CDMAC&);
 
 		void SetImage(std::shared_ptr<const Play::CBiosImage>);
+		//Saved with the EE's state.
+		void SetSifLink(CSifLink*);
 
 		//Ee::CBiosBase
 		void Release() override;
@@ -72,13 +81,16 @@ namespace Ee
 #endif
 
 	private:
+		static uint32 TranslateAddress(CMIPS*, uint32);
 		void EnterException(uint32 excCode, uint32 bootVector, uint32 vector, bool fromDelaySlot);
 
 		CMIPS& m_ee;
+		uint8* m_ram = nullptr;
 		uint8* m_rom0 = nullptr;
 		uint8* m_extRom = nullptr;
 		CINTC& m_intc;
 		CDMAC& m_dmac;
+		CSifLink* m_sifLink = nullptr;
 		std::shared_ptr<const Play::CBiosImage> m_image;
 	};
 }

@@ -20,6 +20,7 @@ extern "C" uint32 Ps2Float_AddProxy(uint32, uint32);
 extern "C" uint32 Ps2Float_DivProxy(uint32, uint32);
 extern "C" uint32 Fpu_AddProxy(uint32, uint32, CMIPS*);
 extern "C" void COP_SCU_SyncPerfCountersProxy(CMIPS*);
+extern "C" void COP_SCU_StatusWriteProxy(CMIPS*);
 extern "C" uint32 Fpu_MulProxy(uint32, uint32, CMIPS*);
 extern "C" uint32 Fpu_MulAddProxy(uint32, uint32, uint32, CMIPS*);
 extern "C" uint32 Ps2Float_SqrtProxy(uint32);
@@ -70,6 +71,7 @@ void WasmFunctions::Register()
 	        {reinterpret_cast<uintptr_t>(&Ps2Float_RsqrtProxy), "iii"},
 	        {reinterpret_cast<uintptr_t>(&VuEfu_ComputeProxy), "iiiii"},
 	        {reinterpret_cast<uintptr_t>(&COP_SCU_SyncPerfCountersProxy), "vi"},
+	        {reinterpret_cast<uintptr_t>(&COP_SCU_StatusWriteProxy), "vi"},
 	        {reinterpret_cast<uintptr_t>(&CCOP_SCU::HandleTLBRead), "vi"},
 	        {reinterpret_cast<uintptr_t>(&CCOP_SCU::HandleTLBWrite), "vi"},
 	        {reinterpret_cast<uintptr_t>(&CPS2OS::TranslateAddress), "iii"},

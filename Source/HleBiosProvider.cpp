@@ -45,6 +45,10 @@ void CHleBiosProvider::Activate()
 	m_ee.SetKernel(&m_eeKernel);
 	m_iop.m_bios = m_iopBiosPtr;
 	m_iop.SetRomExecution(false);
+	m_ee.SetConsoleHardware(nullptr, nullptr);
+	m_ee.SetConsoleOutput(nullptr);
+	m_iop.SetConsoleHardware(nullptr, nullptr);
+	m_iop.SetConsoleOutput(nullptr);
 }
 
 std::string CHleBiosProvider::GetStateIdentity() const
