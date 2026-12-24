@@ -528,7 +528,7 @@ void CFileIoHandler2200::PrepareGenericReply(uint8* ram, const COMMANDHEADER& he
 void CFileIoHandler2200::SendPendingReply(uint8* ram)
 {
 	//Send response
-	if(m_resultPtr[0] != 0)
+	if((ram != nullptr) && (m_resultPtr[0] != 0))
 	{
 		memcpy(ram + m_resultPtr[0], m_pendingReply.buffer.data(), m_pendingReply.replySize);
 	}

@@ -63,7 +63,7 @@ std::vector<uint8> CSys147NANDReader::ReadFile(uint32 fileSector, uint32 fileSiz
 
 void CSys147NANDReader::ReadSector(uint32 sectorIndex, void* buffer)
 {
-	m_stream.Seek((m_baseSector + sectorIndex) * m_sectorSize, Framework::STREAM_SEEK_SET);
+	m_stream.Seek(static_cast<uint64>(m_baseSector + sectorIndex) * m_sectorSize, Framework::STREAM_SEEK_SET);
 	FRAMEWORK_MAYBE_UNUSED auto readAmount = m_stream.Read(buffer, m_dataSize);
 	assert(readAmount == m_dataSize);
 }

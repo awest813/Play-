@@ -158,6 +158,9 @@ uint32 CCdvdman::CdLayerSearchFileDirect(COpticalMedia* opticalMedia, FILEINFO* 
 		return 0;
 	}
 
+	//The program can pass null pointers
+	if((fileInfo == nullptr) || (path == nullptr)) return 0;
+
 	std::string fixedPath(path);
 
 	//Fix all slashes

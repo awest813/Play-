@@ -48,10 +48,12 @@ add_executable(PlayUnitTests
 	FpuCompareInputsTests.cpp
 	GifTests.cpp
 	IopKernelTests.cpp
+	IopStorageTests.cpp
 	IpuTests.cpp
 	TimerDeadlineTests.cpp
 	VuMacroTests.cpp
 	McServTests.cpp
+	MemoryProxyTests.cpp
 	OpticalMediaTests.cpp
 	PadViewTests.cpp
 	BiosImageTests.cpp

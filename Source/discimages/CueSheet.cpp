@@ -46,7 +46,7 @@ void CCueSheet::Read(Framework::CStream& stream)
 		else if(nextCommand == "REM")
 		{
 			//Ignore remarks
-			auto remark = stream.ReadLine();
+			stream.ReadLine();
 		}
 		else
 		{

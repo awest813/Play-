@@ -1168,7 +1168,7 @@ void CGSH_Vulkan::SetRenderingContext(uint64 primReg)
 			{
 				if(tex1.nLODMethod == LOD_CALC_STATIC)
 				{
-					int k = trunc(tex1.GetK());
+					int k = static_cast<int>(tex1.GetK());
 					texMipLevel = std::clamp<int>(k, 0, tex1.nMaxMip);
 					if(texMipLevel != 0)
 					{

@@ -83,7 +83,7 @@ struct PATHINFO
 static PATHINFO SplitPath(const char* path)
 {
 	std::string fullPath(path);
-	auto position = fullPath.find(":");
+	auto position = fullPath.find(':');
 	if(position == std::string::npos)
 	{
 		throw std::runtime_error("Invalid path.");

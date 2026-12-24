@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <thread>
 #include <future>
 #include "filesystem_def.h"
@@ -203,7 +204,8 @@ private:
 	void EmuThread();
 
 	std::thread m_thread;
-	STATUS m_nStatus = PAUSED;
+	//Changed by the emulation thread, and read by any
+	std::atomic<STATUS> m_nStatus = PAUSED;
 	bool m_nEnd = false;
 
 	uint32 m_eeFreqScaleNumerator = 1;

@@ -153,7 +153,7 @@ int32 CAcAta::AtaRequest(uint32 ataCtxPtr, uint32 flag, uint32 commandPtr, uint3
 		    static_cast<uint32>((registers[ATA_REGISTER_LBA_LO]) << 0) |
 		    static_cast<uint32>((registers[ATA_REGISTER_LBA_MID] << 8)) |
 		    static_cast<uint32>((registers[ATA_REGISTER_LBA_HI] << 16));
-		m_hddStream->Seek(lba * sectorSize, Framework::STREAM_SEEK_SET);
+		m_hddStream->Seek(static_cast<uint64>(lba) * sectorSize, Framework::STREAM_SEEK_SET);
 		for(uint32 sector = 0; sector < sectorCount; sector++)
 		{
 			m_hddStream->Read(buffer, sectorSize);

@@ -68,7 +68,7 @@ DevicePtr CHardDiskDevice::Mount(const char* devicePath)
 
 void CHardDiskDevice::CreatePartition(const std::vector<std::string>& createParams)
 {
-	auto partitionName = createParams[0];
+	const auto& partitionName = createParams[0];
 	if(partitionName.empty())
 	{
 		throw std::runtime_error("Invalid partition name.");
@@ -87,7 +87,7 @@ void CHardDiskPartition::Seek(int64, Framework::STREAM_SEEK_DIRECTION)
 
 uint64 CHardDiskPartition::Read(void*, uint64)
 {
-	throw new std::runtime_error("Not supported.");
+	throw std::runtime_error("Not supported.");
 }
 
 uint64 CHardDiskPartition::Write(const void*, uint64 size)

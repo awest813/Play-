@@ -313,8 +313,9 @@ TEST_CASE("IPU IDEC decodes an MPEG-1 intra stream like the reference decoder")
 			{
 				const uint8* pixel = rgba + ((y * g_width) + x) * 4;
 				float cY = refY[y * g_width + x];
-				float cCb = refCb[(y / 2) * (g_width / 2) + (x / 2)] - 128.f;
-				float cCr = refCr[(y / 2) * (g_width / 2) + (x / 2)] - 128.f;
+				uint32 chroma = (y / 2) * (g_width / 2) + (x / 2);
+				float cCb = refCb[chroma] - 128.f;
+				float cCr = refCr[chroma] - 128.f;
 				float expected[3] =
 				    {
 				        cY + 1.402f * cCr,

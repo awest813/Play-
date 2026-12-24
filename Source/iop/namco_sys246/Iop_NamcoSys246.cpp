@@ -648,8 +648,6 @@ void CSys246::SetAxisState(unsigned int padNumber, PS2::CControllerInfo::BUTTON 
 	switch(button)
 	{
 	case PS2::CControllerInfo::BUTTON::ANALOG_LEFT_X:
-		if(axisValue >= 0 || axisValue < 128) m_jvsWheel = axisValue + 128;
-		if(axisValue > 128 || axisValue < 256) m_jvsWheel = axisValue - 128;
 		m_jvsWheel = axisValue;
 		break;
 	case PS2::CControllerInfo::BUTTON::ANALOG_LEFT_Y:

@@ -14,7 +14,6 @@ void ExtractDir(Namco::CSys147NANDReader& reader, uint32 dirSector, fs::path& ou
 		if(dirEntry.type == 'D')
 		{
 			printf("Entering dir %s.\n", dirEntry.name);
-			auto subOutputDir = outputDir / dirEntry.name;
 			ExtractDir(reader, absSector, entryOutputPath);
 			printf("Leaving dir %s.\n", dirEntry.name);
 		}
@@ -22,7 +21,6 @@ void ExtractDir(Namco::CSys147NANDReader& reader, uint32 dirSector, fs::path& ou
 		{
 			printf("Extracting %s.\n", dirEntry.name);
 			auto fileContents = reader.ReadFile(absSector, dirEntry.size);
-			auto outputFile = outputDir / dirEntry.name;
 			auto outputStream = Framework::CreateOutputStdStream(entryOutputPath.native());
 			outputStream.Write(fileContents.data(), fileContents.size());
 		}

@@ -140,7 +140,7 @@ ARCADE_MACHINE_DEF ArcadeMachine::ReadDefinition(const fs::path& arcadeDefPath)
 			    if(!jsonPatch.contains("address") || !jsonPatch.contains("value")) continue;
 			    patch.address = ParseHexStringValue(jsonPatch["address"]);
 			    patch.value = ParseHexStringValue(jsonPatch["value"]);
-			    patches.emplace_back(std::move(patch));
+			    patches.push_back(patch);
 		    }
 		    return patches;
 	    };

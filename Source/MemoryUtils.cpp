@@ -28,7 +28,8 @@ uint64 MemoryUtils_GetDoubleProxy(CMIPS* context, uint32 vAddress)
 	uint32 address = context->m_pAddrTranslator(context, vAddress);
 	assert((address & 0x07) == 0);
 	auto e = context->m_pMemoryMap->GetReadMap(address);
-	INTEGER64 result;
+	//Reads as 0 when nothing is mapped there
+	INTEGER64 result = {};
 #ifdef _DEBUG
 	result.q = 0xCCCCCCCCCCCCCCCCull;
 #endif
@@ -58,7 +59,7 @@ uint128 MemoryUtils_GetQuadProxy(CMIPS* context, uint32 vAddress)
 	uint32 address = context->m_pAddrTranslator(context, vAddress);
 	address &= ~0x0F;
 	auto e = context->m_pMemoryMap->GetReadMap(address);
-	uint128 result;
+	uint128 result = {};
 #ifdef _DEBUG
 	memset(&result, 0xCC, sizeof(result));
 #endif

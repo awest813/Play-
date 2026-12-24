@@ -117,7 +117,7 @@ std::string CMcServ::DecodeMcName(const std::string& inputName)
 			int decodedChar = 0;
 			FRAMEWORK_MAYBE_UNUSED int scanCount = sscanf(inputName.c_str() + i, "%%%02X", &decodedChar);
 			assert(scanCount == 1);
-			result += decodedChar;
+			result += static_cast<char>(decodedChar);
 			i += 2;
 		}
 		else

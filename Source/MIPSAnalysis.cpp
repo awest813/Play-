@@ -439,17 +439,17 @@ bool CMIPSAnalysis::TryGetSJISLatinStringAtAddress(CMIPS* context, uint32 addres
 		case DECODE_STATE_82:
 			if(byte >= 0x4F && byte < 0x59)
 			{
-				result += (byte - 0x4F) + '0';
+				result += static_cast<char>((byte - 0x4F) + '0');
 				state = DECODE_STATE_NORMAL;
 			}
 			else if(byte >= 0x60 && byte < 0x7A)
 			{
-				result += (byte - 0x60) + 'A';
+				result += static_cast<char>((byte - 0x60) + 'A');
 				state = DECODE_STATE_NORMAL;
 			}
 			else if(byte >= 0x81 && byte < 0x9B)
 			{
-				result += (byte - 0x81) + 'a';
+				result += static_cast<char>((byte - 0x81) + 'a');
 				state = DECODE_STATE_NORMAL;
 			}
 			else

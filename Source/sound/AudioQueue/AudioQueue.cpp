@@ -119,7 +119,8 @@ void CAudioQueue::UpdateAverageFill(size_t elapsedFrames)
 {
 	//The machine writes a video frame's worth at a time: average that out,
 	//over half the target so that the tempo settles without swinging.
-	double fill = static_cast<double>(GetAvailable() + (m_output.size() / CHANNELS) - m_outputPosition);
+	size_t outputFrames = m_output.size() / CHANNELS;
+	double fill = static_cast<double>(GetAvailable() + outputFrames - m_outputPosition);
 	double period = static_cast<double>(MsToFrames(m_latencyMs)) / 2;
 	m_averageFill += (fill - m_averageFill) * (1.0 - std::exp(-static_cast<double>(elapsedFrames) / period));
 }

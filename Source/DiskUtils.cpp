@@ -38,7 +38,7 @@
 static std::unique_ptr<Framework::CStream> CreateImageStream(const fs::path& imagePath)
 {
 	static const auto s3ImagePathPrefix = fs::path("//s3/").native();
-	auto imagePathString = imagePath.native();
+	const auto& imagePathString = imagePath.native();
 	if(imagePathString.find(s3ImagePathPrefix) == 0)
 	{
 #ifdef HAS_AMAZON_S3

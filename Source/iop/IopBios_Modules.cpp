@@ -506,8 +506,7 @@ void CIopBios::ProcessModuleReset(const std::string& initCommand)
 	assert(initArguments.size() >= 1);
 	if(initArguments.size() >= 1)
 	{
-		auto loaderPath = initArguments[0];
-		assert(loaderPath.find("UDNL") != std::string::npos);
+		assert(initArguments[0].find("UDNL") != std::string::npos);
 		if(initArguments.size() >= 2)
 		{
 			auto imagePath = initArguments[1];

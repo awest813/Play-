@@ -251,9 +251,8 @@ Framework::Vulkan::CShaderModule CClutLoad::CreateLoadShader(const PIPELINE_CAPS
 		{
 			auto colorPixelLo = colorPixel & NewUint(b, 0xFFFF);
 			auto colorPixelHi = (colorPixel >> NewUint(b, 16)) & NewUint(b, 0xFFFF);
-			auto clutIndexLo = clutIndex;
 			auto clutIndexHi = clutIndex + NewInt(b, 0x100);
-			Store(clutBuffer, clutIndexLo, colorPixelLo);
+			Store(clutBuffer, clutIndex, colorPixelLo);
 			Store(clutBuffer, clutIndexHi, colorPixelHi);
 		}
 		break;

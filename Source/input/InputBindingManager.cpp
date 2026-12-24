@@ -270,7 +270,7 @@ void CInputBindingManager::Reload()
 
 void CInputBindingManager::Load(std::string profile)
 {
-	m_config = CInputConfig::LoadProfile(profile);
+	m_config = CInputConfig::LoadProfile(std::move(profile));
 	Reload();
 }
 

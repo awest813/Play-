@@ -406,6 +406,7 @@ std::vector<DEVICEINFO> CInputProviderSDL3::GetDevices() const
 {
 	std::lock_guard lock(m_mutex);
 	std::vector<DEVICEINFO> devices;
+	devices.reserve(m_devices.size());
 	for(const auto& device : m_devices)
 	{
 		devices.push_back({PROVIDER_ID, device.id, device.name});
