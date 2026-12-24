@@ -12,18 +12,48 @@
   <a href="License.txt"><img src="https://img.shields.io/badge/license-BSD--2--Clause-blue" alt="License: BSD 2-Clause"></a>
 </p>
 
-- **No BIOS file needed.** Play emulates the console's BIOS itself. Running a
-  dump of your own console's BIOS is optional and
-  [still in development](docs/BIOS.md).
-- **One emulator everywhere.** The same core and the same save files on every
-  platform, and as a libretro core.
-- **Vulkan and OpenGL** renderers, with upscaling on Vulkan.
-- **Arcade games** for the [Namco System 2x6](docs/ARCADE.md).
+<p align="center">
+  <a href="#getting-it">Get it</a> ·
+  <a href="#playing">Playing</a> ·
+  <a href="#status">Status</a> ·
+  <a href="#building">Building</a> ·
+  <a href="#documentation">Documentation</a>
+</p>
 
-Games aren't included: use disc images of your own. ISO, CSO, CHD, ISZ, CUE and
-MDS images work, and so do `.elf` programs.
+<p align="center">
+  <img src="docs/images/web.png" alt="Play in a web browser, with its settings open" width="820">
+</p>
+
+<table>
+  <tr>
+    <td width="46%"><img src="docs/images/windows.png" alt="Play on Windows"></td>
+    <td width="54%"><img src="docs/images/touch.png" alt="Play on a phone's screen, with touch controls"></td>
+  </tr>
+</table>
+
+<p align="center"><sub>In a browser, on Windows and on a phone-sized screen. The picture is one of this project's own graphics tests.</sub></p>
+
+## Why Play
+
+- **Nothing to set up.** Play has its own BIOS, so all you need is a
+  disc image of your game.
+- **It runs where you are.** The same emulator on computers, phones and in a web
+  page, and as a libretro core. A save state made on one opens on the others.
+- **Sharper than the console.** Draw up to 16 times finer than a PS2, with
+  scanlines, deinterlacing and integer scaling if you want them.
+- **Sound that keeps up.** When a game runs below full speed, the sound is
+  stretched instead of breaking up.
+- **Controllers just work.** Plug one in while playing, and change any button.
+  On computers, each game can have its own settings.
+- **Checked against the real thing.** Every change runs 78 test programs, and
+  72 of them give exactly what was recorded on a console.
+- **Arcade games** of the [Namco System 2x6](docs/ARCADE.md), light guns and
+  drums included.
 
 ## Getting it
+
+**You need your own games.** None are included. ISO, CSO, CHD, ISZ, CUE and MDS
+disc images work, and so do `.elf` programs.
 
 There are no releases yet. Every push is built, and the results can be
 downloaded with a GitHub account: open the
@@ -44,10 +74,18 @@ choose the build for your system, then its latest successful run, and look under
 ## Playing
 
 Open a disc image from the menu, or add the folder that holds your games to the
-library. Keyboard, controller and touch controls can be used, depending on the
-system.
+library. These are the keys on a computer, and in the web version. All of them
+can be changed.
 
-On Windows, macOS and Linux, Play also takes these options:
+| Pad | Key | Pad | Key |
+|---|---|---|---|
+| Directions | Arrows | Start, Select | Enter, Backspace |
+| Cross, Circle | Z, X | L1, L2, L3 | 1, 2, 3 |
+| Square, Triangle | A, S | R1, R2, R3 | 8, 9, 0 |
+| Left stick | T, F, G, H | Right stick | I, J, K, L |
+
+<details>
+<summary>Command line options (Windows, macOS and Linux)</summary>
 
 | Option | |
 |---|---|
@@ -57,9 +95,23 @@ On Windows, macOS and Linux, Play also takes these options:
 | `--state <slot>` | Load a save state |
 | `--fullscreen` | Start in full screen |
 
+</details>
+
+## Status
+
 Many games work, but not all of them. The original project's
 [compatibility tracker](https://github.com/jpd002/Play-Compatibility) has
 reports for each game.
+
+| | |
+|---|---|
+| Windows, macOS, Linux | Ready to use |
+| Android | Ready to use |
+| iOS | Works, on devices that allow [JIT](docs/IOS.md) |
+| Web browser | Experimental: slower than the apps, and not tried in Safari |
+| Vulkan | The default. The [most exact renderer](docs/RENDERERS.md) |
+| OpenGL | For the web, and devices without Vulkan. Has [known gaps](docs/RENDERERS.md#known-gaps-in-opengl) |
+| Your console's own BIOS | Optional, and [not finished](docs/BIOS.md) |
 
 ## Building
 
@@ -87,8 +139,10 @@ cmake --build --preset linux-ninja-release
 ## Credits
 
 This is a fork of [Play!](https://github.com/jpd002/Play-) by Jean-Philip
-Desjardins and its contributors ([purei.org](https://purei.org)), and goes its
-own way from there. It is available under the [BSD 2-Clause license](License.txt);
+Desjardins and its contributors ([purei.org](https://purei.org)), who made
+nearly everything it's built on. This version goes its own way: the
+[overhaul plan](docs/OVERHAUL_PLAN.md) says what has changed, and what's next.
+It is available under the [BSD 2-Clause license](License.txt);
 the libraries in `deps` have [their own](deps/VENDORED.md).
 
 PlayStation is a trademark of Sony Interactive Entertainment. This project isn't
