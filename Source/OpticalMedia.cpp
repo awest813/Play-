@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include "OpticalMedia.h"
@@ -119,6 +120,37 @@ uint32 COpticalMedia::GetDvdSecondLayerStart() const
 	return m_dvdSecondLayerStart - 0x10;
 }
 
+//Returns the address of the first block in [start, end) that has a primary volume
+//descriptor, or 0
+static uint32 FindVolumeDescriptor(Framework::CStream& stream, uint32 start, uint32 end)
+{
+	static const uint32 blockSize = 2048;
+	static const uint32 chunkBlockCount = 2048;
+	static const char signature[] = "\x01"
+	                                "CD001";
+	std::vector<uint8> chunk;
+	stream.Seek(static_cast<uint64>(start) * blockSize, Framework::STREAM_SEEK_SET);
+	for(uint32 lba = start; lba < end; lba += chunkBlockCount)
+	{
+		uint32 blockCount = std::min<uint32>(chunkBlockCount, end - lba);
+		chunk.resize(blockCount * blockSize);
+		uint64 readSize = 0;
+		while(readSize < chunk.size())
+		{
+			//Some streams give less than what was asked for
+			uint64 count = stream.Read(chunk.data() + readSize, chunk.size() - readSize);
+			if(count == 0) break;
+			readSize += count;
+		}
+		for(uint32 i = 0; i < (readSize / blockSize); i++)
+		{
+			if(!memcmp(chunk.data() + (i * blockSize), signature, sizeof(signature) - 1)) return lba + i;
+		}
+		if(readSize != chunk.size()) break;
+	}
+	return 0;
+}
+
 void COpticalMedia::CheckDualLayerDvd(const StreamPtr& stream)
 {
 	//Heuristic to detect dual layer DVD disc images
@@ -144,24 +176,25 @@ void COpticalMedia::CheckDualLayerDvd(const StreamPtr& stream)
 
 	//Start looking at about 35% of the disc's size
 	auto searchBlockAddress = imageBlockCount * 7 / 20;
-	stream->Seek(static_cast<uint64>(searchBlockAddress) * blockSize, Framework::STREAM_SEEK_SET);
+
+	//The first layer's descriptor says how big it is, and the second one's
+	//descriptor should be 0x10 blocks after its end. Look there first, because
+	//looking everywhere can mean reading gigabytes.
+	{
+		uint32 layerBlockCount = 0;
+		stream->Seek((0x10 * blockSize) + 80, Framework::STREAM_SEEK_SET);
+		stream->Read(&layerBlockCount, 4);
+		if((layerBlockCount >= searchBlockAddress) && (layerBlockCount < imageBlockCount))
+		{
+			uint32 endBlockAddress = std::min<uint32>(imageBlockCount, layerBlockCount + 0x20);
+			m_dvdSecondLayerStart = FindVolumeDescriptor(*stream, layerBlockCount, endBlockAddress);
+		}
+	}
 
 	//Scan all blocks from the search point, looking for a valid ISO9660 descriptor
-	for(auto lba = searchBlockAddress; lba < imageBlockCount; lba++)
+	if(m_dvdSecondLayerStart == 0)
 	{
-		static const uint32 blockHeaderSize = 6;
-		static_assert(blockSize >= blockHeaderSize, "Block header size is too large");
-		char blockHeader[blockHeaderSize];
-		stream->Read(blockHeader, blockHeaderSize);
-		if(
-		    (blockHeader[0] == 0x01) &&
-		    (!strncmp(blockHeader + 1, "CD001", 5)))
-		{
-			//We've found a valid ISO9660 descriptor
-			m_dvdSecondLayerStart = lba;
-			break;
-		}
-		stream->Seek(blockSize - blockHeaderSize, Framework::STREAM_SEEK_CUR);
+		m_dvdSecondLayerStart = FindVolumeDescriptor(*stream, searchBlockAddress, imageBlockCount);
 	}
 
 	//If we haven't found it, something's wrong

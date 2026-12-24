@@ -18,6 +18,7 @@ public:
 private:
 	// One browser round trip fills this many bytes. ISO reads are usually 2048.
 	static constexpr uint32 CACHE_BYTES = 256 * 1024;
+	static constexpr uint32 MAX_READ_BYTES = 4 * 1024 * 1024;
 
 	uint32 ReadFromDevice(void*, uint32, uint64);
 	bool CacheCovers(uint64) const;

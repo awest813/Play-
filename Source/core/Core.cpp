@@ -233,7 +233,13 @@ void CCore::BootDiscAsync(const fs::path& path, BootCallback callback)
 {
 	//The reset in BootPaused() mounts the disc set here.
 	Settings::Set(Settings::DISC_IMAGE_PATH, path);
-	UseDiscGameSettings(path);
+	//The disc is read on the emulation thread. In a browser, the page's thread
+	//provides the disc's contents, and would wait for itself forever.
+	m_virtualMachine->m_mailBox.SendCall(
+	    [this, path]() {
+		    m_virtualMachine->PauseImpl();
+		    UseDiscGameSettings(path);
+	    });
 	BootAsync(
 	    true, [this]() { m_virtualMachine->m_biosProvider->BootDisc(); }, std::move(callback));
 }

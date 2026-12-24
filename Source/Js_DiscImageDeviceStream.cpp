@@ -104,6 +104,16 @@ uint64 CJsDiscImageDeviceStream::Read(void* buffer, uint64 size)
 	{
 		if(!CacheCovers(m_position))
 		{
+			//Big enough to not need the cache
+			if((size - copied) >= CACHE_BYTES)
+			{
+				uint32 chunk = static_cast<uint32>(std::min<uint64>(size - copied, MAX_READ_BYTES));
+				uint32 got = ReadFromDevice(dest + copied, chunk, m_position);
+				if(got == 0) break;
+				m_position += got;
+				copied += got;
+				continue;
+			}
 			if(!FillCache(m_position))
 			{
 				break;
