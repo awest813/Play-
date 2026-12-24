@@ -152,52 +152,6 @@ void CMA_VU::CLower::GenerateEfuCall(uint32 operation, uint32 latency)
 	m_codeGen->PullRel(destination);
 }
 
-void CMA_VU::CLower::GenerateEATAN()
-{
-	auto destination = VUShared::g_pipeInfoP.heldValue;
-	VUShared::QueueInPipeline(VUShared::g_pipeInfoP, m_codeGen, LATENCY_EATAN, m_relativePipeTime);
-
-	//t can be out of range (e.g. when y + x is 0)
-	m_codeGen->FP_PushRel32(offsetof(CMIPS, m_State.nCOP2T));
-	m_codeGen->FP_ClampS();
-	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP2T));
-
-	static const uint32 pi4 = 0x3F490FDB;
-	const unsigned int seriesLength = 8;
-	static const uint32 seriesConstants[seriesLength] =
-	    {
-	        0x3F7FFFF5,
-	        0xBEAAA61C,
-	        0x3E4C40A6,
-	        0xBE0E6C63,
-	        0x3DC577DF,
-	        0xBD6501C4,
-	        0x3CB31652,
-	        0xBB84D7E7,
-	    };
-	static const unsigned int seriesExponents[seriesLength] =
-	    {
-	        1,
-	        3,
-	        5,
-	        7,
-	        9,
-	        11,
-	        13,
-	        15};
-
-	ApplySumSeries(offsetof(CMIPS, m_State.nCOP2T),
-	               seriesConstants, seriesExponents, seriesLength);
-
-	{
-		float constant = *reinterpret_cast<const float*>(&pi4);
-		m_codeGen->FP_PushCst32(constant);
-		m_codeGen->FP_AddS();
-	}
-
-	PullEfuResult(destination);
-}
-
 //////////////////////////////////////////////////
 //General Instructions
 //////////////////////////////////////////////////
@@ -698,19 +652,7 @@ void CMA_VU::CLower::ESADD()
 //1D
 void CMA_VU::CLower::EATANxy()
 {
-	//Compute t = (y - x) / (y + x)
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
-	m_codeGen->FP_SubS();
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[1]));
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
-	m_codeGen->FP_AddS();
-
-	m_codeGen->FP_DivS();
-	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP2T));
-
-	GenerateEATAN();
+	GenerateEfuCall(VuEfu::OP_EATANXY, LATENCY_EATAN);
 }
 
 //1E
@@ -783,19 +725,7 @@ void CMA_VU::CLower::ERSADD()
 //1D
 void CMA_VU::CLower::EATANxz()
 {
-	//Compute t = (z - x) / (z + x)
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
-	m_codeGen->FP_SubS();
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[2]));
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[0]));
-	m_codeGen->FP_AddS();
-
-	m_codeGen->FP_DivS();
-	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP2T));
-
-	GenerateEATAN();
+	GenerateEfuCall(VuEfu::OP_EATANXZ, LATENCY_EATAN);
 }
 
 //1E
@@ -807,19 +737,7 @@ void CMA_VU::CLower::ERSQRT()
 //1F
 void CMA_VU::CLower::EATAN()
 {
-	//Compute t = (x - 1) / (x + 1)
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
-	m_codeGen->FP_PushCst32(1.0f);
-	m_codeGen->FP_SubS();
-
-	PushEfuOperand(offsetof(CMIPS, m_State.nCOP2[m_nIS].nV[m_nFSF]));
-	m_codeGen->FP_PushCst32(1.0f);
-	m_codeGen->FP_AddS();
-
-	m_codeGen->FP_DivS();
-	m_codeGen->FP_PullRel32(offsetof(CMIPS, m_State.nCOP2T));
-
-	GenerateEATAN();
+	GenerateEfuCall(VuEfu::OP_EATAN, LATENCY_EATAN);
 }
 
 //////////////////////////////////////////////////

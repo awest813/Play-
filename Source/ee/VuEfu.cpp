@@ -64,6 +64,25 @@ namespace
 		}
 		return result;
 	}
+
+	//atan(y / x) = pi/4 + atan(t), with t = (y - x) / (y + x)
+	uint32 Atan(uint32 y, uint32 x)
+	{
+		// clang-format off
+		static const uint32 constants[] = {0x3F7FFFF5, 0xBEAAA61C, 0x3E4C40A6, 0xBE0E6C63, 0x3DC577DF, 0xBD6501C4, 0x3CB31652, 0xBB84D7E7};
+		// clang-format on
+		const uint32 pi4 = 0x3F490FDB;
+		uint32 t = Ps2Float::Div(Add(y, x ^ 0x80000000), Add(y, x));
+		uint32 t2 = Mul(t, t);
+		uint32 power = t;
+		uint32 result = Mul(power, constants[0]);
+		for(unsigned int i = 1; i < std::size(constants); i++)
+		{
+			power = Mul(power, t2);
+			result = Add(result, Mul(power, constants[i]));
+		}
+		return Add(result, pi4);
+	}
 }
 
 uint32 VuEfu::Compute(OPERATION operation, const uint32* vector, uint32 field)
@@ -90,6 +109,12 @@ uint32 VuEfu::Compute(OPERATION operation, const uint32* vector, uint32 field)
 		return ReciprocalSqrt(SquareSum(vector));
 	case OP_ESUM:
 		return Add(Add(Add(vector[0], vector[1]), vector[2]), vector[3]);
+	case OP_EATAN:
+		return Atan(value, g_one);
+	case OP_EATANXY:
+		return Atan(vector[1], vector[0]);
+	case OP_EATANXZ:
+		return Atan(vector[2], vector[0]);
 	default:
 		assert(false);
 		return 0;

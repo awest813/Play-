@@ -270,7 +270,6 @@ private:
 
 		void ApplySumSeries(size_t, const uint32*, const unsigned int*, unsigned int);
 		void GenerateEfuCall(uint32, uint32);
-		void GenerateEATAN();
 		void PushEfuOperand(size_t);
 		void PullEfuResult(size_t);
 

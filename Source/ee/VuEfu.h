@@ -22,6 +22,9 @@ namespace VuEfu
 		OP_ELENG,
 		OP_ERLENG,
 		OP_ESUM,
+		OP_EATAN,
+		OP_EATANXY,
+		OP_EATANXZ,
 	};
 
 	uint32 Compute(OPERATION, const uint32* vector, uint32 field);
