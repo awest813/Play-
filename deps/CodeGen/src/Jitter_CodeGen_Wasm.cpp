@@ -290,6 +290,7 @@ void CCodeGen_Wasm::GenerateCode(const StatementList& statements, unsigned int s
 	BuildLabelFlows(statements);
 	PrepareSignatures(moduleBuilder, statements);
 	PrepareLocalVars(statements);
+	WriteLocalConstants();
 
 	for(auto statementIterator = statements.begin(); statementIterator != statements.end(); statementIterator++)
 	{
@@ -650,8 +651,28 @@ void CCodeGen_Wasm::PrepareLocalVars(const StatementList& statements)
 			bool isVector = SymbolMatches(MATCH_VARIABLE128, statement.dst);
 			CSymbol scratch(isVector ? SYM_REGISTER128 : SYM_FP_REGISTER32, SCRATCH_REGISTER, 0);
 			AddLocal(&scratch);
+			if(isVector)
+			{
+				for(uint32 reg : {MD_EXPONENT_REGISTER, MD_LARGEST_REGISTER, MD_SMALLEST_REGISTER})
+				{
+					CSymbol constant(SYM_REGISTER128, reg, 0);
+					AddLocal(&constant);
+				}
+			}
 		}
 	}
+}
+
+//Every vector operation needs these. Engines load a constant again each time it's
+//written in the code, with several instructions.
+void CCodeGen_Wasm::WriteLocalConstants()
+{
+	CSymbol constant(SYM_REGISTER128, MD_EXPONENT_REGISTER, 0);
+	if(m_localLocations.find(GetLocalKey(&constant)) == std::end(m_localLocations)) return;
+
+	MdSetLocalConstant(MD_EXPONENT_REGISTER, 0x7F800000);
+	MdSetLocalConstant(MD_LARGEST_REGISTER, 0x7F7FFFFF);
+	MdSetLocalConstant(MD_SMALLEST_REGISTER, 0xFF7FFFFF);
 }
 
 void CCodeGen_Wasm::AddLocal(const CSymbol* symbol)

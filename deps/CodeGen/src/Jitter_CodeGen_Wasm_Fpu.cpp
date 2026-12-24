@@ -94,7 +94,6 @@ void CCodeGen_Wasm::Emit_Fpu_Arithmetic(const STATEMENT& statement)
 	CommitSymbol(dst);
 }
 
-//Replaces the value at the top of the stack with a zero of the same sign if it's a denormal
 //Flushes denormals, and fixes results that are too large. Truncating never makes an
 //infinity from finite operands, but the largest number. Only a division by zero does.
 void CCodeGen_Wasm::FixTruncated(CSymbol* src1, CSymbol* src2, bool isDivision)
@@ -167,6 +166,7 @@ void CCodeGen_Wasm::FixTruncated(CSymbol* src1, CSymbol* src2, bool isDivision)
 	PushLocal(&scratch);
 }
 
+//Replaces the value at the top of the stack with a zero of the same sign if it's a denormal
 void CCodeGen_Wasm::FlushDenormal()
 {
 	CSymbol scratch(SYM_FP_REGISTER32, SCRATCH_REGISTER, 0);

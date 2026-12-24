@@ -84,6 +84,7 @@ namespace Jitter
 		void PrepareSignatures(CWasmModuleBuilder&, const StatementList&);
 		void RegisterSignature(CWasmModuleBuilder&, std::string);
 		void PrepareLocalVars(const StatementList&);
+		void WriteLocalConstants();
 
 		typedef std::pair<SYM_TYPE, uint32> LocalKey;
 
@@ -91,6 +92,10 @@ namespace Jitter
 		{
 			//Id of a register that the register allocator doesn't know about
 			SCRATCH_REGISTER = 0x100,
+			//Constants of vector operations, set when the function starts
+			MD_EXPONENT_REGISTER,
+			MD_LARGEST_REGISTER,
+			MD_SMALLEST_REGISTER,
 		};
 
 		static LocalKey GetLocalKey(const CSymbol*);
@@ -121,6 +126,8 @@ namespace Jitter
 		static bool IsCallResultUsed(const StatementList&, StatementList::const_iterator);
 		void MdDemoteTruncated();
 		void MdPushHighHalf(CSymbol*);
+		void MdPushLocalConstant(uint32);
+		void MdSetLocalConstant(uint32, uint32);
 
 		void MarkLabel(const STATEMENT&);
 

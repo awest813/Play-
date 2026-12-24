@@ -85,6 +85,19 @@ void CCodeGen_Wasm::MdPushConstant(ValueType value)
 	}
 }
 
+void CCodeGen_Wasm::MdSetLocalConstant(uint32 reg, uint32 value)
+{
+	CSymbol constant(SYM_REGISTER128, reg, 0);
+	MdPushConstant<uint32>(value);
+	PullLocal(&constant);
+}
+
+void CCodeGen_Wasm::MdPushLocalConstant(uint32 reg)
+{
+	CSymbol constant(SYM_REGISTER128, reg, 0);
+	PushLocal(&constant);
+}
+
 //Same as DemoteTruncated, for a f64x2
 void CCodeGen_Wasm::MdDemoteTruncated()
 {
@@ -187,7 +200,6 @@ void CCodeGen_Wasm::Emit_Md_ToSingleI32(const STATEMENT& statement)
 	CommitSymbol(dst);
 }
 
-//Same as FlushDenormal, for every element of a vector
 //See FixTruncated. Rare enough to be worth a branch.
 void CCodeGen_Wasm::MdFixOverflow(CSymbol* src1, CSymbol* src2, bool isDivision)
 {
@@ -209,12 +221,15 @@ void CCodeGen_Wasm::MdFixOverflow(CSymbol* src1, CSymbol* src2, bool isDivision)
 
 	if(!IsVectorTruncating())
 	{
-		//This mode only comes close to truncating. Infinities also become the
-		//largest number, but the PS2 has none. A NaN stays one.
-		MdPushConstant<uint32>(0x7F7FFFFF);
-		writeOp(Wasm::INST_F32x4_PMIN);
-		MdPushConstant<uint32>(0xFF7FFFFF);
-		writeOp(Wasm::INST_F32x4_PMAX);
+		//This mode only comes close to truncating. Infinities and NaNs also become
+		//the largest number: the PS2 has none. Compared as integers, only those are
+		//above it (positive numbers are below all negative ones when unsigned, and
+		//negative ones below all others when signed). Takes fewer cycles than
+		//comparing as floats, which matters after every operation.
+		MdPushLocalConstant(MD_LARGEST_REGISTER);
+		writeOp(Wasm::INST_I32x4_MIN_S);
+		MdPushLocalConstant(MD_SMALLEST_REGISTER);
+		writeOp(Wasm::INST_I32x4_MIN_U);
 		return;
 	}
 
@@ -255,6 +270,7 @@ void CCodeGen_Wasm::MdFixOverflow(CSymbol* src1, CSymbol* src2, bool isDivision)
 	PushLocal(&scratch);
 }
 
+//Same as FlushDenormal, for every element of a vector
 void CCodeGen_Wasm::MdFlushDenormals()
 {
 	CSymbol scratch(SYM_REGISTER128, SCRATCH_REGISTER, 0);
@@ -265,7 +281,7 @@ void CCodeGen_Wasm::MdFlushDenormals()
 	PushLocal(&scratch);
 
 	//The exponent is 0 for zeros and denormals
-	MdPushConstant<uint32>(0x7F800000);
+	MdPushLocalConstant(MD_EXPONENT_REGISTER);
 	m_functionStream.Write8(Wasm::INST_PREFIX_SIMD);
 	m_functionStream.Write8(Wasm::INST_V128_AND);
 	MdPushConstant<uint32>(0);
