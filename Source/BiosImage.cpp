@@ -176,7 +176,7 @@ void CBiosImage::LoadCompanions()
 {
 	auto load = [this](const char* extension, std::vector<uint8>& data) {
 		//Case varies between dumping tools: try both.
-		for(auto candidate : {std::string(extension), ToLower(extension)})
+		for(const auto& candidate : {std::string(extension), ToLower(extension)})
 		{
 			auto path = m_path;
 			path.replace_extension(candidate);

@@ -19,9 +19,6 @@
 
 void CNamcoSys246Driver::PrepareEnvironment(CPS2VM* virtualMachine, const ARCADE_MACHINE_DEF& def)
 {
-	fs::path arcadeRomPath = Play::Settings::Get(Play::Settings::ARCADE_ROMS_DIRECTORY);
-	auto baseId = def.parent.empty() ? def.id : def.parent;
-
 	//Mount CDVD
 	if(!def.cdvdFileName.empty())
 	{

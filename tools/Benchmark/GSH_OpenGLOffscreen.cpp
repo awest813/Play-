@@ -93,13 +93,13 @@ struct CGSH_OpenGLOffscreen::EGL
 
 	void Close()
 	{
-		if(context != EGL_NO_CONTEXT)
+		if((context != EGL_NO_CONTEXT) && MakeCurrent && DestroyContext)
 		{
 			MakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
 			DestroyContext(display, context);
 			context = EGL_NO_CONTEXT;
 		}
-		if(display != EGL_NO_DISPLAY)
+		if((display != EGL_NO_DISPLAY) && Terminate)
 		{
 			Terminate(display);
 			display = EGL_NO_DISPLAY;

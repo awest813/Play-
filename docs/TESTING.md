@@ -47,6 +47,19 @@ headless Linux build has, so not the Qt, Android, iOS or web frontends.
 If a finding is wrong, make the code clearer if that's possible. Otherwise put
 `// NOLINTNEXTLINE(name-of-the-check)` before the line, with the reason.
 
+## ThreadSanitizer
+
+```
+cmake --preset tsan
+cmake --build --preset tsan
+ctest --preset tsan
+```
+
+The renderer tests are skipped in the nightly run, which has no graphics
+driver. With Mesa's software drivers installed they run and fail, on races
+inside Mesa: the report's own frames are in `libvulkan_lvp.so` or
+`libgallium`. See `docs/BUILDING.md` if it won't start.
+
 ## Coverage
 
 ```
