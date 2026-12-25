@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Iop_Module.h"
+#include "Iop_Multitap.h"
 #include "Iop_SifMan.h"
 #include "Iop_SifModuleProvider.h"
 #include "../PadInterface.h"
@@ -26,6 +27,10 @@ namespace Iop
 		bool Invoke(uint32, uint32*, uint32, uint32*, uint32, uint8*) override;
 		void SaveState(Framework::CZipArchiveWriter&) const override;
 		void LoadState(Framework::CZipArchiveReader&) override;
+		//Kept by resets.
+		void SetMultitap(Multitap::LOCATION);
+		Multitap::LOCATION GetMultitap() const;
+
 		void SetButtonState(unsigned int, PS2::CControllerInfo::BUTTON, bool, uint8*) override;
 		void SetAxisState(unsigned int, PS2::CControllerInfo::BUTTON, uint8, uint8*) override;
 		void GetVibration(unsigned int padId, uint8& largeMotor, uint8& smallMotor) override{};
@@ -41,7 +46,7 @@ namespace Iop
 	private:
 		enum
 		{
-			MAX_PADS = 2,
+			MAX_PADS = Multitap::MAX_PADS,
 		};
 
 		struct PADDATA
@@ -192,9 +197,13 @@ namespace Iop
 		};
 
 		PAD_DATA_TYPE m_padDataType = PAD_DATA_STD;
+		Multitap::LOCATION m_multitap = Multitap::LOCATION_NONE;
+		//Where the program wants each of the user's controllers
 		uint32 m_padDataAddress[MAX_PADS]{};
 
 		void Open(uint32*, uint32, uint32*, uint32, uint8*);
+		void GetPortMax(uint32*, uint32, uint32*, uint32, uint8*);
+		void GetSlotMax(uint32*, uint32, uint32*, uint32, uint8*);
 		void SetMainMode(uint32*, uint32, uint32*, uint32, uint8*);
 		void Close(uint32*, uint32, uint32*, uint32, uint8*);
 		void SetActuatorAlign(uint32*, uint32, uint32*, uint32, uint8*);
@@ -206,6 +215,7 @@ namespace Iop
 
 		static void PDF_InitializeStruct0(CPadDataInterface*);
 		static void PDF_InitializeStruct1(CPadDataInterface*);
+		static void PDF_SetDisconnected(CPadDataInterface*);
 		static void PDF_SetMode(CPadDataInterface*, uint8);
 		static void PDF_SetButtonState(CPadDataInterface*, PS2::CControllerInfo::BUTTON, bool);
 		static void PDF_SetAxisState(CPadDataInterface*, PS2::CControllerInfo::BUTTON, uint8);

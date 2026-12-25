@@ -49,6 +49,7 @@ namespace
 
 	struct BUTTON_PRESS
 	{
+		uint32 pad = 0;
 		PS2::CControllerInfo::BUTTON button = PS2::CControllerInfo::CROSS;
 		uint32 frame = 0;
 	};
@@ -56,8 +57,15 @@ namespace
 	//Long enough for programs that only read the pads every few frames
 	constexpr uint32 BUTTON_PRESS_FRAMES = 6;
 
-	bool ParseButtonPress(const std::string& text, BUTTON_PRESS& press)
+	//"cross@60", or "3:cross@60" for the third controller
+	bool ParseButtonPress(std::string text, BUTTON_PRESS& press)
 	{
+		if((text.size() > 2) && (text[1] == ':'))
+		{
+			if((text[0] < '1') || (text[0] > '4')) return false;
+			press.pad = text[0] - '1';
+			text = text.substr(2);
+		}
 		auto separator = text.find('@');
 		if(separator == std::string::npos) return false;
 		auto name = text.substr(0, separator);
@@ -93,7 +101,7 @@ namespace
 				if((m_frame != press.frame) && (m_frame != (press.frame + BUTTON_PRESS_FRAMES))) continue;
 				for(auto padInterface : m_interfaces)
 				{
-					padInterface->SetButtonState(0, press.button, m_frame == press.frame, ram);
+					padInterface->SetButtonState(press.pad, press.button, m_frame == press.frame, ram);
 				}
 			}
 		}
@@ -362,7 +370,7 @@ namespace
 		printf("\t\t\t\trun (default: a new folder, deleted at the end).\n");
 		printf("\t--gs <null|vulkan|opengl>\tRenderer (default null). vulkan and opengl draw off screen.\n");
 		printf("\t--press <button@frame>\tPresses a button of the first pad for a moment (repeatable),\n");
-		printf("\t\t\t\tfor example --press cross@300.\n");
+		printf("\t\t\t\tfor example --press cross@300, or 3:cross@300 for the third pad.\n");
 		printf("\t--console <file>\tSaves what the program (or the console BIOS) prints.\n");
 		printf("\t--gs-ram-hash <frame>\tPrints a hash of GS memory as drawn at the start of that frame,\n");
 		printf("\t\t\t\tto compare renderers (frame 1 is the first).\n");

@@ -16,6 +16,7 @@ running the benchmarks needs no MIPS toolchain.
 | `gs_readback.elf` | GS readback: draws 48 large sprites and a small one whose colour encodes the frame number, then reads the small one back through VIF1 (local to host transfer) and exits if the colour is not this frame's | paced to vsync |
 | `pad_view.elf` | The first controller, through the ROM's driver and SIF RPC: a coloured square for each pressed button, a dot for each stick | paced to vsync |
 | `card_save.elf` | Saves a file to the first memory card through the ROM's driver and reads it back, then says how it went on the debug port (`playbench --console`) and with a green or red background. With `playbench --data`, it counts its runs | stops when done |
+| `multitap_view.elf` | The controllers in every slot of both ports, through the ROM's newer controller driver and its multitap driver. A line on the debug port (`playbench --console`) for each change, and a green background while a button is pressed | paced to vsync |
 
 `gs_scenes` is not a speed test. It draws the same frame every frame, so the
 GS memory it leaves can be compared between renderers: `playbench --gs vulkan
@@ -26,7 +27,7 @@ well: the `VulkanReadback` tests run it on both draw paths and fail if it exits
 early on stale data.
 `pad_view` shows what a program sees of the controller, which is handy to try
 one by hand. `PlayUnitTests` and the web page's test (`js/play_browser/e2e`)
-read its answers. `PlayUnitTests` runs `card_save` as well.
+read its answers. `PlayUnitTests` runs `card_save` and `multitap_view` as well.
 
 "Flat out" programs never wait, so the EE is always busy and frames per second
 measure how fast the recompiler runs EE code. "Paced" programs do a fixed amount

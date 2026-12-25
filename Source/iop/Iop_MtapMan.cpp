@@ -6,7 +6,8 @@ using namespace Iop;
 
 #define LOG_NAME "iop_mtapman"
 
-CMtapMan::CMtapMan()
+CMtapMan::CMtapMan(PadManPtr padman)
+    : m_padman(std::move(padman))
 {
 	m_module901 = CSifModuleAdapter(std::bind(&CMtapMan::Invoke901, this,
 	                                          std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5, std::placeholders::_6));
@@ -56,6 +57,9 @@ bool CMtapMan::Invoke902(uint32 method, uint32* args, uint32 argsSize, uint32* r
 {
 	switch(method)
 	{
+	case 1:
+		ret[1] = PortClose(args[0]);
+		break;
 	default:
 		CLog::GetInstance().Warn(LOG_NAME, "Unknown method invoked (0x%08X, 0x%08X).\r\n", 0x902, method);
 		break;
@@ -67,6 +71,9 @@ bool CMtapMan::Invoke903(uint32 method, uint32* args, uint32 argsSize, uint32* r
 {
 	switch(method)
 	{
+	case 1:
+		ret[1] = GetConnection(args[0]);
+		break;
 	default:
 		CLog::GetInstance().Warn(LOG_NAME, "Unknown method invoked (0x%08X, 0x%08X).\r\n", 0x903, method);
 		break;
@@ -74,8 +81,22 @@ bool CMtapMan::Invoke903(uint32 method, uint32* args, uint32 argsSize, uint32* r
 	return true;
 }
 
+//Ports 0 and 1 are the controllers', 2 and 3 the memory cards'
+
 uint32 CMtapMan::PortOpen(uint32 port)
 {
-	CLog::GetInstance().Warn(LOG_NAME, "PortOpen(port = %d);\r\n", port);
-	return 0;
+	CLog::GetInstance().Print(LOG_NAME, "PortOpen(port = %d);\r\n", port);
+	return GetConnection(port);
+}
+
+uint32 CMtapMan::PortClose(uint32 port)
+{
+	CLog::GetInstance().Print(LOG_NAME, "PortClose(port = %d);\r\n", port);
+	return 1;
+}
+
+uint32 CMtapMan::GetConnection(uint32 port) const
+{
+	if(port >= (Multitap::CONSOLE_PORTS * 2)) return 0;
+	return Multitap::IsConnected(m_padman->GetMultitap(), port % Multitap::CONSOLE_PORTS) ? 1 : 0;
 }

@@ -54,6 +54,7 @@ add_executable(PlayUnitTests
 	TimerDeadlineTests.cpp
 	VuMacroTests.cpp
 	McServTests.cpp
+	MultitapTests.cpp
 	MemoryProxyTests.cpp
 	OpticalMediaTests.cpp
 	PadViewTests.cpp

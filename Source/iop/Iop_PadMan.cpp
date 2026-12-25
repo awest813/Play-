@@ -18,7 +18,10 @@ using namespace PS2;
 #define STATE_PADDATA ("iop_padman/paddata.xml")
 #define STATE_PADDATA_PAD0_ADDRESS ("pad_address0")
 #define STATE_PADDATA_PAD1_ADDRESS ("pad_address1")
+#define STATE_PADDATA_PAD2_ADDRESS ("pad_address2")
+#define STATE_PADDATA_PAD3_ADDRESS ("pad_address3")
 #define STATE_PADDATA_TYPE ("type")
+#define STATE_PADDATA_MULTITAP ("multitap")
 
 std::string CPadMan::GetId() const
 {
@@ -62,6 +65,12 @@ bool CPadMan::Invoke(uint32 method, uint32* args, uint32 argsSize, uint32* ret, 
 	case 0x00000008:
 		SetActuatorAlign(args, argsSize, ret, retSize, ram);
 		break;
+	case 0x0000000C:
+		GetPortMax(args, argsSize, ret, retSize, ram);
+		break;
+	case 0x0000000D:
+		GetSlotMax(args, argsSize, ret, retSize, ram);
+		break;
 	case 0x00000010:
 		Init(args, argsSize, ret, retSize, ram);
 		break;
@@ -81,7 +90,10 @@ void CPadMan::SaveState(Framework::CZipArchiveWriter& archive) const
 
 	registerFile->SetRegister32(STATE_PADDATA_PAD0_ADDRESS, m_padDataAddress[0]);
 	registerFile->SetRegister32(STATE_PADDATA_PAD1_ADDRESS, m_padDataAddress[1]);
+	registerFile->SetRegister32(STATE_PADDATA_PAD2_ADDRESS, m_padDataAddress[2]);
+	registerFile->SetRegister32(STATE_PADDATA_PAD3_ADDRESS, m_padDataAddress[3]);
 	registerFile->SetRegister32(STATE_PADDATA_TYPE, m_padDataType);
+	registerFile->SetRegister32(STATE_PADDATA_MULTITAP, m_multitap);
 
 	archive.InsertFile(std::move(registerFile));
 }
@@ -91,7 +103,20 @@ void CPadMan::LoadState(Framework::CZipArchiveReader& archive)
 	CRegisterStateFile registerFile(*archive.BeginReadFile(STATE_PADDATA));
 	m_padDataAddress[0] = registerFile.GetRegister32(STATE_PADDATA_PAD0_ADDRESS);
 	m_padDataAddress[1] = registerFile.GetRegister32(STATE_PADDATA_PAD1_ADDRESS);
+	m_padDataAddress[2] = registerFile.GetRegister32(STATE_PADDATA_PAD2_ADDRESS);
+	m_padDataAddress[3] = registerFile.GetRegister32(STATE_PADDATA_PAD3_ADDRESS);
 	m_padDataType = static_cast<PAD_DATA_TYPE>(registerFile.GetRegister32(STATE_PADDATA_TYPE));
+	m_multitap = static_cast<Multitap::LOCATION>(registerFile.GetRegister32(STATE_PADDATA_MULTITAP));
+}
+
+void CPadMan::SetMultitap(Multitap::LOCATION location)
+{
+	m_multitap = location;
+}
+
+Multitap::LOCATION CPadMan::GetMultitap() const
+{
+	return m_multitap;
 }
 
 void CPadMan::SetButtonState(unsigned int padNumber, CControllerInfo::BUTTON button, bool pressed, uint8* ram)
@@ -125,15 +150,25 @@ void CPadMan::Open(uint32* args, uint32 argsSize, uint32* ret, uint32 retSize, u
 	CLog::GetInstance().Print(LOG_NAME, "Open(port = %d, slot = %d, padAreaAddr = 0x%08x);\r\n",
 	                          port, slot, address);
 
-	if(port < MAX_PADS)
+	uint32 padIndex = Multitap::GetPadIndex(m_multitap, port, slot);
+	if((port < Multitap::CONSOLE_PORTS) && (slot < Multitap::SLOTS))
 	{
-		m_padDataAddress[port] = address;
 		m_padDataType = GetDataType(ram + address);
 
 		CLog::GetInstance().Print(LOG_NAME, "Detected data type %d.\r\n", m_padDataType);
 
 		ExecutePadDataFunction(&CPadMan::PDF_InitializeStruct0, ram + address, 0);
 		ExecutePadDataFunction(&CPadMan::PDF_InitializeStruct1, ram + address, 1);
+
+		if(padIndex != Multitap::NO_PAD)
+		{
+			m_padDataAddress[padIndex] = address;
+		}
+		else
+		{
+			ExecutePadDataFunction(&CPadMan::PDF_SetDisconnected, ram + address, 0);
+			ExecutePadDataFunction(&CPadMan::PDF_SetDisconnected, ram + address, 1);
+		}
 	}
 
 	//Returns 0 on error
@@ -152,9 +187,10 @@ void CPadMan::SetMainMode(uint32* args, uint32 argsSize, uint32* ret, uint32 ret
 
 	assert(mode <= 1);
 
-	if(port < MAX_PADS)
+	uint32 padIndex = Multitap::GetPadIndex(m_multitap, port, slot);
+	if(padIndex != Multitap::NO_PAD)
 	{
-		uint32 padDataAddress = m_padDataAddress[port];
+		uint32 padDataAddress = m_padDataAddress[padIndex];
 		if(padDataAddress != 0)
 		{
 			ExecutePadDataFunction(std::bind(&CPadMan::PDF_SetMode, PLACEHOLDER_1, mode ? PAD_MODE_DUALSHOCK : PAD_MODE_DIGITAL),
@@ -174,9 +210,10 @@ void CPadMan::Close(uint32* args, uint32 argsSize, uint32* ret, uint32 retSize, 
 	CLog::GetInstance().Print(LOG_NAME, "Close(port = %d, slot = %d, wait = %d);\r\n",
 	                          port, slot, wait);
 
-	if(port < MAX_PADS)
+	uint32 padIndex = Multitap::GetPadIndex(m_multitap, port, slot);
+	if(padIndex != Multitap::NO_PAD)
 	{
-		m_padDataAddress[port] = 0;
+		m_padDataAddress[padIndex] = 0;
 	}
 
 	ret[3] = 1;
@@ -187,6 +224,21 @@ void CPadMan::SetActuatorAlign(uint32* args, uint32 argsSize, uint32* ret, uint3
 	assert(retSize >= 24);
 
 	ret[5] = 1;
+}
+
+void CPadMan::GetPortMax(uint32* args, uint32 argsSize, uint32* ret, uint32 retSize, uint8* ram)
+{
+	assert(retSize >= 0x10);
+
+	ret[3] = Multitap::CONSOLE_PORTS;
+}
+
+void CPadMan::GetSlotMax(uint32* args, uint32 argsSize, uint32* ret, uint32 retSize, uint8* ram)
+{
+	assert(retSize >= 0x10);
+
+	uint32 port = args[1];
+	ret[3] = Multitap::IsConnected(m_multitap, port) ? Multitap::SLOTS : 1;
 }
 
 void CPadMan::Init(uint32* args, uint32 argsSize, uint32* ret, uint32 retSize, uint8* ram)
@@ -288,6 +340,16 @@ void CPadMan::PDF_InitializeStruct1(CPadDataInterface* padData)
 	padData->SetModeCurOffset(0);
 	padData->SetModeTable(0, PAD_MODE_DUALSHOCK);
 	padData->SetNumberOfModes(4);
+}
+
+void CPadMan::PDF_SetDisconnected(CPadDataInterface* padData)
+{
+	padData->SetState(0);
+	padData->SetOk(0);
+	padData->SetLength(0);
+	//Nothing pressed, for programs that don't check the state
+	padData->SetData(2, 0xFF);
+	padData->SetData(3, 0xFF);
 }
 
 void CPadMan::PDF_SetMode(CPadDataInterface* padData, uint8 mode)

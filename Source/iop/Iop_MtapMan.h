@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Iop_Module.h"
+#include "Iop_PadMan.h"
 #include "Iop_SifMan.h"
 #include "Iop_SifModuleProvider.h"
 #include "../SifModuleAdapter.h"
@@ -10,7 +11,7 @@ namespace Iop
 	class CMtapMan : public CModule, public CSifModuleProvider
 	{
 	public:
-		CMtapMan();
+		CMtapMan(PadManPtr);
 
 		std::string GetId() const override;
 		std::string GetFunctionName(unsigned int) const override;
@@ -32,6 +33,10 @@ namespace Iop
 		bool Invoke903(uint32, uint32*, uint32, uint32*, uint32, uint8*);
 
 		uint32 PortOpen(uint32);
+		uint32 PortClose(uint32);
+		uint32 GetConnection(uint32) const;
+
+		PadManPtr m_padman; //Knows where the multitap is
 
 		CSifModuleAdapter m_module901;
 		CSifModuleAdapter m_module902;

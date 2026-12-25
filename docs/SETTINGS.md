@@ -49,10 +49,19 @@ those keys edit the same global values.
 | `MC1_DIRECTORY` | `ps2.mc1.directory.v2` | `vfs/mc1` | global |
 | `HDD_DIRECTORY` | `ps2.hdd.directory` | `vfs/hdd` | global |
 | `DISC_IMAGE_PATH` | `ps2.cdrom0.path.v2` | none | global |
+| `MULTITAP` | `ps2.multitap` | 0 (none) | game |
 | `BIOS_MODE` | `ps2.bios.mode` | 0 (built-in) | game |
 | `BIOS_SKIP_MENU` | `ps2.bios.skipmenu` | on | game |
 | `BIOS_DIRECTORY` | `ps2.bios.directory` | `bios` | global |
 | `BIOS_IMAGE_PATH` | `ps2.bios.image` | none | global |
+
+`MULTITAP` says which console port has a multitap, for games with three or four
+players: 1 or 2. With either BIOS, players fill the slots in order. In port 1,
+players 1 to 4 use the multitap's slots A to D, and port 2 is empty. In port 2,
+player 1 uses port 1, and players 2 to 4 the slots A to C. Leave it off for
+other games: Time Crisis 3, for one, doesn't look for a memory card if it finds
+a multitap in port 1. Only the desktop version offers the setting, as the others
+give games one controller.
 
 `RESOLUTION_FACTOR` applies to both the OpenGL and the Vulkan renderers. Its key
 keeps the `opengl` name so existing configuration files still work. The two

@@ -222,6 +222,11 @@ void CLleBiosProvider::ConnectPad(CPadHandler*)
 	//The console BIOS reads pads through SIO2, which the machine connects.
 }
 
+void CLleBiosProvider::SetMultitap(Iop::Multitap::LOCATION)
+{
+	//Its drivers find it through SIO2 as well.
+}
+
 void CLleBiosProvider::SetProgramOutput(std::unique_ptr<Framework::CStream> stream)
 {
 	m_programOutput = std::move(stream);

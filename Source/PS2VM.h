@@ -169,6 +169,7 @@ private:
 	void ReloadExecutable(const char*, const Play::CBiosProvider::ArgumentList&);
 	void OnExecutableChange();
 	void OnCrtModeChange();
+	void SetupMultitap();
 
 	void PauseImpl();
 	void DestroyImpl();

@@ -2,6 +2,7 @@
 
 #include "Types.h"
 #include "Iop_Intc.h"
+#include "Iop_Multitap.h"
 #include "../PadInterface.h"
 #include <deque>
 #include <array>
@@ -33,6 +34,9 @@ namespace Iop
 
 		//The cards programs reach in hardware mode; null for an empty slot.
 		void SetMemoryCard(unsigned int slot, CRawMemoryCard*);
+
+		//Kept by resets. Memory cards only go in a multitap's first slot.
+		void SetMultitap(Multitap::LOCATION);
 
 		void LoadState(Framework::CZipArchiveReader&);
 		void SaveState(Framework::CZipArchiveWriter&);
@@ -79,7 +83,8 @@ namespace Iop
 		enum
 		{
 			MAX_REGS = 16,
-			MAX_PADS = 2,
+			MAX_PADS = Multitap::MAX_PADS,
+			CONTROLLER_PORTS = 2,
 			MAX_CARDS = 2,
 			FIRST_CARD_PORT = 2,
 			MAX_PORTS = 4
@@ -103,17 +108,32 @@ namespace Iop
 			CTRL_START = 0x00000001,
 			CTRL_RESET = 0x0000000C,
 			STAT_ANSWERED = 0x00001100,
-			STAT_NO_DEVICE = 0x0001D100,
+			STAT_NOT_ANSWERED = 0x0000D100,
 			STAT70_VALUE = 0x0000000F,
+		};
+
+		enum STAT6C_VALUES : uint32
+		{
+			//The first command failed; each following command has the next bit
+			STAT_FIRST_COMMAND_FAILED = 0x00010000,
+		};
+
+		enum
+		{
+			MULTITAP_REPLY_SIZE = 7,
 		};
 
 		uint32 ReadHardwareRegister(uint32);
 		void WriteHardwareRegister(uint32, uint32);
 		void ProcessHardwareCommand();
 
+		void ClearCommandErrors();
+		void SetCommandError();
+		uint32 GetPadIndex(unsigned int) const;
+
 		void ProcessCommand();
 		void ProcessController(unsigned int, size_t, uint32, uint32);
-		void ProcessMultitap(unsigned int, size_t, uint32, uint32);
+		bool ProcessMultitap(unsigned int, size_t);
 		void ProcessMemoryCard(unsigned int, size_t, uint32, uint32);
 
 		void DisassembleRead(uint32, uint32);
@@ -138,6 +158,10 @@ namespace Iop
 
 		std::array<PADSTATE, MAX_PADS> m_padState;
 		std::array<CRawMemoryCard*, MAX_CARDS> m_cards = {};
+		Multitap::LOCATION m_multitap = Multitap::LOCATION_NONE;
+		//The slots a multitap was told to use, for controllers and for cards
+		uint32 m_padSlot = 0;
+		uint32 m_cardSlot = 0;
 		//Not in save states: the host's pads update it all the time
 		std::array<std::array<uint8, PS2::CControllerInfo::MAX_BUTTONS>, MAX_PADS> m_buttonPressure;
 	};

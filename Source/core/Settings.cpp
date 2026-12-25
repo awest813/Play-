@@ -52,6 +52,7 @@ const PATH_SETTING    Play::Settings::MC0_DIRECTORY            = {PREF_PS2_MC0_D
 const PATH_SETTING    Play::Settings::MC1_DIRECTORY            = {PREF_PS2_MC1_DIRECTORY, "vfs/mc1", SCOPE::GLOBAL};
 const PATH_SETTING    Play::Settings::HDD_DIRECTORY            = {PREF_PS2_HDD_DIRECTORY, "vfs/hdd", SCOPE::GLOBAL};
 const PATH_SETTING    Play::Settings::DISC_IMAGE_PATH          = {PREF_PS2_CDROM0_PATH, "", SCOPE::GLOBAL};
+const INTEGER_SETTING Play::Settings::MULTITAP                 = {"ps2.multitap", MULTITAP_NONE, SCOPE::GAME};
 const INTEGER_SETTING Play::Settings::BIOS_MODE                = {"ps2.bios.mode", BIOS_MODE_HLE, SCOPE::GAME};
 const BOOLEAN_SETTING Play::Settings::BIOS_SKIP_MENU           = {"ps2.bios.skipmenu", true, SCOPE::GAME};
 const PATH_SETTING    Play::Settings::BIOS_DIRECTORY           = {"ps2.bios.directory", "bios", SCOPE::GLOBAL};
@@ -313,6 +314,14 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	                       }),
 	        Describe(PAGE::EMULATION, BIOS_SKIP_MENU, "Skip the console BIOS's menu",
 	                 "With the console BIOS, start discs directly, without the console's logo and menu. Applies the next time a game starts."),
+	        OnlyOn(PLATFORMS::DESKTOP,
+	               DescribeChoice(PAGE::EMULATION, MULTITAP, "Multitap",
+	                              "For games with three or four players. Most want it in port 1, some in port 2: the game's manual says which. Applies the next time a game starts.",
+	                              {
+	                                  {MULTITAP_NONE, "None"},
+	                                  {MULTITAP_PORT1, "Port 1 (players 1 to 4 in its slots A to D)"},
+	                                  {MULTITAP_PORT2, "Port 2 (player 1 in port 1, players 2 to 4 in slots A to C)"},
+	                              })),
 	        Describe(PAGE::EMULATION, EXACT_EVENT_TIMING, "Exact event timing",
 	                 "Stop the processors right when an event is due."),
 	        Describe(PAGE::EMULATION, REALISTIC_DISC_TIMING, "Realistic disc seek and read times",
@@ -437,7 +446,7 @@ void Play::Settings::RegisterAll()
 	{
 		config.RegisterPreferenceBoolean(setting->key, setting->defaultValue);
 	}
-	for(const auto* setting : {&SPU_BLOCK_COUNT, &AUDIO_LATENCY, &SYSTEM_LANGUAGE, &PRESENTATION_MODE, &DISPLAY_ASPECT, &DEINTERLACE, &SCANLINES, &RESOLUTION_FACTOR, &ARCADE_IO_SERVER_PORT, &BIOS_MODE})
+	for(const auto* setting : {&SPU_BLOCK_COUNT, &AUDIO_LATENCY, &SYSTEM_LANGUAGE, &PRESENTATION_MODE, &DISPLAY_ASPECT, &DEINTERLACE, &SCANLINES, &RESOLUTION_FACTOR, &ARCADE_IO_SERVER_PORT, &MULTITAP, &BIOS_MODE})
 	{
 		config.RegisterPreferenceInteger(setting->key, setting->defaultValue);
 	}

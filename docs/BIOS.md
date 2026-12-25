@@ -24,6 +24,9 @@ tested with four American consoles, SCPH-39001 (version 1.60), 70012 (2.00),
   commercial game has been tried.
 - Memory cards work: the Browser shows and formats them, and a test program
   saves to one and finds its data again in later runs.
+- Multitaps work, for up to four controllers (`ps2.multitap`, see
+  [SETTINGS.md](SETTINGS.md)): the ROM's own drivers find them and read the
+  controllers in their slots. Memory cards only go in a multitap's first slot.
 
 It is also tested with OpenPS2BIOS, an open source BIOS, which starts a
 disc's program. Consoles from other regions, and the first ones (SCPH-10000 to
@@ -31,7 +34,7 @@ disc's program. Consoles from other regions, and the first ones (SCPH-10000 to
 
 Not working yet:
 
-- **Multitaps and the DVD remote.** The console BIOS doesn't find any.
+- **The DVD remote.** The console BIOS doesn't find one.
 - **The clock** can't be set: it is always the computer's.
 
 ## Setting up a dump

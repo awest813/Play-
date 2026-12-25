@@ -41,6 +41,7 @@ namespace Play
 
 		void SetOpticalMedia(COpticalMedia*) override;
 		void ConnectPad(CPadHandler*) override;
+		void SetMultitap(Iop::Multitap::LOCATION) override;
 		void SetProgramOutput(std::unique_ptr<Framework::CStream>) override;
 		void SetSyscallTraceListener(CSyscallTraceListener*) override;
 		std::string GetStateIdentity() const override;

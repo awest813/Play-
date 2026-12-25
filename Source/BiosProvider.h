@@ -7,6 +7,7 @@
 #include "signal/Signal.h"
 #include "Stream.h"
 #include "core/SyscallTrace.h"
+#include "iop/Iop_Multitap.h"
 
 class COpticalMedia;
 class CPadHandler;
@@ -59,6 +60,8 @@ namespace Play
 		//Host devices.
 		virtual void SetOpticalMedia(COpticalMedia*) = 0;
 		virtual void ConnectPad(CPadHandler*) = 0;
+		//For a BIOS that reads controllers without going through SIO2.
+		virtual void SetMultitap(Iop::Multitap::LOCATION) = 0;
 		//Where the program's standard output goes; the BIOS takes ownership.
 		virtual void SetProgramOutput(std::unique_ptr<Framework::CStream>) = 0;
 		virtual void SetSyscallTraceListener(CSyscallTraceListener*) = 0;

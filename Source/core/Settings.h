@@ -123,6 +123,15 @@ namespace Play
 			BIOS_MODE_LLE = 1,
 		};
 		extern const INTEGER_SETTING BIOS_MODE;
+		//The console port with a multitap, which adds players 3 and 4
+		//(Iop_Multitap.h says who sits where).
+		enum MULTITAP_LOCATION : int32
+		{
+			MULTITAP_NONE = 0,
+			MULTITAP_PORT1 = 1,
+			MULTITAP_PORT2 = 2,
+		};
+		extern const INTEGER_SETTING MULTITAP;
 		//With the console BIOS: discs start without the console's logo and menu.
 		extern const BOOLEAN_SETTING BIOS_SKIP_MENU;
 		//Where the user keeps BIOS dumps.

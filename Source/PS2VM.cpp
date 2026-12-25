@@ -544,6 +544,7 @@ void CPS2VM::ResetVM()
 	}
 
 	m_biosProvider->Reset(m_iopRamSize);
+	SetupMultitap();
 
 	CDROM0_SyncPath();
 
@@ -1024,12 +1025,20 @@ void CPS2VM::OnExecutableChange()
 	CGameConfig::ApplyGameConfig(*this);
 	//The game's own settings apply on top of the global ones (step 1.5).
 	Play::Settings::SetCurrentGame(m_biosProvider->GetExecutableName());
+	SetupMultitap();
 	ReloadFrameRateLimitImpl();
 	ReloadSpuBlockCount();
 	if(m_ee->m_gs)
 	{
 		m_ee->m_gs->NotifyPreferencesChanged();
 	}
+}
+
+void CPS2VM::SetupMultitap()
+{
+	auto location = static_cast<Iop::Multitap::LOCATION>(Play::Settings::Get(Play::Settings::MULTITAP));
+	m_iop->m_sio2.SetMultitap(location);
+	m_biosProvider->SetMultitap(location);
 }
 
 void CPS2VM::OnCrtModeChange()

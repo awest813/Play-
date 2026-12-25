@@ -174,7 +174,7 @@ void CIopBios::Reset(uint32 ramSize, const Iop::SifManPtr& sifMan)
 	//RegisterModule(std::make_shared<Iop::CNaplink>(*m_sifMan, *m_ioman));
 	{
 		m_padman = std::make_shared<Iop::CPadMan>();
-		m_mtapman = std::make_shared<Iop::CMtapMan>();
+		m_mtapman = std::make_shared<Iop::CMtapMan>(m_padman);
 	}
 
 	m_hleModules.insert(std::make_pair("rom0:SIO2MAN", m_padman));

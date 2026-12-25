@@ -115,6 +115,11 @@ void CHleBiosProvider::ConnectPad(CPadHandler* pad)
 	device->SetPadHandler(pad);
 }
 
+void CHleBiosProvider::SetMultitap(Iop::Multitap::LOCATION location)
+{
+	m_iopBios.GetPadman()->SetMultitap(location);
+}
+
 void CHleBiosProvider::SetProgramOutput(std::unique_ptr<Framework::CStream> stream)
 {
 	//The I/O manager takes ownership of the stream.

@@ -24,6 +24,9 @@
 #define STATE_REGS_CTRL ("Ctrl")
 #define STATE_REGS_INTRSTAT ("IntrStat")
 #define STATE_REGS_RESULTSREADY ("ResultsReady")
+#define STATE_REGS_MULTITAP ("Multitap")
+#define STATE_REGS_MULTITAP_PADSLOT ("MultitapPadSlot")
+#define STATE_REGS_MULTITAP_CARDSLOT ("MultitapCardSlot")
 
 using namespace Iop;
 
@@ -68,6 +71,8 @@ void CSio2::Reset()
 	m_ctrl = 0;
 	m_intrStat = 0;
 	m_resultsReady = false;
+	m_padSlot = 0;
+	m_cardSlot = 0;
 	memset(&m_padState, 0, sizeof(m_padState));
 	for(auto& pressures : m_buttonPressure)
 		pressures.fill(0xFF);
@@ -106,6 +111,10 @@ void CSio2::LoadState(Framework::CZipArchiveReader& archive)
 			m_intrStat = registerFile.GetRegister32(STATE_REGS_INTRSTAT);
 			m_resultsReady = registerFile.GetRegister32(STATE_REGS_RESULTSREADY) != 0;
 		}
+		//States from before multitaps have none of these, nor the last two pads
+		m_multitap = static_cast<Multitap::LOCATION>(registerFile.GetRegister32(STATE_REGS_MULTITAP));
+		m_padSlot = registerFile.GetRegister32(STATE_REGS_MULTITAP_PADSLOT);
+		m_cardSlot = registerFile.GetRegister32(STATE_REGS_MULTITAP_CARDSLOT);
 	}
 
 	archive.BeginReadFile(STATE_REGS)->Read(&m_regs, sizeof(m_regs));
@@ -137,6 +146,9 @@ void CSio2::SaveState(Framework::CZipArchiveWriter& archive)
 			registerFile->SetRegister32(STATE_REGS_INTRSTAT, m_intrStat);
 			registerFile->SetRegister32(STATE_REGS_RESULTSREADY, m_resultsReady ? 1 : 0);
 		}
+		registerFile->SetRegister32(STATE_REGS_MULTITAP, m_multitap);
+		registerFile->SetRegister32(STATE_REGS_MULTITAP_PADSLOT, m_padSlot);
+		registerFile->SetRegister32(STATE_REGS_MULTITAP_CARDSLOT, m_cardSlot);
 		archive.InsertFile(std::move(registerFile));
 	}
 
@@ -213,6 +225,29 @@ void CSio2::SetMemoryCard(unsigned int slot, CRawMemoryCard* card)
 	m_cards.at(slot) = card;
 }
 
+void CSio2::SetMultitap(Multitap::LOCATION location)
+{
+	m_multitap = location;
+	m_padSlot = 0;
+	m_cardSlot = 0;
+}
+
+uint32 CSio2::GetPadIndex(unsigned int port) const
+{
+	return Multitap::GetPadIndex(m_multitap, port, Multitap::IsConnected(m_multitap, port) ? m_padSlot : 0);
+}
+
+void CSio2::ClearCommandErrors()
+{
+	//They're about the whole transfer, which can be of several commands
+	if(m_currentRegIndex == 0) m_stat6C = 0;
+}
+
+void CSio2::SetCommandError()
+{
+	m_stat6C |= STAT_FIRST_COMMAND_FAILED << m_currentRegIndex;
+}
+
 uint32 CSio2::ReadHardwareRegister(uint32 address)
 {
 	if((address >= REG_BASE) && (address <= REG_BASE_END))
@@ -280,7 +315,7 @@ void CSio2::WriteHardwareRegister(uint32 address, uint32 value)
 		if(value & CTRL_START)
 		{
 			m_resultsReady = true;
-			if(m_stat6C == 0) m_stat6C = STAT_NO_DEVICE;
+			if(m_stat6C == 0) m_stat6C = STAT_NOT_ANSWERED | STAT_FIRST_COMMAND_FAILED;
 			m_intrStat |= 1;
 			m_intc.AssertLine(CIntc::LINE_SIO2);
 			if(m_onStart) m_onStart();
@@ -297,6 +332,7 @@ void CSio2::ProcessHardwareCommand()
 	enum DEVICE
 	{
 		DEVICE_CONTROLLER = 0x01,
+		DEVICE_MULTITAP = 0x21,
 		DEVICE_MEMORYCARD = 0x81,
 	};
 
@@ -309,10 +345,11 @@ void CSio2::ProcessHardwareCommand()
 
 	size_t outputOffset = m_outputBuffer.size();
 	bool answered = false;
-	if((srcSize >= 2) && (m_inputBuffer[0] == DEVICE_CONTROLLER) && (portId < MAX_PADS))
+	uint32 padId = GetPadIndex(portId);
+	if((srcSize >= 2) && (m_inputBuffer[0] == DEVICE_CONTROLLER) && (padId != Multitap::NO_PAD))
 	{
 		uint8 command = m_inputBuffer[1];
-		const auto& padState = m_padState[portId];
+		const auto& padState = m_padState[padId];
 		//These only work after command 0x43
 		bool configOnly = (command == 0x40) || (command == 0x41) || ((command >= 0x44) && (command <= 0x4F));
 		if(!configOnly || padState.configMode)
@@ -331,15 +368,24 @@ void CSio2::ProcessHardwareCommand()
 	}
 	else if((srcSize >= 2) && (m_inputBuffer[0] == DEVICE_MEMORYCARD) && (portId >= FIRST_CARD_PORT))
 	{
-		if(auto card = m_cards[portId - FIRST_CARD_PORT])
+		unsigned int port = portId - FIRST_CARD_PORT;
+		bool firstSlot = !Multitap::IsConnected(m_multitap, port) || (m_cardSlot == 0);
+		if(auto card = firstSlot ? m_cards[port] : nullptr)
 		{
 			auto answer = card->ProcessCommand(m_inputBuffer);
 			m_outputBuffer.insert(m_outputBuffer.end(), answer.begin(), answer.end());
 			answered = true;
 		}
 	}
+	else if((srcSize >= 3) && (m_inputBuffer[0] == DEVICE_MULTITAP) && (portId >= FIRST_CARD_PORT))
+	{
+		m_outputBuffer.resize(outputOffset + MULTITAP_REPLY_SIZE, 0xFF);
+		answered = ProcessMultitap(portId, outputOffset);
+	}
 	m_outputBuffer.resize(outputOffset + dstSize, 0xFF);
-	m_stat6C = answered ? STAT_ANSWERED : STAT_NO_DEVICE;
+	ClearCommandErrors();
+	m_stat6C = (m_stat6C & 0xFFFF0000) | (answered ? STAT_ANSWERED : STAT_NOT_ANSWERED);
+	if(!answered) SetCommandError();
 	m_inputBuffer.clear();
 	m_currentRegIndex++;
 }
@@ -496,7 +542,7 @@ void CSio2::ProcessCommand()
 		uint32 deviceId = m_ctrl2[portId];
 		size_t outputOffset = m_outputBuffer.size();
 
-		m_stat6C = 0;
+		ClearCommandErrors();
 		for(unsigned int i = 0; i < dstSize; i++)
 		{
 			m_outputBuffer.push_back(0xFF);
@@ -504,11 +550,25 @@ void CSio2::ProcessCommand()
 
 		if(deviceId == 0x00030064)
 		{
-			ProcessMultitap(portId, outputOffset, dstSize, srcSize);
+			//Without one, MTAPMAN has to see an error: Time Crisis 3 doesn't look
+			//for a memory card if it finds a multitap in the first port.
+			if(!ProcessMultitap(portId, outputOffset)) SetCommandError();
 		}
 		else if(deviceId == 0x5FFFF)
 		{
-			ProcessMemoryCard(portId, outputOffset, dstSize, srcSize);
+			bool otherSlot = Multitap::IsConnected(m_multitap, portId % Multitap::CONSOLE_PORTS) && (m_cardSlot != 0);
+			if(otherSlot)
+			{
+				SetCommandError();
+			}
+			else
+			{
+				ProcessMemoryCard(portId, outputOffset, dstSize, srcSize);
+			}
+		}
+		else if((portId < CONTROLLER_PORTS) && (GetPadIndex(portId) == Multitap::NO_PAD))
+		{
+			SetCommandError();
 		}
 		else
 		{
@@ -524,12 +584,12 @@ void CSio2::ProcessCommand()
 
 void CSio2::ProcessController(unsigned int portId, size_t outputOffset, uint32 dstSize, uint32 srcSize)
 {
-	if(portId < MAX_PADS)
+	if(portId < CONTROLLER_PORTS)
 	{
 		assert(dstSize >= 3);
 		assert(srcSize >= 3);
 
-		unsigned int padId = portId & 0x01;
+		uint32 padId = GetPadIndex(portId);
 		auto& padState = m_padState[padId];
 
 		//Write header
@@ -703,31 +763,46 @@ void CSio2::ProcessController(unsigned int portId, size_t outputOffset, uint32 d
 	}
 }
 
-void CSio2::ProcessMultitap(unsigned int portId, size_t outputOffset, uint32 dstSize, uint32 srcSize)
+bool CSio2::ProcessMultitap(unsigned int portId, size_t outputOffset)
 {
-	//Mark command as error/invalid to prevent MTAPMAN from reporting that there's a multitap in that slot.
-	//Time Crisis 3 refuses to check for memory card if a multitap is connected in slot 0.
-	//We don't properly support multitap at the moment, so, no point in giving the impression we have one.
-	m_stat6C = 0x10000;
+	//Multitaps answer on the memory card ports, for controllers as well
+	unsigned int port = portId % Multitap::CONSOLE_PORTS;
+	if(!Multitap::IsConnected(m_multitap, port)) return false;
+
+	static const uint8 failure = 0x66;
+	uint8 reply[MULTITAP_REPLY_SIZE] = {0xFF, 0x80, 0x5A, 0x00, 0x00, 0x5A, 0x5A};
 	uint8 cmd = m_inputBuffer[1];
 	switch(cmd)
 	{
-	case 0x12:
-	case 0x13:
-		//GetSlotNumber
-		m_outputBuffer[outputOffset + 0x03] = 1;
-		CLog::GetInstance().Print(LOG_NAME, "Multitap: GetSlotNumber();\r\n");
+	case 0x12: //For controllers
+	case 0x13: //For memory cards
+		reply[3] = Multitap::SLOTS;
+		CLog::GetInstance().Print(LOG_NAME, "Multitap: GetSlotNumber(port = %d);\r\n", port);
 		break;
-	case 0x21:
-	case 0x22:
-		//ChangeSlot
-		m_outputBuffer[outputOffset + 0x05] = 0;
-		CLog::GetInstance().Print(LOG_NAME, "Multitap: ChangeSlot();\r\n");
-		break;
+	case 0x21: //For controllers
+	case 0x22: //For memory cards
+	{
+		uint8 slot = m_inputBuffer[2];
+		if(slot < Multitap::SLOTS)
+		{
+			((cmd == 0x21) ? m_padSlot : m_cardSlot) = slot;
+			reply[5] = slot;
+		}
+		else
+		{
+			reply[5] = failure;
+		}
+		CLog::GetInstance().Print(LOG_NAME, "Multitap: ChangeSlot(port = %d, cmd = 0x%02X, slot = %d);\r\n", port, cmd, slot);
+	}
+	break;
 	default:
+		reply[5] = failure;
 		CLog::GetInstance().Warn(LOG_NAME, "Multitap: Unknown command 0x%02X.\r\n", cmd);
 		break;
 	}
+	size_t size = std::min<size_t>(m_outputBuffer.size() - outputOffset, sizeof(reply));
+	std::copy_n(reply, size, m_outputBuffer.begin() + outputOffset);
+	return true;
 }
 
 static uint8 ComputeEDC(const std::deque<uint8>& bytes, uint32 offset, uint32 size)
