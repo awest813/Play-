@@ -14,7 +14,8 @@ console BIOS mode, dump the BIOS from a console you own.
 ## Status
 
 The console BIOS mode opens the console's own menu and starts discs. It is
-tested with an American SCPH-77001 (version 2.20):
+tested with four American consoles, SCPH-39001 (version 1.60), 70012 (2.00),
+77001 (2.20) and 90001 (2.30), which all do the same:
 
 - The menu comes up, and a controller can open the Browser, System
   Configuration and Version Information.
@@ -25,7 +26,8 @@ tested with an American SCPH-77001 (version 2.20):
   saves to one and finds its data again in later runs.
 
 It is also tested with OpenPS2BIOS, an open source BIOS, which starts a
-disc's program. Other consoles' dumps haven't been tried.
+disc's program. Consoles from other regions, and the first ones (SCPH-10000 to
+30000), haven't been tried.
 
 Not working yet:
 
