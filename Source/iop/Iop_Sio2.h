@@ -9,6 +9,8 @@
 
 namespace Iop
 {
+	class CRawMemoryCard;
+
 	class CSio2 : public CPadInterface
 	{
 	public:
@@ -24,10 +26,13 @@ namespace Iop
 		void Reset();
 
 		//With a console BIOS, which drives the ports itself: the queue only
-		//completes once started, the status registers say what answered, and
-		//only controllers do. onStart is called when a transfer's results
+		//completes once started, and the status registers say whether a
+		//controller or memory card answered. onStart is called when a transfer's results
 		//are ready for DMA channel 12.
 		void SetHardwareMode(bool, std::function<void()> onStart);
+
+		//The cards programs reach in hardware mode; null for an empty slot.
+		void SetMemoryCard(unsigned int slot, CRawMemoryCard*);
 
 		void LoadState(Framework::CZipArchiveReader&);
 		void SaveState(Framework::CZipArchiveWriter&);
@@ -75,6 +80,8 @@ namespace Iop
 		{
 			MAX_REGS = 16,
 			MAX_PADS = 2,
+			MAX_CARDS = 2,
+			FIRST_CARD_PORT = 2,
 			MAX_PORTS = 4
 		};
 
@@ -130,6 +137,7 @@ namespace Iop
 		uint8 GetReportedPressure(unsigned int, PS2::CControllerInfo::BUTTON) const;
 
 		std::array<PADSTATE, MAX_PADS> m_padState;
+		std::array<CRawMemoryCard*, MAX_CARDS> m_cards = {};
 		//Not in save states: the host's pads update it all the time
 		std::array<std::array<uint8, PS2::CControllerInfo::MAX_BUTTONS>, MAX_PADS> m_buttonPressure;
 	};

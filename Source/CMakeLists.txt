@@ -445,6 +445,8 @@ set(COMMON_SRC_FILES
 	iop/Iop_SifManNull.h
 	iop/Iop_SifManPs2.cpp
 	iop/Iop_SifManPs2.h
+	iop/Iop_RawMemoryCard.cpp
+	iop/Iop_RawMemoryCard.h
 	iop/Iop_Sio2.cpp
 	iop/Iop_Sio2.h
 	iop/Iop_Speed.cpp

@@ -14,6 +14,7 @@ namespace Iop
 	class CSubSystem;
 	class CLleBios;
 	class CCdvdDrive;
+	class CRawMemoryCard;
 }
 
 class CSifLink;
@@ -60,6 +61,7 @@ namespace Play
 	private:
 		void WriteConsoleCharacter(uint8);
 		void SetupDrive();
+		void SetupMemoryCards();
 
 		Ee::CSubSystem& m_ee;
 		Iop::CSubSystem& m_iop;
@@ -68,6 +70,7 @@ namespace Play
 		std::shared_ptr<const CBiosImage> m_image;
 		std::unique_ptr<CSifLink> m_sifLink;
 		std::unique_ptr<Iop::CCdvdDrive> m_cdvdDrive;
+		std::unique_ptr<Iop::CRawMemoryCard> m_memoryCards[2];
 		std::unique_ptr<Framework::CStream> m_programOutput;
 		std::string m_consoleLine;
 		COpticalMedia* m_opticalMedia = nullptr;

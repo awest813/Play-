@@ -8,6 +8,7 @@
 #include "iop/Iop_SubSystem.h"
 #include "iop/Iop_LleBios.h"
 #include "iop/Iop_CdvdDrive.h"
+#include "iop/Iop_RawMemoryCard.h"
 #include "ee/SifLink.h"
 #include "AppConfig.h"
 #include "Log.h"
@@ -63,6 +64,7 @@ void CLleBiosProvider::Activate()
 	m_ee.SetConsoleOutput(writeConsole);
 	m_iop.SetConsoleOutput(writeConsole);
 	SetupDrive();
+	SetupMemoryCards();
 }
 
 void CLleBiosProvider::SetupDrive()
@@ -110,6 +112,27 @@ void CLleBiosProvider::SetupDrive()
 	drive->SetNvram(driveNvram, path);
 }
 
+void CLleBiosProvider::SetupMemoryCards()
+{
+	auto directory = CAppConfig::GetInstance().GetBasePath() / "memcards";
+	for(unsigned int slot = 0; slot < 2; slot++)
+	{
+		auto& card = m_memoryCards[slot];
+		m_iop.m_sio2.SetMemoryCard(slot, nullptr);
+		card.reset();
+		auto path = directory / ("mc" + std::to_string(slot) + ".ps2");
+		try
+		{
+			card = std::make_unique<Iop::CRawMemoryCard>(path);
+			m_iop.m_sio2.SetMemoryCard(slot, card.get());
+		}
+		catch(const std::exception& exception)
+		{
+			CLog::GetInstance().Warn(LOG_NAME, "Memory card %d stays out: %s\r\n", slot + 1, exception.what());
+		}
+	}
+}
+
 void CLleBiosProvider::WriteConsoleCharacter(uint8 value)
 {
 	if(m_programOutput)
@@ -136,6 +159,10 @@ void CLleBiosProvider::Reset(uint32)
 	m_iopBios->Reset();
 	m_sifLink->Reset();
 	m_cdvdDrive->Reset();
+	for(auto& card : m_memoryCards)
+	{
+		if(card) card->Reset();
+	}
 	m_consoleLine.clear();
 	m_booted = false;
 }

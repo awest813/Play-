@@ -21,6 +21,8 @@ tested with an American SCPH-77001 (version 2.20):
 - Play's own test programs, on disc images laid out like retail discs, load
   and run through the console's loader, with graphics and a controller. No
   commercial game has been tried.
+- Memory cards work: the Browser shows and formats them, and a test program
+  saves to one and finds its data again in later runs.
 
 It is also tested with OpenPS2BIOS, an open source BIOS, which starts a
 disc's program. Other consoles' dumps haven't been tried.
@@ -31,8 +33,7 @@ Not working yet:
   is genuine first, with a drive command Play doesn't answer, and then asks
   for a PlayStation 2 disc. By default Play skips the menu, so this only
   matters with `ps2.bios.skipmenu` off.
-- **Memory cards, multitaps and the DVD remote.** The console BIOS doesn't
-  find any, so the Browser shows no saved data.
+- **Multitaps and the DVD remote.** The console BIOS doesn't find any.
 - **The clock** can't be set: it is always the computer's.
 
 ## Setting up a dump
@@ -68,6 +69,23 @@ back to the console's menu.
 The console's loader expects a disc laid out like a retail one, with the
 directory's path table at sector 257. Images made with ordinary tools keep
 it elsewhere, and end up in the menu. The built-in BIOS runs those.
+
+## Memory cards
+
+With the console BIOS there is always a card in both slots, kept in Play's
+data folder as `memcards/mc0.ps2` and `memcards/mc1.ps2`. They start as
+blank 8 MB cards; the files appear when something is first written to them.
+Games format blank cards, or ask to, and the console's Browser can do it too.
+
+- **These aren't the cards of the built-in BIOS**, which keeps saves as
+  ordinary folders. Saves made with one don't show up with the other.
+- A card image from elsewhere can take the place of these files while Play
+  isn't running. It has to include the error correction data: 8,650,752
+  bytes for an 8 MB card. Play leaves any other file alone, and the slot
+  stays empty.
+- Loading a save state doesn't change the cards. If a card changed since the
+  state was made, the game finds it as if it had just been inserted.
+- Don't run two copies of Play with the same cards.
 
 ## Opening the console's menu
 

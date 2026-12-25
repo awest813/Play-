@@ -164,11 +164,16 @@ namespace
 		//it in, then start it by writing back the control register.
 		std::vector<uint8> PollPad(uint8 command, uint32 port = 0)
 		{
-			const uint32 size = 5;
+			return SendPort(port, {0x01, command, 0, 0, 0}, 5);
+		}
+
+		std::vector<uint8> SendPort(uint32 port, const std::vector<uint8>& bytes, uint32 size)
+		{
+			auto inputSize = static_cast<uint32>(bytes.size());
 			Iop().SetWord(IOP_SIO2_CTRL, Iop().GetWord(IOP_SIO2_CTRL) | 0x0C);
-			Iop().SetWord(IOP_SIO2_COMMAND0, port | 0x40 | (size << 8) | (size << 18));
+			Iop().SetWord(IOP_SIO2_COMMAND0, port | 0x40 | (inputSize << 8) | (size << 18));
 			Iop().SetWord(IOP_SIO2_COMMAND0 + 4, 0);
-			for(uint8 value : {uint8(0x01), command, uint8(0), uint8(0), uint8(0)})
+			for(uint8 value : bytes)
 				Iop().SetByte(IOP_SIO2_DATA_OUT, value);
 			Iop().SetWord(IOP_SIO2_CTRL, Iop().GetWord(IOP_SIO2_CTRL) | 1);
 			std::vector<uint8> answer;
@@ -445,9 +450,33 @@ TEST_CASE("Console hardware: controllers answer on their ports")
 	sio2.SetButtonState(0, PS2::CControllerInfo::CROSS, false, fixture.m_vm.m_iop->m_ram);
 	CHECK(fixture.PollPad(0x42)[4] == 0xFF);
 
-	//Nothing there: the memory card port
+	//Nothing there: controllers don't answer on the memory card port
 	fixture.PollPad(0x42, 2);
 	CHECK((iop.GetWord(IOP_SIO2_ANSWER) & 0xC000) != 0);
+}
+
+TEST_CASE("Console hardware: memory cards answer on their ports")
+{
+	CFixture fixture;
+	auto& iop = fixture.Iop();
+	for(uint32 port : {2, 3})
+	{
+		CHECK(fixture.SendPort(port, {0x81, 0x11, 0, 0}, 4) == std::vector<uint8>{0x00, 0x00, 0x2B, 0x55});
+		CHECK((iop.GetWord(IOP_SIO2_ANSWER) & 0xC000) == 0);
+	}
+	fixture.SendPort(0, {0x81, 0x11, 0, 0}, 4);
+	CHECK((iop.GetWord(IOP_SIO2_ANSWER) & 0xC000) != 0);
+
+	//The drive's controller has a part in checking that a card is genuine
+	for(uint8 command : {0x80, 0x81, 0x82, 0x83, 0x86, 0x87, 0x88, 0x8F})
+		CHECK(fixture.SendDriveCommand(command, {0x00}, 1)[0] == 0);
+	for(uint8 command : {0x84, 0x85})
+		CHECK(fixture.SendDriveCommand(command, {}, 13)[0] == 0);
+
+	//The built-in BIOS keeps saves its own way
+	fixture.Start(Play::BIOS_CHOICE::BUILT_IN);
+	fixture.Start();
+	CHECK(fixture.SendPort(2, {0x81, 0x11, 0, 0}, 4)[2] == 0x2B);
 }
 
 TEST_CASE("Console hardware: what the EE sees of the IOP")

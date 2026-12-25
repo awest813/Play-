@@ -48,6 +48,8 @@ void CHleBiosProvider::Activate()
 	m_ee.SetConsoleHardware(nullptr, nullptr);
 	m_ee.SetConsoleOutput(nullptr);
 	m_iop.SetConsoleHardware(nullptr, nullptr);
+	m_iop.m_sio2.SetMemoryCard(0, nullptr);
+	m_iop.m_sio2.SetMemoryCard(1, nullptr);
 	m_iop.SetConsoleOutput(nullptr);
 }
 

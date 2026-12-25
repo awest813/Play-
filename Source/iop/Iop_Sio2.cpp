@@ -3,6 +3,7 @@
 #include <cstring>
 #include <vector>
 #include "Iop_Sio2.h"
+#include "Iop_RawMemoryCard.h"
 #include "Log.h"
 #include "../states/RegisterStateFile.h"
 #include "../states/MemoryStateFile.h"
@@ -15,6 +16,7 @@
 #define STATE_PAD ("sio2/pad")
 #define STATE_INPUT ("sio2/input")
 #define STATE_OUTPUT ("sio2/output")
+#define STATE_CARD_PREFIX ("sio2/card")
 
 #define STATE_REGS_XML ("sio2/regs.xml")
 #define STATE_REGS_CURRENTREGINDEX ("CurrentRegIndex")
@@ -113,6 +115,11 @@ void CSio2::LoadState(Framework::CZipArchiveReader& archive)
 
 	readBuffer(m_outputBuffer, *archive.BeginReadFile(STATE_OUTPUT));
 	readBuffer(m_inputBuffer, *archive.BeginReadFile(STATE_INPUT));
+
+	for(unsigned int i = 0; i < MAX_CARDS; i++)
+	{
+		if(m_cards[i]) m_cards[i]->LoadState(archive, (STATE_CARD_PREFIX + std::to_string(i)).c_str());
+	}
 }
 
 void CSio2::SaveState(Framework::CZipArchiveWriter& archive)
@@ -139,6 +146,11 @@ void CSio2::SaveState(Framework::CZipArchiveWriter& archive)
 	archive.InsertFile(std::make_unique<CMemoryStateFile>(STATE_PAD, &m_padState, sizeof(m_padState)));
 	archive.InsertFile(std::make_unique<CMemoryStateFile>(STATE_INPUT, inputBuffer.data(), inputBuffer.size()));
 	archive.InsertFile(std::make_unique<CMemoryStateFile>(STATE_OUTPUT, outputBuffer.data(), outputBuffer.size()));
+
+	for(unsigned int i = 0; i < MAX_CARDS; i++)
+	{
+		if(m_cards[i]) m_cards[i]->SaveState(archive, (STATE_CARD_PREFIX + std::to_string(i)).c_str());
+	}
 }
 
 void CSio2::SetButtonState(unsigned int padNumber, PS2::CControllerInfo::BUTTON button, bool pressed, uint8* ram)
@@ -194,6 +206,11 @@ void CSio2::SetHardwareMode(bool enabled, std::function<void()> onStart)
 		Reset();
 	}
 	m_onStart = std::move(onStart);
+}
+
+void CSio2::SetMemoryCard(unsigned int slot, CRawMemoryCard* card)
+{
+	m_cards.at(slot) = card;
 }
 
 uint32 CSio2::ReadHardwareRegister(uint32 address)
@@ -280,6 +297,7 @@ void CSio2::ProcessHardwareCommand()
 	enum DEVICE
 	{
 		DEVICE_CONTROLLER = 0x01,
+		DEVICE_MEMORYCARD = 0x81,
 	};
 
 	if(m_currentRegIndex >= MAX_REGS) return;
@@ -308,6 +326,15 @@ void CSio2::ProcessHardwareCommand()
 			m_inputBuffer.resize(std::max<size_t>(m_inputBuffer.size(), 9), 0);
 			m_outputBuffer.resize(outputOffset + fullSize, 0x00);
 			ProcessController(portId, outputOffset, fullSize, srcSize);
+			answered = true;
+		}
+	}
+	else if((srcSize >= 2) && (m_inputBuffer[0] == DEVICE_MEMORYCARD) && (portId >= FIRST_CARD_PORT))
+	{
+		if(auto card = m_cards[portId - FIRST_CARD_PORT])
+		{
+			auto answer = card->ProcessCommand(m_inputBuffer);
+			m_outputBuffer.insert(m_outputBuffer.end(), answer.begin(), answer.end());
 			answered = true;
 		}
 	}

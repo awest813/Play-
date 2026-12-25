@@ -63,6 +63,12 @@ namespace
 		SCMD_READ_CONFIG = 0x41,
 		SCMD_WRITE_CONFIG = 0x42,
 		SCMD_CLOSE_CONFIG = 0x43,
+		//The controller's part in checking memory cards
+		SCMD_CARD_FIRST = 0x80,
+		SCMD_CARD_SEND_CHALLENGE1 = 0x84,
+		SCMD_CARD_SEND_CHALLENGE2 = 0x85,
+		SCMD_CARD_LAST = 0x88,
+		SCMD_CARD_GET_STATUS = 0x8F,
 	};
 
 	constexpr uint8 SUBCOMMAND_VERSION = 0x00;
@@ -622,7 +628,22 @@ void CCdvdDrive::ExecuteSCommand(uint8 command)
 		//Tray closed and unchanged; the clock is the host's
 		SetResults(1);
 		break;
+	case SCMD_CARD_GET_STATUS:
+		//0: done, and nothing was wrong
+		SetResults(1);
+		break;
+	case SCMD_CARD_SEND_CHALLENGE1:
+	case SCMD_CARD_SEND_CHALLENGE2:
+		//12 bytes for the card. Play's cards take anything (CRawMemoryCard).
+		SetResults(13);
+		break;
 	default:
+		if((command >= SCMD_CARD_FIRST) && (command <= SCMD_CARD_LAST))
+		{
+			//Agrees with whatever the card said
+			SetResults(1);
+			break;
+		}
 		CLog::GetInstance().Warn(LOG_NAME, "Unknown S command 0x%02X.\r\n", command);
 		results[0] = SRESULT_ERROR;
 		SetResults(1);

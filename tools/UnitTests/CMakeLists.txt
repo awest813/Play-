@@ -57,6 +57,7 @@ add_executable(PlayUnitTests
 	MemoryProxyTests.cpp
 	OpticalMediaTests.cpp
 	PadViewTests.cpp
+	RawMemoryCardTests.cpp
 	BiosImageTests.cpp
 	LleBiosTests.cpp
 	SettingsTests.cpp

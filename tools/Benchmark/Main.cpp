@@ -114,6 +114,8 @@ namespace
 		uint32 frames = 600;
 		uint32 timeoutSeconds = 600;
 		fs::path jsonPath;
+		//Kept after the run, unlike the default
+		fs::path dataPath;
 		std::vector<std::pair<std::string, std::string>> settings;
 		std::string gsHandler = "null";
 		uint32 gsRamHashFrame = 0; //0: no hash
@@ -356,6 +358,8 @@ namespace
 		printf("\t--json <path>\t\tAlso writes the results to <path> as JSON.\n");
 		printf("\t--setting <key=value>\tChanges a boolean or integer setting for this run (repeatable),\n");
 		printf("\t\t\t\tfor example --setting ps2.ee.fpuaccurate=true.\n");
+		printf("\t--data <folder>\t\tKeeps settings, memory cards and so on in that folder, for a later\n");
+		printf("\t\t\t\trun (default: a new folder, deleted at the end).\n");
 		printf("\t--gs <null|vulkan|opengl>\tRenderer (default null). vulkan and opengl draw off screen.\n");
 		printf("\t--press <button@frame>\tPresses a button of the first pad for a moment (repeatable),\n");
 		printf("\t\t\t\tfor example --press cross@300.\n");
@@ -398,6 +402,10 @@ namespace
 			else if(arg == "--timeout" && hasValue)
 			{
 				if(!ParseUint(argv[++i], options.timeoutSeconds)) return false;
+			}
+			else if(arg == "--data" && hasValue)
+			{
+				options.dataPath = argv[++i];
 			}
 			else if(arg == "--json" && hasValue)
 			{
@@ -716,7 +724,8 @@ int main(int argc, const char** argv)
 	}
 
 	std::random_device randomDevice;
-	g_dataPath = fs::temp_directory_path() / string_format("PlayBench-%08x%08x", randomDevice(), randomDevice());
+	bool keepData = !options.dataPath.empty();
+	g_dataPath = keepData ? options.dataPath : fs::temp_directory_path() / string_format("PlayBench-%08x%08x", randomDevice(), randomDevice());
 	fs::create_directories(g_dataPath);
 
 	int result = 2;
@@ -729,7 +738,10 @@ int main(int argc, const char** argv)
 		printf("Error: %s\n", exception.what());
 	}
 
-	std::error_code errorCode;
-	fs::remove_all(g_dataPath, errorCode);
+	if(!keepData)
+	{
+		std::error_code errorCode;
+		fs::remove_all(g_dataPath, errorCode);
+	}
 	return result;
 }
