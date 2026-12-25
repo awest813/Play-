@@ -61,8 +61,8 @@ public:
 		memcpy(record + 2, &address, 4);
 		memcpy(record + 10, &size, 4);
 		record[32] = static_cast<uint8>(name.size());
-		memcpy(record + 33, name.data(), name.size());
-		memcpy(GetSector(address).data(), contents.data(), contents.size());
+		std::copy(name.begin(), name.end(), record + 33);
+		std::copy(contents.begin(), contents.end(), GetSector(address).begin());
 	}
 
 	void Seek(int64 position, Framework::STREAM_SEEK_DIRECTION whence) override
