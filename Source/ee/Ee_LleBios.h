@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include "Ee_BiosBase.h"
 #include "../MIPS.h"
 
@@ -42,6 +43,9 @@ namespace Ee
 			EXCCODE_INTERRUPT = 0,
 			EXCCODE_SYSCALL = 8,
 
+			SYSCALL_LOADEXECPS2 = 6,
+			SYSCALL_EXECPS2 = 7,
+
 			//The kernel's own data, reached through a fixed TLB entry: the end
 			//of the address space, so that code can use offsets from register 0.
 			KERNEL_WINDOW_ADDR = 0xFFFF8000,
@@ -63,6 +67,10 @@ namespace Ee
 		//Saved with the EE's state.
 		void SetSifLink(CSifLink*);
 
+		//Runs this program (a guest path) instead of the console's menu, once,
+		//when the BIOS is about to start the menu. Set after a reset.
+		void SetFirstProgram(std::string);
+
 		//Ee::CBiosBase
 		void Release() override;
 		void Initialize(uint32 ramSize) override;
@@ -82,6 +90,8 @@ namespace Ee
 
 	private:
 		static uint32 TranslateAddress(CMIPS*, uint32);
+		void ReplaceMenu();
+		std::string ReadString(uint32) const;
 		void EnterException(uint32 excCode, uint32 bootVector, uint32 vector, bool fromDelaySlot);
 
 		CMIPS& m_ee;
@@ -92,5 +102,7 @@ namespace Ee
 		CDMAC& m_dmac;
 		CSifLink* m_sifLink = nullptr;
 		std::shared_ptr<const Play::CBiosImage> m_image;
+		std::string m_firstProgram;
+		bool m_firstProgramPending = false;
 	};
 }

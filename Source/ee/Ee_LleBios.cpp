@@ -3,12 +3,19 @@
 #include "../BiosImage.h"
 #include "../COP_SCU.h"
 #include "../Ps2Const.h"
+#include "../states/RegisterStateFile.h"
 #include "INTC.h"
 #include "DMAC.h"
 #include "SifLink.h"
 #include "PS2OS.h"
 
+#define STATE_REGS_XML ("ee_llebios/regs.xml")
+#define STATE_REGS_FIRSTPROGRAMPENDING ("FirstProgramPending")
+
 using namespace Ee;
+
+//The program with the console's logo and menu
+static const char* const MENU_PROGRAM = "rom0:OSDSYS";
 
 CLleBios::CLleBios(CMIPS& ee, uint8* ram, uint8* rom0, uint8* extRom, CINTC& intc, CDMAC& dmac)
     : m_ee(ee)
@@ -28,6 +35,12 @@ void CLleBios::SetImage(std::shared_ptr<const Play::CBiosImage> image)
 void CLleBios::SetSifLink(CSifLink* sifLink)
 {
 	m_sifLink = sifLink;
+}
+
+void CLleBios::SetFirstProgram(std::string path)
+{
+	m_firstProgram = std::move(path);
+	m_firstProgramPending = !m_firstProgram.empty();
 }
 
 uint32 CLleBios::TranslateAddress(CMIPS* context, uint32 address)
@@ -51,6 +64,7 @@ void CLleBios::Release()
 void CLleBios::Initialize(uint32)
 {
 	assert(m_image);
+	SetFirstProgram(std::string());
 	const auto& rom0 = m_image->GetRom0();
 	memcpy(m_rom0, rom0.data(), std::min<size_t>(rom0.size(), PS2::EE_BIOS_SIZE));
 	auto copyExt = [this](const std::vector<uint8>& data, uint32 offset) {
@@ -86,8 +100,54 @@ void CLleBios::EnterException(uint32 excCode, uint32 bootVector, uint32 vector, 
 	m_ee.m_State.nDelayedJumpAddr = MIPS_INVALID_PC;
 }
 
+std::string CLleBios::ReadString(uint32 address) const
+{
+	static const uint32 MAX_LENGTH = 64;
+	std::string result;
+	for(uint32 i = 0; i < MAX_LENGTH; i++)
+	{
+		char character = static_cast<char>(m_ram[(address + i) & (PS2::EE_RAM_SIZE - 1)]);
+		if(character == 0) break;
+		result += character;
+	}
+	return result;
+}
+
+void CLleBios::ReplaceMenu()
+{
+	//Either the kernel's loader has the menu in memory and starts it, or
+	//something asks for it to be loaded. Both turn into loading the program.
+	auto& registers = m_ee.m_State.nGPR;
+	uint32 function = registers[CMIPS::V1].nV0;
+	std::string program;
+	if((function == SYSCALL_EXECPS2) && (registers[CMIPS::A2].nV0 != 0))
+	{
+		uint32 name = 0;
+		memcpy(&name, m_ram + (registers[CMIPS::A3].nV0 & (PS2::EE_RAM_SIZE - 4)), 4);
+		program = ReadString(name);
+	}
+	else if(function == SYSCALL_LOADEXECPS2)
+	{
+		program = ReadString(registers[CMIPS::A0].nV0);
+	}
+	if(program != MENU_PROGRAM) return;
+
+	//The path goes below the caller's stack, which won't be used again
+	m_firstProgramPending = false;
+	uint32 size = (static_cast<uint32>(m_firstProgram.size()) + 0x10) & ~0xF;
+	uint32 address = ((registers[CMIPS::SP].nV0 - 0x40) & ~0xF) - size;
+	uint32 ramAddress = address & (PS2::EE_RAM_SIZE - 1);
+	if((ramAddress + size) > PS2::EE_RAM_SIZE) return;
+	memcpy(m_ram + ramAddress, m_firstProgram.c_str(), m_firstProgram.size() + 1);
+	registers[CMIPS::V1].nD0 = SYSCALL_LOADEXECPS2;
+	registers[CMIPS::A0].nD0 = static_cast<int32>(address);
+	registers[CMIPS::A1].nD0 = 0;
+	registers[CMIPS::A2].nD0 = 0;
+}
+
 void CLleBios::HandleSyscall()
 {
+	if(m_firstProgramPending) ReplaceMenu();
 	//The JIT left the SYSCALL instruction's address in EPC.
 	EnterException(EXCCODE_SYSCALL, BOOT_COMMON_VECTOR, COMMON_VECTOR, false);
 	m_ee.m_State.nHasException = MIPS_EXCEPTION_NONE;
@@ -131,11 +191,16 @@ void CLleBios::SaveState(Framework::CZipArchiveWriter& archive)
 {
 	//Everything the console BIOS itself keeps is in the machine's memory and registers.
 	if(m_sifLink) m_sifLink->SaveState(archive);
+	auto registerFile = std::make_unique<CRegisterStateFile>(STATE_REGS_XML);
+	registerFile->SetRegister32(STATE_REGS_FIRSTPROGRAMPENDING, m_firstProgramPending ? 1 : 0);
+	archive.InsertFile(std::move(registerFile));
 }
 
 void CLleBios::LoadState(Framework::CZipArchiveReader& archive)
 {
 	if(m_sifLink) m_sifLink->LoadState(archive);
+	CRegisterStateFile registerFile(*archive.BeginReadFile(STATE_REGS_XML));
+	m_firstProgramPending = !m_firstProgram.empty() && (registerFile.GetRegister32(STATE_REGS_FIRSTPROGRAMPENDING) != 0);
 }
 
 #ifdef DEBUGGER_INCLUDED

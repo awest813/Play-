@@ -24,6 +24,7 @@ type SettingsPage = {
 // Settings for things the web version doesn't have, or that the page decides
 const HIDDEN = [
   "ps2.bios.mode",
+  "ps2.bios.skipmenu",
   "renderer.presentationmode",
   "renderer.vulkan.basicfeatures",
   "renderer.pipelinecache",

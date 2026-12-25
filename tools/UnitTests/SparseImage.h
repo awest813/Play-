@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <string>
 #include <vector>
 #include "Stream.h"
 #include "Types.h"
@@ -43,6 +44,25 @@ public:
 		pathTable[0] = 1;
 		memcpy(pathTable.data() + 2, &rootAddress, 4);
 		pathTable[6] = 1;
+	}
+
+	//Adds a file to the root directory, after the ones already there
+	void AddRootFile(const std::string& name, uint32 address, const std::string& contents)
+	{
+		uint32 rootAddress = 0;
+		memcpy(&rootAddress, GetSector(0x12).data() + 2, 4);
+		auto& directory = GetSector(rootAddress);
+		size_t offset = 0;
+		while(directory[offset] != 0)
+			offset += directory[offset];
+		auto record = directory.data() + offset;
+		uint32 size = static_cast<uint32>(contents.size());
+		record[0] = static_cast<uint8>((0x21 + name.size() + 1) & ~1);
+		memcpy(record + 2, &address, 4);
+		memcpy(record + 10, &size, 4);
+		record[32] = static_cast<uint8>(name.size());
+		memcpy(record + 33, name.data(), name.size());
+		memcpy(GetSector(address).data(), contents.data(), contents.size());
 	}
 
 	void Seek(int64 position, Framework::STREAM_SEEK_DIRECTION whence) override

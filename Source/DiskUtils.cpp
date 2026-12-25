@@ -331,16 +331,14 @@ static std::string GetDiskIdFromPath(const std::string& filePath)
 	return regionCode + "-" + serial1 + serial2;
 }
 
-static bool TryGetBootPath(const fs::path& imagePath, std::string* bootPath)
+bool DiskUtils::TryGetBootPath(COpticalMedia& opticalMedia, std::string* bootPath)
 {
 	try
 	{
-		auto opticalMedia = DiskUtils::CreateOpticalMediaFromPath(imagePath, COpticalMedia::CREATE_AUTO_DISABLE_DL_DETECT);
-		auto fileSystem = opticalMedia->GetFileSystem();
-		auto systemConfigFile = std::unique_ptr<Framework::CStream>(fileSystem->Open("SYSTEM.CNF;1"));
+		auto systemConfigFile = std::unique_ptr<Framework::CStream>(opticalMedia.GetFileSystem()->Open("SYSTEM.CNF;1"));
 		if(!systemConfigFile) return false;
 
-		auto systemConfig = DiskUtils::ParseSystemConfigFile(systemConfigFile.get());
+		auto systemConfig = ParseSystemConfigFile(systemConfigFile.get());
 		auto bootItemIterator = systemConfig.find("BOOT2");
 		if(bootItemIterator == std::end(systemConfig)) return false;
 
@@ -353,10 +351,23 @@ static bool TryGetBootPath(const fs::path& imagePath, std::string* bootPath)
 	}
 }
 
+static bool TryGetBootPath(const fs::path& imagePath, std::string* bootPath)
+{
+	try
+	{
+		auto opticalMedia = DiskUtils::CreateOpticalMediaFromPath(imagePath, COpticalMedia::CREATE_AUTO_DISABLE_DL_DETECT);
+		return DiskUtils::TryGetBootPath(*opticalMedia, bootPath);
+	}
+	catch(const std::exception&)
+	{
+		return false;
+	}
+}
+
 bool DiskUtils::TryGetDiskId(const fs::path& imagePath, std::string* diskIdPtr)
 {
 	std::string bootPath;
-	if(!TryGetBootPath(imagePath, &bootPath)) return false;
+	if(!::TryGetBootPath(imagePath, &bootPath)) return false;
 	try
 	{
 		auto diskId = GetDiskIdFromPath(bootPath);
@@ -375,7 +386,7 @@ bool DiskUtils::TryGetDiskId(const fs::path& imagePath, std::string* diskIdPtr)
 bool DiskUtils::TryGetBootExecutableName(const fs::path& imagePath, std::string* name)
 {
 	std::string bootPath;
-	if(!TryGetBootPath(imagePath, &bootPath)) return false;
+	if(!::TryGetBootPath(imagePath, &bootPath)) return false;
 	//As CPS2OS names the executable it loads: after the last separator.
 	auto separatorPosition = bootPath.find_last_of("/\\:");
 	auto executableName = (separatorPosition == std::string::npos) ? bootPath : bootPath.substr(separatorPosition + 1);

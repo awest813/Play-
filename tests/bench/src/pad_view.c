@@ -70,13 +70,16 @@ static u32 g_args[128] __attribute__((aligned(64)));
 static u32 g_result[32] __attribute__((aligned(64)));
 static u32 g_client[16] __attribute__((aligned(64)));
 
-static void sif_send(const void* data, u32 address, u32 size)
+/* Interrupt the IOP once the data is there, which is how it notices commands */
+#define SIF_DMA_COMMAND 0x44
+
+static void sif_send(const void* data, u32 address, u32 size, u32 attributes)
 {
 	static u32 transfer[4] __attribute__((aligned(16)));
 	transfer[0] = (u32)data;
 	transfer[1] = address;
 	transfer[2] = size;
-	transfer[3] = 0;
+	transfer[3] = attributes;
 	s32 id = syscall3(SYSCALL_SIF_SET_DMA, (u32)transfer, 1, 0);
 	while(syscall3(SYSCALL_SIF_DMA_STAT, id, 0, 0) >= 0)
 	{
@@ -90,7 +93,7 @@ static void sif_send_command(u32 command, u32 size, u32 optional)
 	packet[1] = 0;
 	packet[2] = command;
 	packet[3] = optional;
-	sif_send(g_command, syscall3(SYSCALL_SIF_GET_REG, SIF_REG_SUBADDR, 0, 0), size);
+	sif_send(g_command, syscall3(SYSCALL_SIF_GET_REG, SIF_REG_SUBADDR, 0, 0), size, SIF_DMA_COMMAND);
 }
 
 static void sif_init(void)
@@ -151,7 +154,7 @@ static CLIENT rpc_bind(u32 serverId)
 /* Calls a function with what is in g_args, and leaves its answer in g_result */
 static void rpc_call(CLIENT client, u32 function, u32 argsSize, u32 resultSize)
 {
-	sif_send(g_args, client.buffer, argsSize);
+	sif_send(g_args, client.buffer, argsSize, 0);
 	volatile u32* packet = UNCACHED(g_command);
 	packet[8] = function;
 	packet[9] = argsSize;
@@ -188,7 +191,7 @@ static void load_module(CLIENT loadfile, const char* path)
 /* The controller */
 
 #define SERVER_LOADFILE 0x80000006
-#define SERVER_PADMAN 0x80000100
+#define SERVER_PADMAN 0x8000010F
 #define PADMAN_OPEN 0x80000100
 
 /* Two copies of the state: the driver writes one while the other is read */

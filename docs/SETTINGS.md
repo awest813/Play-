@@ -50,6 +50,7 @@ those keys edit the same global values.
 | `HDD_DIRECTORY` | `ps2.hdd.directory` | `vfs/hdd` | global |
 | `DISC_IMAGE_PATH` | `ps2.cdrom0.path.v2` | none | global |
 | `BIOS_MODE` | `ps2.bios.mode` | 0 (built-in) | game |
+| `BIOS_SKIP_MENU` | `ps2.bios.skipmenu` | on | game |
 | `BIOS_DIRECTORY` | `ps2.bios.directory` | `bios` | global |
 | `BIOS_IMAGE_PATH` | `ps2.bios.image` | none | global |
 

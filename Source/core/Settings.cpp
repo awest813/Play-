@@ -53,6 +53,7 @@ const PATH_SETTING    Play::Settings::MC1_DIRECTORY            = {PREF_PS2_MC1_D
 const PATH_SETTING    Play::Settings::HDD_DIRECTORY            = {PREF_PS2_HDD_DIRECTORY, "vfs/hdd", SCOPE::GLOBAL};
 const PATH_SETTING    Play::Settings::DISC_IMAGE_PATH          = {PREF_PS2_CDROM0_PATH, "", SCOPE::GLOBAL};
 const INTEGER_SETTING Play::Settings::BIOS_MODE                = {"ps2.bios.mode", BIOS_MODE_HLE, SCOPE::GAME};
+const BOOLEAN_SETTING Play::Settings::BIOS_SKIP_MENU           = {"ps2.bios.skipmenu", true, SCOPE::GAME};
 const PATH_SETTING    Play::Settings::BIOS_DIRECTORY           = {"ps2.bios.directory", "bios", SCOPE::GLOBAL};
 const PATH_SETTING    Play::Settings::BIOS_IMAGE_PATH          = {"ps2.bios.image", "", SCOPE::GLOBAL};
 // clang-format on
@@ -310,6 +311,8 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	                           {BIOS_MODE_HLE, "Built-in (HLE)"},
 	                           {BIOS_MODE_LLE, "Console BIOS (LLE)"},
 	                       }),
+	        Describe(PAGE::EMULATION, BIOS_SKIP_MENU, "Skip the console BIOS's menu",
+	                 "With the console BIOS, start discs directly, without the console's logo and menu. Applies the next time a game starts."),
 	        Describe(PAGE::EMULATION, EXACT_EVENT_TIMING, "Exact event timing",
 	                 "Stop the processors right when an event is due."),
 	        Describe(PAGE::EMULATION, REALISTIC_DISC_TIMING, "Realistic disc seek and read times",
@@ -430,7 +433,7 @@ int32 Play::Settings::GetNearestValue(const DESCRIPTION& setting, int32 value)
 void Play::Settings::RegisterAll()
 {
 	auto& config = CAppConfig::GetInstance();
-	for(const auto* setting : {&LIMIT_FRAMERATE, &AUDIO_TIME_STRETCH, &EXACT_EVENT_TIMING, &REALISTIC_DISC_TIMING, &FPU_ACCURATE, &FPU_EXACT_COMPARES, &VU_ACCURATE_ADD, &GS_RAM_READS_ENABLED, &WIDESCREEN, &INTEGER_SCALING, &PRESENTATION_BILINEAR, &FORCE_BILINEAR_TEXTURES, &VULKAN_BASIC_FEATURES, &PIPELINE_CACHE, &ARCADE_IO_SERVER_ENABLED})
+	for(const auto* setting : {&LIMIT_FRAMERATE, &AUDIO_TIME_STRETCH, &EXACT_EVENT_TIMING, &REALISTIC_DISC_TIMING, &FPU_ACCURATE, &FPU_EXACT_COMPARES, &VU_ACCURATE_ADD, &GS_RAM_READS_ENABLED, &WIDESCREEN, &INTEGER_SCALING, &PRESENTATION_BILINEAR, &FORCE_BILINEAR_TEXTURES, &VULKAN_BASIC_FEATURES, &PIPELINE_CACHE, &ARCADE_IO_SERVER_ENABLED, &BIOS_SKIP_MENU})
 	{
 		config.RegisterPreferenceBoolean(setting->key, setting->defaultValue);
 	}

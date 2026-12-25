@@ -13,17 +13,24 @@ console BIOS mode, dump the BIOS from a console you own.
 
 ## Status
 
-The console BIOS mode works as far as the console's own menu. It is
-tested with an American SCPH-77001 (version 2.20): the menu comes up, and a
-controller can open the Browser, System Configuration and Version
-Information. It is also tested with OpenPS2BIOS, an open source BIOS, which
-starts a disc's program. Other consoles' dumps haven't been tried.
+The console BIOS mode opens the console's own menu and starts discs. It is
+tested with an American SCPH-77001 (version 2.20):
+
+- The menu comes up, and a controller can open the Browser, System
+  Configuration and Version Information.
+- Play's own test programs, on disc images laid out like retail discs, load
+  and run through the console's loader, with graphics and a controller. No
+  commercial game has been tried.
+
+It is also tested with OpenPS2BIOS, an open source BIOS, which starts a
+disc's program. Other consoles' dumps haven't been tried.
 
 Not working yet:
 
-- **Starting a game from a console's own BIOS.** The BIOS checks that a disc
+- **Starting a disc from the console's menu.** The menu checks that a disc
   is genuine first, with a drive command Play doesn't answer, and then asks
-  for a PlayStation 2 disc. Use the built-in BIOS for games.
+  for a PlayStation 2 disc. By default Play skips the menu, so this only
+  matters with `ps2.bios.skipmenu` off.
 - **Memory cards, multitaps and the DVD remote.** The console BIOS doesn't
   find any, so the Browser shows no saved data.
 - **The clock** can't be set: it is always the computer's.
@@ -49,6 +56,18 @@ string, and logs the version, region and date it finds, for example
 `1.60 Europe (2001-07-04)`. A file that isn't a BIOS dump is refused, and
 the boot fails with the reason: wrong size, no ROM directory, no version
 string, or a directory that runs past the end of the file.
+
+## Starting discs
+
+By default a disc starts without the console's logo and menu
+(`ps2.bios.skipmenu`, *Skip the console BIOS's menu*). The BIOS starts up
+as usual, and when its loader is about to run the menu, Play has it load the
+program named in the disc's `SYSTEM.CNF` instead. A program that ends goes
+back to the console's menu.
+
+The console's loader expects a disc laid out like a retail one, with the
+directory's path table at sector 257. Images made with ordinary tools keep
+it elsewhere, and end up in the menu. The built-in BIOS runs those.
 
 ## Opening the console's menu
 

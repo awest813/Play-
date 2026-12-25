@@ -41,7 +41,9 @@ namespace Play
 		void Activate() override;
 		void Reset(uint32 iopRamSize) override;
 
-		//Full boot: the BIOS starts from its reset vector.
+		//The BIOS starts from its reset vector. It then runs the disc's program
+		//where it would start its menu (setting BIOS_SKIP_MENU), or the menu
+		//if there's no disc.
 		void BootElf(const fs::path&) override;
 		void BootDisc() override;
 		void BootVirtualPath(const char*, const ArgumentList&) override;
@@ -68,6 +70,7 @@ namespace Play
 		std::unique_ptr<Iop::CCdvdDrive> m_cdvdDrive;
 		std::unique_ptr<Framework::CStream> m_programOutput;
 		std::string m_consoleLine;
+		COpticalMedia* m_opticalMedia = nullptr;
 		bool m_booted = false;
 	};
 }

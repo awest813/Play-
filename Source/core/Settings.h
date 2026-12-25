@@ -123,6 +123,8 @@ namespace Play
 			BIOS_MODE_LLE = 1,
 		};
 		extern const INTEGER_SETTING BIOS_MODE;
+		//With the console BIOS: discs start without the console's logo and menu.
+		extern const BOOLEAN_SETTING BIOS_SKIP_MENU;
 		//Where the user keeps BIOS dumps.
 		extern const PATH_SETTING BIOS_DIRECTORY;
 		//The dump to run; empty: the first valid dump in BIOS_DIRECTORY.

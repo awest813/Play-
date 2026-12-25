@@ -20,5 +20,7 @@ namespace DiskUtils
 	bool TryGetDiskId(const fs::path&, std::string*);
 	//The name of the executable the disc boots, as the BIOS reports it once
 	//running ("SLUS_203.12;1"): the game id of per-game settings.
+	//What SYSTEM.CNF says to run, a guest path; false if it isn't a PlayStation 2 disc.
+	bool TryGetBootPath(COpticalMedia&, std::string*);
 	bool TryGetBootExecutableName(const fs::path&, std::string*);
 }

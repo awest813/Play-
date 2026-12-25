@@ -1,6 +1,8 @@
 #include "LleBiosProvider.h"
 #include <stdexcept>
 #include "BiosImage.h"
+#include "DiskUtils.h"
+#include "core/Settings.h"
 #include "ee/Ee_SubSystem.h"
 #include "ee/Ee_LleBios.h"
 #include "iop/Iop_SubSystem.h"
@@ -145,8 +147,12 @@ void CLleBiosProvider::BootElf(const fs::path&)
 
 void CLleBiosProvider::BootDisc()
 {
-	//Full boot: nothing to load, the BIOS runs from its reset vector and
-	//reads the disc itself.
+	//Nothing to load: the BIOS runs from its reset vector and reads the disc itself.
+	std::string program;
+	if(m_opticalMedia && Settings::Get(Settings::BIOS_SKIP_MENU) && DiskUtils::TryGetBootPath(*m_opticalMedia, &program))
+	{
+		m_eeBios->SetFirstProgram(program);
+	}
 	m_booted = true;
 }
 
@@ -168,6 +174,7 @@ bool CLleBiosProvider::IsExecutableLoaded() const
 
 void CLleBiosProvider::SetOpticalMedia(COpticalMedia* opticalMedia)
 {
+	m_opticalMedia = opticalMedia;
 	m_cdvdDrive->SetOpticalMedia(opticalMedia);
 }
 

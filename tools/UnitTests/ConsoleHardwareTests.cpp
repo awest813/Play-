@@ -540,6 +540,102 @@ TEST_CASE("The console BIOS starts without a disc")
 	Play::Settings::Set(Play::Settings::BIOS_IMAGE_PATH, fs::path());
 }
 
+TEST_CASE("The console BIOS starts discs in place of its menu")
+{
+	CFixture fixture;
+	auto image = std::make_shared<CSparseImage>(1000);
+	image->AddFileSystem(0, 1000);
+	const std::string config = "BOOT2 = cdrom0:\\TEST_123.45;1\r\n";
+	image->AddRootFile("SYSTEM.CNF;1", 100, config);
+	auto media = COpticalMedia::CreateAuto(image);
+
+	auto& vm = fixture.m_vm;
+	auto& registers = vm.m_ee->m_EE.m_State.nGPR;
+	const uint32 stack = 0x92F00, name = 0x3000, args = 0x3100;
+	auto writeString = [&](uint32 address, const char* text) { strcpy(reinterpret_cast<char*>(vm.m_ee->m_ram + address), text); };
+	auto raiseSyscall = [&]() {
+		//As the SYSCALL instruction leaves it
+		vm.m_ee->m_EE.m_State.nHasException = MIPS_EXCEPTION_SYSCALL;
+		vm.m_ee->ExecuteCpu(1);
+	};
+	//What the loader does once it has a program in memory
+	auto execute = [&](const char* program) {
+		writeString(name, program);
+		fixture.WriteEeRam(args, {name});
+		registers[CMIPS::V1].nD0 = 7;
+		registers[CMIPS::A0].nD0 = 0x100008;
+		registers[CMIPS::A2].nD0 = 1;
+		registers[CMIPS::A3].nD0 = args;
+		registers[CMIPS::SP].nD0 = stack;
+		raiseSyscall();
+	};
+	auto start = [&](bool skipMenu, COpticalMedia* disc) {
+		Play::Settings::Set(Play::Settings::BIOS_SKIP_MENU, skipMenu);
+		vm.SelectBios(Play::BIOS_CHOICE::CONSOLE);
+		vm.Reset();
+		vm.m_biosProvider->SetOpticalMedia(disc);
+		vm.m_biosProvider->BootDisc();
+	};
+	auto checkReplaced = [&]() {
+		CHECK(registers[CMIPS::V1].nV0 == 6);
+		CHECK(registers[CMIPS::A0].nV0 < stack);
+		CHECK(registers[CMIPS::A1].nV0 == 0);
+		CHECK(std::string(reinterpret_cast<char*>(vm.m_ee->m_ram + registers[CMIPS::A0].nV0)) == "cdrom0:\\TEST_123.45;1");
+	};
+	auto checkUnchanged = [&]() {
+		CHECK(registers[CMIPS::V1].nV0 == 7);
+		CHECK(registers[CMIPS::A0].nV0 == 0x100008);
+		CHECK(registers[CMIPS::A3].nV0 == args);
+	};
+
+	SUBCASE("Once, and only the menu")
+	{
+		start(true, media.get());
+		execute("rom0:SOMETHING");
+		checkUnchanged();
+		execute("rom0:OSDSYS");
+		checkReplaced();
+		//A program that ends goes back to the menu
+		execute("rom0:OSDSYS");
+		checkUnchanged();
+	}
+
+	SUBCASE("When something asks to load the menu")
+	{
+		start(true, media.get());
+		writeString(name, "rom0:OSDSYS");
+		registers[CMIPS::V1].nD0 = 6;
+		registers[CMIPS::A0].nD0 = name;
+		registers[CMIPS::SP].nD0 = stack;
+		raiseSyscall();
+		checkReplaced();
+	}
+
+	SUBCASE("Still to do in a save state")
+	{
+		start(true, media.get());
+		Framework::CMemStream state;
+		REQUIRE(vm.SaveStateToStream(state));
+		execute("rom0:OSDSYS");
+		state.Seek(0, Framework::STREAM_SEEK_SET);
+		REQUIRE(vm.LoadStateFromStream(state));
+		execute("rom0:OSDSYS");
+		checkReplaced();
+	}
+
+	SUBCASE("Not without a disc, or when turned off")
+	{
+		start(true, nullptr);
+		execute("rom0:OSDSYS");
+		checkUnchanged();
+		start(false, media.get());
+		execute("rom0:OSDSYS");
+		checkUnchanged();
+	}
+	vm.m_biosProvider->SetOpticalMedia(nullptr);
+	Play::Settings::Set(Play::Settings::BIOS_SKIP_MENU, true);
+}
+
 TEST_CASE("Memory maps stay in order and can lose parts")
 {
 	CMemoryMap_LSBF map;
