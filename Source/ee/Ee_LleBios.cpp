@@ -11,6 +11,8 @@
 
 #define STATE_REGS_XML ("ee_llebios/regs.xml")
 #define STATE_REGS_FIRSTPROGRAMPENDING ("FirstProgramPending")
+#define STATE_REGS_MENURUNNING ("MenuRunning")
+#define STATE_REGS_DISCSTARTPENDING ("DiscStartPending")
 
 using namespace Ee;
 
@@ -43,6 +45,17 @@ void CLleBios::SetFirstProgram(std::string path)
 	m_firstProgramPending = !m_firstProgram.empty();
 }
 
+void CLleBios::OnDiscKeyRequest()
+{
+	//The drive was called by the IOP, which has to get out of it first
+	if(m_menuRunning) m_discStartPending = true;
+}
+
+void CLleBios::SetDiscStartHandler(std::function<void()> discStartHandler)
+{
+	m_discStartHandler = std::move(discStartHandler);
+}
+
 uint32 CLleBios::TranslateAddress(CMIPS* context, uint32 address)
 {
 	if(address >= KERNEL_WINDOW_ADDR)
@@ -65,6 +78,8 @@ void CLleBios::Initialize(uint32)
 {
 	assert(m_image);
 	SetFirstProgram(std::string());
+	m_menuRunning = false;
+	m_discStartPending = false;
 	const auto& rom0 = m_image->GetRom0();
 	memcpy(m_rom0, rom0.data(), std::min<size_t>(rom0.size(), PS2::EE_BIOS_SIZE));
 	auto copyExt = [this](const std::vector<uint8>& data, uint32 offset) {
@@ -113,26 +128,30 @@ std::string CLleBios::ReadString(uint32 address) const
 	return result;
 }
 
-void CLleBios::ReplaceMenu()
+std::string CLleBios::GetStartedProgram() const
 {
-	//Either the kernel's loader has the menu in memory and starts it, or
-	//something asks for it to be loaded. Both turn into loading the program.
-	auto& registers = m_ee.m_State.nGPR;
+	//Either the kernel's loader has a program in memory and starts it, or
+	//something asks for one to be loaded.
+	const auto& registers = m_ee.m_State.nGPR;
 	uint32 function = registers[CMIPS::V1].nV0;
-	std::string program;
 	if((function == SYSCALL_EXECPS2) && (registers[CMIPS::A2].nV0 != 0))
 	{
 		uint32 name = 0;
 		memcpy(&name, m_ram + (registers[CMIPS::A3].nV0 & (PS2::EE_RAM_SIZE - 4)), 4);
-		program = ReadString(name);
+		return ReadString(name);
 	}
-	else if(function == SYSCALL_LOADEXECPS2)
+	if(function == SYSCALL_LOADEXECPS2)
 	{
-		program = ReadString(registers[CMIPS::A0].nV0);
+		return ReadString(registers[CMIPS::A0].nV0);
 	}
-	if(program != MENU_PROGRAM) return;
+	return std::string();
+}
 
-	//The path goes below the caller's stack, which won't be used again
+void CLleBios::ReplaceMenu()
+{
+	//Turns the system call into loading the program. The path goes
+	//below the caller's stack, which won't be used again.
+	auto& registers = m_ee.m_State.nGPR;
 	m_firstProgramPending = false;
 	uint32 size = (static_cast<uint32>(m_firstProgram.size()) + 0x10) & ~0xF;
 	uint32 address = ((registers[CMIPS::SP].nV0 - 0x40) & ~0xF) - size;
@@ -143,11 +162,28 @@ void CLleBios::ReplaceMenu()
 	registers[CMIPS::A0].nD0 = static_cast<int32>(address);
 	registers[CMIPS::A1].nD0 = 0;
 	registers[CMIPS::A2].nD0 = 0;
+	m_menuRunning = false;
 }
 
 void CLleBios::HandleSyscall()
 {
-	if(m_firstProgramPending) ReplaceMenu();
+	if(m_discStartPending)
+	{
+		m_discStartPending = false;
+		if(m_discStartHandler) m_discStartHandler();
+		if(!m_menuRunning)
+		{
+			//The machine was reset
+			m_ee.m_State.nHasException = MIPS_EXCEPTION_NONE;
+			return;
+		}
+	}
+	uint32 function = m_ee.m_State.nGPR[CMIPS::V1].nV0;
+	if((function == SYSCALL_EXECPS2) || (function == SYSCALL_LOADEXECPS2))
+	{
+		m_menuRunning = (GetStartedProgram() == MENU_PROGRAM);
+		if(m_menuRunning && m_firstProgramPending) ReplaceMenu();
+	}
 	//The JIT left the SYSCALL instruction's address in EPC.
 	EnterException(EXCCODE_SYSCALL, BOOT_COMMON_VECTOR, COMMON_VECTOR, false);
 	m_ee.m_State.nHasException = MIPS_EXCEPTION_NONE;
@@ -193,6 +229,8 @@ void CLleBios::SaveState(Framework::CZipArchiveWriter& archive)
 	if(m_sifLink) m_sifLink->SaveState(archive);
 	auto registerFile = std::make_unique<CRegisterStateFile>(STATE_REGS_XML);
 	registerFile->SetRegister32(STATE_REGS_FIRSTPROGRAMPENDING, m_firstProgramPending ? 1 : 0);
+	registerFile->SetRegister32(STATE_REGS_MENURUNNING, m_menuRunning ? 1 : 0);
+	registerFile->SetRegister32(STATE_REGS_DISCSTARTPENDING, m_discStartPending ? 1 : 0);
 	archive.InsertFile(std::move(registerFile));
 }
 
@@ -201,6 +239,8 @@ void CLleBios::LoadState(Framework::CZipArchiveReader& archive)
 	if(m_sifLink) m_sifLink->LoadState(archive);
 	CRegisterStateFile registerFile(*archive.BeginReadFile(STATE_REGS_XML));
 	m_firstProgramPending = !m_firstProgram.empty() && (registerFile.GetRegister32(STATE_REGS_FIRSTPROGRAMPENDING) != 0);
+	m_menuRunning = registerFile.GetRegister32(STATE_REGS_MENURUNNING) != 0;
+	m_discStartPending = registerFile.GetRegister32(STATE_REGS_DISCSTARTPENDING) != 0;
 }
 
 #ifdef DEBUGGER_INCLUDED

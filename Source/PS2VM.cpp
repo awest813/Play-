@@ -498,7 +498,8 @@ void CPS2VM::CreateVM()
 	m_hleBiosProvider = std::make_unique<Play::CHleBiosProvider>(*m_ee, *m_iop, m_cdrom0);
 	m_lleBiosProvider = std::make_unique<Play::CLleBiosProvider>(*m_ee, *m_iop);
 	m_biosProvider = m_hleBiosProvider.get();
-	//Only the HLE BIOS sends these.
+	m_OnConsoleRequestLoadExecutableConnection = m_lleBiosProvider->OnRequestLoadExecutable.Connect(std::bind(&CPS2VM::ReloadExecutable, this, std::placeholders::_1, std::placeholders::_2));
+	//Only the HLE BIOS sends the others.
 	m_OnRequestLoadExecutableConnection = m_hleBiosProvider->OnRequestLoadExecutable.Connect(std::bind(&CPS2VM::ReloadExecutable, this, std::placeholders::_1, std::placeholders::_2));
 	m_OnExecutableChangeConnection = m_hleBiosProvider->OnExecutableChange.Connect(std::bind(&CPS2VM::OnExecutableChange, this));
 	m_OnCrtModeChangeConnection = m_hleBiosProvider->OnCrtModeChange.Connect(std::bind(&CPS2VM::OnCrtModeChange, this));

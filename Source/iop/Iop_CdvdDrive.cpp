@@ -30,6 +30,7 @@ namespace
 		NCMD_READ_AUDIO = 0x07,
 		NCMD_READ_DVD = 0x08,
 		NCMD_READ_TOC = 0x09,
+		NCMD_READ_KEY = 0x0C,
 	};
 
 	enum S_COMMAND
@@ -151,6 +152,11 @@ void CCdvdDrive::SetOpticalMedia(COpticalMedia* opticalMedia)
 	m_driveModel.SetMedia(IsDvd() ? CCdvdDriveModel::MEDIA::DVD : CCdvdDriveModel::MEDIA::CD);
 }
 
+void CCdvdDrive::SetKeyRequestHandler(std::function<void()> handler)
+{
+	m_keyRequestHandler = std::move(handler);
+}
+
 void CCdvdDrive::SetNvram(const Nvram& nvram, const fs::path& savePath)
 {
 	m_nvram = nvram;
@@ -208,6 +214,8 @@ uint32 CCdvdDrive::ReadRegister(uint32 address)
 	case REG_SDATA:
 		if(m_state.sResultIndex >= m_state.sResultSize) return 0;
 		return m_state.sResults[m_state.sResultIndex++];
+	case REG_KEY_STATUS:
+		return 0;
 	case REG_DECRYPT:
 		return m_state.decrypt;
 	default:
@@ -320,6 +328,9 @@ void CCdvdDrive::ExecuteNCommand(uint8 command)
 	case NCMD_READ_TOC:
 		ReadToc();
 		m_state.ticksLeft += m_driveModel.GetSectorReadCycles();
+		break;
+	case NCMD_READ_KEY:
+		if(m_opticalMedia && m_keyRequestHandler) m_keyRequestHandler();
 		break;
 	default:
 		CLog::GetInstance().Warn(LOG_NAME, "Unknown N command 0x%02X.\r\n", command);

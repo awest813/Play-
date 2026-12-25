@@ -31,10 +31,6 @@ disc's program. Consoles from other regions, and the first ones (SCPH-10000 to
 
 Not working yet:
 
-- **Starting a disc from the console's menu.** The menu checks that a disc
-  is genuine first, with a drive command Play doesn't answer, and then asks
-  for a PlayStation 2 disc. By default Play skips the menu, so this only
-  matters with `ps2.bios.skipmenu` off.
 - **Multitaps and the DVD remote.** The console BIOS doesn't find any.
 - **The clock** can't be set: it is always the computer's.
 
@@ -67,6 +63,12 @@ By default a disc starts without the console's logo and menu
 as usual, and when its loader is about to run the menu, Play has it load the
 program named in the disc's `SYSTEM.CNF` instead. A program that ends goes
 back to the console's menu.
+
+With `ps2.bios.skipmenu` off, the console shows its logo and menu, and the
+menu starts the disc. It wants to check the disc first, with a key that is
+on real discs but not in disc images. Play has no key to give it. Instead,
+it restarts the console and loads the disc's program as above, so the
+"PlayStation 2" logo that normally follows isn't shown.
 
 The console's loader expects a disc laid out like a retail one, with the
 directory's path table at sector 257. Images made with ordinary tools keep

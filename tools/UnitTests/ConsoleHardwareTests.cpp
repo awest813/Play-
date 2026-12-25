@@ -58,6 +58,7 @@ namespace
 		DRIVE_SCOMMAND = 0x1F402016,
 		DRIVE_SPARAM = 0x1F402017,
 		DRIVE_SDATA = 0x1F402018,
+		DRIVE_KEY_STATUS = 0x1F402038,
 	};
 
 	const uint32 EE_LINK = 0x1000F200;
@@ -650,6 +651,55 @@ TEST_CASE("The console BIOS starts discs in place of its menu")
 		REQUIRE(vm.LoadStateFromStream(state));
 		execute("rom0:OSDSYS");
 		checkReplaced();
+	}
+
+	auto askForKey = [&]() {
+		fixture.Iop().SetByte(DRIVE_NCOMMAND, 0x0C);
+		CHECK(fixture.WaitForDrive());
+		fixture.Iop().SetByte(DRIVE_INTERRUPT, 0x02);
+		//None of it was found
+		CHECK(fixture.Iop().GetByte(DRIVE_KEY_STATUS) == 0);
+	};
+	const uint32 marker = 0x100000;
+
+	SUBCASE("When the menu starts the disc")
+	{
+		start(false, media.get());
+		execute("rom0:OSDSYS");
+		checkUnchanged();
+		fixture.WriteEeRam(marker, {0x12345678});
+		askForKey();
+		CHECK(fixture.ReadEeRam(marker) == 0x12345678);
+
+		//At its next system call, the console restarts...
+		registers[CMIPS::V1].nD0 = 68;
+		raiseSyscall();
+		CHECK(fixture.ReadEeRam(marker) == 0);
+		CHECK(vm.m_ee->m_EE.m_State.nPC == 0xBFC00000);
+		CHECK(vm.m_ee->m_EE.m_State.nHasException == MIPS_EXCEPTION_NONE);
+		//...and loads the program
+		execute("rom0:OSDSYS");
+		checkReplaced();
+
+		//Programs that ask for the key go on
+		execute("cdrom0:\\TEST_123.45;1");
+		fixture.WriteEeRam(marker, {0x12345678});
+		askForKey();
+		registers[CMIPS::V1].nD0 = 68;
+		raiseSyscall();
+		CHECK(fixture.ReadEeRam(marker) == 0x12345678);
+	}
+
+	SUBCASE("When the menu asks without a disc it can start")
+	{
+		start(false, nullptr);
+		execute("rom0:OSDSYS");
+		fixture.WriteEeRam(marker, {0x12345678});
+		askForKey();
+		registers[CMIPS::V1].nD0 = 68;
+		raiseSyscall();
+		CHECK(registers[CMIPS::V1].nV0 == 68);
+		CHECK(fixture.ReadEeRam(marker) == 0x12345678);
 	}
 
 	SUBCASE("Not without a disc, or when turned off")

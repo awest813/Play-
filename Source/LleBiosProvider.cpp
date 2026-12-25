@@ -29,6 +29,17 @@ CLleBiosProvider::CLleBiosProvider(Ee::CSubSystem& ee, Iop::CSubSystem& iop)
 {
 	m_eeBios->SetSifLink(m_sifLink.get());
 	m_iopBios->SetCdvdDrive(m_cdvdDrive.get());
+
+	//The console's menu checks discs with a key that disc images don't have.
+	//When it wants to start one, the console restarts and loads the program.
+	m_cdvdDrive->SetKeyRequestHandler([this]() { m_eeBios->OnDiscKeyRequest(); });
+	m_eeBios->SetDiscStartHandler([this]() {
+		std::string program;
+		if(m_opticalMedia && DiskUtils::TryGetBootPath(*m_opticalMedia, &program))
+		{
+			OnRequestLoadExecutable(program.c_str(), ArgumentList());
+		}
+	});
 }
 
 CLleBiosProvider::~CLleBiosProvider() = default;
@@ -183,9 +194,10 @@ void CLleBiosProvider::BootDisc()
 	m_booted = true;
 }
 
-void CLleBiosProvider::BootVirtualPath(const char*, const ArgumentList&)
+void CLleBiosProvider::BootVirtualPath(const char* path, const ArgumentList&)
 {
-	throw std::runtime_error("The console BIOS loads programs itself.");
+	m_eeBios->SetFirstProgram(path);
+	m_booted = true;
 }
 
 const char* CLleBiosProvider::GetExecutableName() const

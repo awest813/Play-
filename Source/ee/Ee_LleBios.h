@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include "Ee_BiosBase.h"
@@ -71,6 +72,13 @@ namespace Ee
 		//when the BIOS is about to start the menu. Set after a reset.
 		void SetFirstProgram(std::string);
 
+		//The menu is about to start the disc in the drive, and wants its key
+		//to check it first. If a program other than the menu asks for the key,
+		//this does nothing.
+		void OnDiscKeyRequest();
+		//What to do then, when the machine can be reset.
+		void SetDiscStartHandler(std::function<void()>);
+
 		//Ee::CBiosBase
 		void Release() override;
 		void Initialize(uint32 ramSize) override;
@@ -90,6 +98,7 @@ namespace Ee
 
 	private:
 		static uint32 TranslateAddress(CMIPS*, uint32);
+		std::string GetStartedProgram() const;
 		void ReplaceMenu();
 		std::string ReadString(uint32) const;
 		void EnterException(uint32 excCode, uint32 bootVector, uint32 vector, bool fromDelaySlot);
@@ -104,5 +113,8 @@ namespace Ee
 		std::shared_ptr<const Play::CBiosImage> m_image;
 		std::string m_firstProgram;
 		bool m_firstProgramPending = false;
+		std::function<void()> m_discStartHandler;
+		bool m_menuRunning = false;
+		bool m_discStartPending = false;
 	};
 }

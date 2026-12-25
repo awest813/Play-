@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include "Types.h"
 #include "filesystem_def.h"
 #include "CdvdDriveModel.h"
@@ -42,6 +43,10 @@ namespace Iop
 
 		void Reset();
 		void SetOpticalMedia(COpticalMedia*);
+		//Called when a program asks for the disc's key. Disc images don't have
+		//it, so the program is told that there is none; the console's menu
+		//asks before it starts a disc (see Ee::CLleBios).
+		void SetKeyRequestHandler(std::function<void()>);
 
 		//What the drive's system controller holds. savePath is where changed
 		//settings go; if empty, they're lost at the end.
@@ -75,6 +80,7 @@ namespace Iop
 			REG_SCOMMAND = 0x16,
 			REG_SREADY = 0x17, //Write: S command parameter
 			REG_SDATA = 0x18,
+			REG_KEY_STATUS = 0x38, //Which parts of the disc's key were found
 			REG_DECRYPT = 0x3A,
 		};
 
@@ -163,6 +169,7 @@ namespace Iop
 		CIntc& m_intc;
 		CCdvdDriveModel m_driveModel;
 		COpticalMedia* m_opticalMedia = nullptr;
+		std::function<void()> m_keyRequestHandler;
 
 		Nvram m_nvram = {};
 		bool m_nvramChanged = false;
