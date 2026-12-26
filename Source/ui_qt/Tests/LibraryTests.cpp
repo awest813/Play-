@@ -3,12 +3,18 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QComboBox>
+#include <QDropEvent>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QMenu>
 #include <QPushButton>
 #include <QTest>
+#include <QTimer>
+#include <QUrl>
 #include "AppConfig.h"
 #include "Library/CoverCache.h"
 #include "Library/LibraryDetails.h"
@@ -169,6 +175,8 @@ TEST_CASE("The library sorts, filters and searches")
 	fixture.Find("tabHomebrew")->click();
 	CHECK(fixture.Titles() == QStringList{"demo"});
 	CHECK_FALSE(fixture.Find("clearFilter")->isVisible());
+	fixture.Find("tabAll")->click();
+	CHECK(fixture.Selected() == "Meridian 10");
 	fixture.Find("tabArcade")->click();
 	CHECK(fixture.Titles().isEmpty());
 	fixture.Find("clearFilter")->click();
@@ -244,6 +252,79 @@ TEST_CASE("The library remembers folders and what was removed")
 	CHECK(fixture.Titles() == QStringList{"one", "three", "two"});
 }
 
+TEST_CASE("The library takes what is dropped on it")
+{
+	EmptyLibrary();
+	auto file = CopyProgram(GetTestDataPath() / "dropped", "file.elf");
+	auto folder = GetTestDataPath() / "dropped folder";
+	CopyProgram(folder, "inside.elf");
+	FIXTURE fixture;
+	QMimeData data;
+	data.setUrls({QUrl::fromLocalFile(PathToQString(file)), QUrl::fromLocalFile(PathToQString(folder)), QUrl("https://example.com/")});
+	auto drop = [&]() {
+		//Over the page inside of the window, as the mouse would be
+		auto target = fixture.view.childAt(300, 400);
+		REQUIRE(target);
+		QDragEnterEvent enter(QPoint(5, 5), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+		QApplication::sendEvent(target, &enter);
+		CHECK(enter.isAccepted());
+		QDropEvent event(QPoint(5, 5), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+		QApplication::sendEvent(&fixture.view, &event);
+		fixture.WaitForJob();
+	};
+	drop();
+	CHECK(fixture.Titles() == QStringList{"file", "inside"});
+	CHECK(LibraryFolders::GetFolders() == QStringList{PathToQString(folder)});
+
+	//Over the games, too
+	auto other = CopyProgram(GetTestDataPath() / "dropped elsewhere", "other.elf");
+	data.setUrls({QUrl::fromLocalFile(PathToQString(other))});
+	drop();
+	CHECK(fixture.Titles() == QStringList{"file", "inside", "other"});
+
+	//Nothing for the library
+	data.setUrls({QUrl("https://example.com/")});
+	QDragEnterEvent enter(QPoint(5, 5), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+	enter.ignore();
+	QApplication::sendEvent(&fixture.view, &enter);
+	CHECK_FALSE(enter.isAccepted());
+}
+
+TEST_CASE("The library's dialogs keep the system's look")
+{
+	EmptyLibrary();
+	auto folder = GetTestDataPath() / "forgotten";
+	CopyProgram(folder, "forgotten.elf");
+	QWidget window;
+	auto view = new LibraryView(&window);
+	window.show();
+	view->AddFolder(folder);
+	REQUIRE(WaitUntil([&]() { return !view->IsProcessing(); }));
+	auto games = view->findChild<QListView*>("games");
+	CHECK(games->model()->rowCount() == 1);
+
+	auto menu = view->findChild<QPushButton*>("add")->menu();
+	REQUIRE(menu);
+	emit menu->aboutToShow();
+	auto foldersMenu = menu->actions().last()->menu();
+	REQUIRE(foldersMenu);
+	REQUIRE(foldersMenu->actions().size() == 1);
+	bool asked = false;
+	QTimer::singleShot(0, [&]() {
+		auto box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+		if(!box) return;
+		asked = true;
+		//The page's text is nearly white
+		CHECK(box->parentWidget() == &window);
+		box->button(QMessageBox::Yes)->click();
+	});
+	foldersMenu->actions().first()->menu()->actions().last()->trigger();
+	CHECK(asked);
+	CHECK(games->model()->rowCount() == 0);
+	CHECK(LibraryFolders::GetFolders().isEmpty());
+	CHECK(fs::exists(folder / "forgotten.elf"));
+}
+
 TEST_CASE("The library shows a game's cover, or makes one")
 {
 	EmptyLibrary();
@@ -307,6 +388,14 @@ TEST_CASE("The library continues from the last save state")
 	fixture.view.Reload();
 	CHECK(WaitUntil([&]() { return details->GetLastStateSlot() == 2; }));
 	CHECK(fixture.Find("continue")->isVisible());
+	CHECK(fixture.Find("continue")->text().startsWith("Continue"));
+	CHECK(fixture.Find("play")->text() == "Play");
+	//While it's loaded, these are other things
+	fixture.view.SetLoadedGame("continue", path);
+	CHECK(fixture.Find("play")->text() == "Return to Game");
+	CHECK(WaitUntil([&]() { return fixture.Find("continue")->text() == "Load Slot 2"; }));
+	fixture.view.SetLoadedGame(QString());
+	CHECK(WaitUntil([&]() { return details->GetLastStateSlot() == 2; }));
 	fixture.Find("continue")->click();
 	CHECK(fixture.continued == path);
 	CHECK(fixture.continuedSlot == 2);

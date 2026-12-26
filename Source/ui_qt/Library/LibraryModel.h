@@ -50,12 +50,10 @@ public:
 
 	explicit LibraryProxyModel(LibraryModel*, QObject* parent = nullptr);
 
-	//Every word must be in the title, the serial number or the file's name
-	void SetSearch(const QString&);
-	//A mask of BootableUtils::BOOTABLE_TYPE
-	void SetTypes(int);
-	//A label of the compatibility list; empty for any
-	void SetState(const QString&);
+	//Every word searched for must be in the title, the serial number or the
+	//file's name. Types are a mask of BootableUtils::BOOTABLE_TYPE. The state is
+	//a label of the compatibility list; empty for any.
+	void SetFilter(const QString& search, int types, const QString& state);
 	void SetSort(SORT);
 
 protected:

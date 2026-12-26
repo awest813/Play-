@@ -19,7 +19,7 @@ public:
 	LibraryDetails(CoverCache*, QMenu* moreMenu, QWidget* parent = nullptr);
 	~LibraryDetails();
 
-	void ShowGame(const BootablesDb::Bootable&);
+	void ShowGame(const BootablesDb::Bootable&, bool loaded);
 	//The slot saved last, once it's found; -1 without one
 	int GetLastStateSlot() const;
 
@@ -43,6 +43,8 @@ private:
 
 	CoverCache* m_covers = nullptr;
 	BootablesDb::Bootable m_game;
+	//It waits, paused, behind the library
+	bool m_loaded = false;
 	int m_lastStateSlot = -1;
 	//Tells answers about the game shown now from late ones about others
 	int m_request = 0;

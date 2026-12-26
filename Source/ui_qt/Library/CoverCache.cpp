@@ -7,7 +7,9 @@
 enum
 {
 	COVER_WIDTH = 400,
-	MAX_CACHE_KB = 128 * 1024,
+	//More than fits on a 4K screen with small covers: otherwise those shown
+	//would push each other out, and be read again without end
+	MAX_CACHE_KB = 384 * 1024,
 };
 
 CoverCache::CoverCache(QObject* parent)

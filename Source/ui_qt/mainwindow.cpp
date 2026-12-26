@@ -1086,7 +1086,7 @@ void MainWindow::UpdateLoadedGame()
 			if(database.BootableExists(path)) name = LibraryModel::MakeTitle(database.GetBootable(path));
 		}
 	}
-	ui->libraryView->SetLoadedGame(name);
+	ui->libraryView->SetLoadedGame(name, IsExecutableLoaded() ? m_session->GetBootPath() : fs::path());
 }
 
 bool MainWindow::IsGameLoaded(const BootablesDb::Bootable& game) const

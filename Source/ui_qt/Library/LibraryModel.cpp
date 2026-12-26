@@ -87,21 +87,11 @@ LibraryProxyModel::LibraryProxyModel(LibraryModel* model, QObject* parent)
 	sort(0);
 }
 
-void LibraryProxyModel::SetSearch(const QString& search)
+void LibraryProxyModel::SetFilter(const QString& search, int types, const QString& state)
 {
 	m_words = search.simplified().split(' ');
 	m_words.removeAll(QString());
-	invalidate();
-}
-
-void LibraryProxyModel::SetTypes(int types)
-{
 	m_types = types;
-	invalidate();
-}
-
-void LibraryProxyModel::SetState(const QString& state)
-{
 	m_state = state.toStdString();
 	invalidate();
 }

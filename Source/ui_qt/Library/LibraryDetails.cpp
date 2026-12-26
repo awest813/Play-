@@ -85,14 +85,6 @@ LibraryDetails::LibraryDetails(CoverCache* covers, QMenu* moreMenu, QWidget* par
 	m_playButton->setMinimumHeight(40);
 	layout->addWidget(m_playButton);
 
-	m_continueButton = new QPushButton();
-	m_continueButton->setObjectName("continue");
-	m_continueButton->setMinimumHeight(40);
-	layout->addWidget(m_continueButton);
-	m_statePicture = new QLabel();
-	m_statePicture->setAlignment(Qt::AlignCenter);
-	layout->addWidget(m_statePicture);
-
 	auto buttons = new QHBoxLayout();
 	auto settingsButton = new QPushButton(tr("Settings"));
 	settingsButton->setObjectName("gameSettings");
@@ -102,6 +94,14 @@ LibraryDetails::LibraryDetails(CoverCache* covers, QMenu* moreMenu, QWidget* par
 	buttons->addWidget(settingsButton);
 	buttons->addWidget(moreButton);
 	layout->addLayout(buttons);
+
+	m_continueButton = new QPushButton();
+	m_continueButton->setObjectName("continue");
+	m_continueButton->setMinimumHeight(40);
+	layout->addWidget(m_continueButton);
+	m_statePicture = new QLabel();
+	m_statePicture->setAlignment(Qt::AlignCenter);
+	layout->addWidget(m_statePicture);
 
 	m_overview = AddText(layout, "overview", false);
 	m_path = AddText(layout, "path", true);
@@ -126,9 +126,11 @@ int LibraryDetails::GetLastStateSlot() const
 	return m_lastStateSlot;
 }
 
-void LibraryDetails::ShowGame(const BootablesDb::Bootable& game)
+void LibraryDetails::ShowGame(const BootablesDb::Bootable& game, bool loaded)
 {
-	bool sameGame = (game.path == m_game.path);
+	bool sameGame = (game.path == m_game.path) && (loaded == m_loaded);
+	m_loaded = loaded;
+	m_playButton->setText(loaded ? tr("Return to Game") : tr("Play"));
 	m_game = game;
 	m_title->setText(LibraryModel::MakeTitle(game));
 
@@ -212,14 +214,15 @@ void LibraryDetails::ShowFileInfo(const FILE_INFO& info)
 {
 	m_warning->setText(info.missing ? tr("The game's file can't be found. It may have been moved, or be on a drive that isn't connected.") : QString());
 	m_warning->setVisible(info.missing);
-	m_playButton->setEnabled(!info.missing);
+	m_playButton->setEnabled(m_loaded || !info.missing);
 
 	m_lastStateSlot = info.slot;
 	bool hasState = (info.slot >= 0);
 	m_continueButton->setVisible(hasState);
 	if(hasState)
 	{
-		m_continueButton->setText(tr("Continue from Slot %1").arg(info.slot));
+		//"Continue" would sound like it returns to the game
+		m_continueButton->setText((m_loaded ? tr("Load Slot %1") : tr("Continue from Slot %1")).arg(info.slot));
 		m_continueButton->setToolTip(tr("Saved on %1").arg(QLocale().toString(QDateTime::fromMSecsSinceEpoch(info.savedTime), QLocale::ShortFormat)));
 	}
 	m_statePicture->setVisible(!info.picture.isNull());

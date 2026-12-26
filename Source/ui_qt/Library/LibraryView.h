@@ -43,7 +43,7 @@ public:
 	bool IsProcessing() const;
 
 	//The bar that leads back to the game that is loaded; none if empty
-	void SetLoadedGame(const QString& name);
+	void SetLoadedGame(const QString& name, const fs::path& = fs::path());
 
 signals:
 	void PlayRequested(const BootablesDb::Bootable&);
@@ -97,6 +97,8 @@ private:
 	int GetTypeFilter() const;
 	void UpdateFilter();
 	void UpdatePage();
+	//Looks for games in the folders, after adding files
+	void UpdateFrom(const std::vector<fs::path>& files);
 	void UpdateDetails();
 	void UpdateGrid();
 	void SetDropping(bool);
@@ -110,6 +112,9 @@ private:
 	CoverCache* m_covers = nullptr;
 	//Stays when the filter hides the game for a moment
 	fs::path m_selectedPath;
+	//The list is changing: what it selects meanwhile isn't the user's choice
+	bool m_updating = false;
+	fs::path m_loadedPath;
 
 	QLineEdit* m_search = nullptr;
 	QButtonGroup* m_tabs = nullptr;

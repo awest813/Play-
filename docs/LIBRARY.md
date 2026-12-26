@@ -15,7 +15,8 @@ apps, see [MOBILE_UI.md](MOBILE_UI.md).
   (Ctrl+F to go there, Escape to clear it). Enter, or a double-click, plays the
   selected game.
 - The panel on the right is about the selected game. **Continue from Slot**
-  starts it and loads the save state that was made last.
+  starts it and loads the save state that was made last. While that game is
+  loaded, the buttons say **Return to Game** and **Load Slot**.
 - **Remove from Library** (Delete) leaves the file alone. A refresh doesn't
   bring the game back; adding or playing it does.
 - A game without a cover gets one made from its title.
@@ -34,6 +35,7 @@ apps, see [MOBILE_UI.md](MOBILE_UI.md).
 - `LibraryFolders`: what is kept in the preferences, `ui.library.folders` and
   `ui.library.removed`. Paths are percent-encoded, separated by semicolons.
 - `LibraryTheme`: the colors, the same as the web player's. Dialogs keep the
-  system's look.
+  system's look: they're children of the window, since they'd get this page's
+  colors as its children.
 
 `Tests/LibraryTests.cpp` covers these without a display.

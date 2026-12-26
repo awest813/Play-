@@ -21,17 +21,17 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/web.png" alt="Play in a web browser, with its settings open" width="820">
+  <img src="docs/images/library.png" alt="The game library, with a grid of covers and a panel about the selected game" width="820">
 </p>
 
 <table>
   <tr>
-    <td width="46%"><img src="docs/images/windows.png" alt="Play on Windows"></td>
-    <td width="54%"><img src="docs/images/touch.png" alt="Play on a phone's screen, with touch controls"></td>
+    <td width="42%"><img src="docs/images/web.png" alt="Play in a web browser, with its settings open"></td>
+    <td width="58%"><img src="docs/images/touch.png" alt="Play on a phone's screen, with touch controls"></td>
   </tr>
 </table>
 
-<p align="center"><sub>In a browser, on Windows and on a phone-sized screen. The picture is one of this project's own graphics tests.</sub></p>
+<p align="center"><sub>The desktop app, a browser and a phone-sized screen. The games and their covers are made up; the picture is one of this project's own graphics tests.</sub></p>
 
 ## Why Play
 
@@ -129,7 +129,7 @@ cmake --build --preset linux-ninja-release
 
 | For players | For developers |
 |---|---|
-| [Settings](docs/SETTINGS.md) | [Building](docs/BUILDING.md) |
+| [Game library](docs/LIBRARY.md) and [settings](docs/SETTINGS.md) | [Building](docs/BUILDING.md) |
 | [Save states](docs/SAVE_STATES.md) | [Coding guidelines](CONTRIBUTING.md) |
 | [Renderers](docs/RENDERERS.md) | [Testing](docs/TESTING.md) and the [test programs](tests/README.md) |
 | [BIOS modes](docs/BIOS.md) | [Accuracy](docs/ACCURACY.md) and [timing](docs/TIMING.md) |

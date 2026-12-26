@@ -349,7 +349,7 @@ QWidget* LibraryView::CreateGamesPage()
 	m_games->setItemDelegate(m_delegate);
 
 	connect(m_games->selectionModel(), &QItemSelectionModel::currentChanged, this, [this](const QModelIndex& index) {
-		if(!index.isValid()) return;
+		if(m_updating || !index.isValid()) return;
 		m_selectedPath = m_model->GetGame(m_proxyModel->mapToSource(index).row()).path;
 		UpdateDetails();
 	});
@@ -451,7 +451,9 @@ void LibraryView::CreateGameMenu()
 void LibraryView::Reload()
 {
 	int scroll = m_games->verticalScrollBar()->value();
+	m_updating = true;
 	m_model->SetGames(BootablesDb::CClient::GetInstance().GetBootables());
+	m_updating = false;
 	if(!m_processing)
 	{
 		//Those that came back, because they were played, are here to stay
@@ -482,10 +484,10 @@ int LibraryView::GetTypeFilter() const
 
 void LibraryView::UpdateFilter()
 {
-	m_proxyModel->SetSearch(m_search->text());
-	m_proxyModel->SetTypes(GetTypeFilter());
-	m_proxyModel->SetState(m_states->currentData().toString());
+	m_updating = true;
+	m_proxyModel->SetFilter(m_search->text(), GetTypeFilter(), m_states->currentData().toString());
 	SelectGame(m_selectedPath);
+	m_updating = false;
 	UpdatePage();
 }
 
@@ -494,15 +496,7 @@ void LibraryView::SelectGame(const fs::path& path)
 	int row = m_model->FindGame(path);
 	auto index = (row >= 0) ? m_proxyModel->mapFromSource(m_model->index(row)) : QModelIndex();
 	if(!index.isValid()) index = m_proxyModel->index(0, 0);
-	if(index.isValid())
-	{
-		bool searching = !m_search->text().isEmpty();
-		auto selectedPath = m_selectedPath;
-		m_games->setCurrentIndex(index);
-		//A search only borrows the selection
-		if(searching && (row >= 0)) m_selectedPath = selectedPath;
-	}
-	UpdateDetails();
+	m_games->setCurrentIndex(index);
 }
 
 const BootablesDb::Bootable* LibraryView::GetSelectedGame() const
@@ -531,9 +525,9 @@ void LibraryView::UpdateDetails()
 	bool hasFile = game->path.has_parent_path() && !LibraryFolders::IsRemote(game->path);
 	m_openFolderAction->setEnabled(hasFile);
 	//Arcade machines come with Play, and would come back
-	m_removeAction->setEnabled(game->bootableType != BootableUtils::PS2_ARCADE);
+	m_removeAction->setEnabled(!m_processing && (game->bootableType != BootableUtils::PS2_ARCADE));
 	m_settingsAction->setEnabled(game->bootableType != BootableUtils::PS2_ARCADE);
-	if(m_details->isVisible() || !isVisible()) m_details->ShowGame(*game);
+	if(m_details->isVisible() || !isVisible()) m_details->ShowGame(*game, !m_loadedPath.empty() && (game->path == m_loadedPath));
 }
 
 void LibraryView::UpdateGrid()
@@ -587,8 +581,10 @@ void LibraryView::RemoveSelectedGame()
 	emit Message(tr("Removed '%1' from the library. Its file is still there.").arg(title));
 }
 
-void LibraryView::SetLoadedGame(const QString& name)
+void LibraryView::SetLoadedGame(const QString& name, const fs::path& path)
 {
+	m_loadedPath = path;
+	UpdateDetails();
 	m_loadedGameLabel->setText(tr("%1 is paused").arg(name));
 	m_loadedGameBar->setVisible(!name.isEmpty());
 }
@@ -604,6 +600,7 @@ void LibraryView::SetProcessing(bool processing)
 	m_addButton->setEnabled(!processing);
 	m_refreshButton->setEnabled(!processing);
 	m_progress->setVisible(processing);
+	UpdateDetails();
 }
 
 void LibraryView::RunJob(std::function<QString()> job)
@@ -634,12 +631,21 @@ void LibraryView::RunJob(std::function<QString()> job)
 
 void LibraryView::Refresh()
 {
+	UpdateFrom({});
+}
+
+void LibraryView::UpdateFrom(const std::vector<fs::path>& files)
+{
 	std::vector<fs::path> folders;
 	for(const auto& folder : LibraryFolders::GetFolders())
 		folders.push_back(QStringToPath(folder));
-	RunJob([this, folders]() {
+	RunJob([this, folders, files]() {
 		auto countGames = []() { return BootablesDb::CClient::GetInstance().GetBootables().size(); };
 		auto oldCount = countGames();
+		for(const auto& file : files)
+		{
+			if(DoesBootableExist(file)) TryRegisterBootable(file);
+		}
 		LIBRARY_UPDATE update;
 		for(const auto& folder : folders)
 		{
@@ -711,7 +717,8 @@ void LibraryView::AddFiles(const std::vector<fs::path>& paths)
 
 void LibraryView::ChooseFolder()
 {
-	auto folder = QFileDialog::getExistingDirectory(this, tr("Choose a Folder with Games"));
+	//Dialogs belong to the window: here, they'd get this page's colors
+	auto folder = QFileDialog::getExistingDirectory(window(), tr("Choose a Folder with Games"));
 	if(!folder.isEmpty()) AddFolder(QStringToPath(folder));
 }
 
@@ -720,7 +727,7 @@ void LibraryView::ChooseFiles()
 	auto filter = QtUtils::GetDiscImageFormatsFilter();
 	filter += ";;" + tr("ELF files (*.elf)") + ";;" + tr("All files (*)");
 	std::vector<fs::path> paths;
-	for(const auto& file : QFileDialog::getOpenFileNames(this, tr("Choose Games"), QString(), filter))
+	for(const auto& file : QFileDialog::getOpenFileNames(window(), tr("Choose Games"), QString(), filter))
 		paths.push_back(QStringToPath(file));
 	AddFiles(paths);
 }
@@ -740,7 +747,7 @@ void LibraryView::ShowFoldersMenu()
 
 void LibraryView::ForgetFolder(const QString& folder)
 {
-	auto answer = QMessageBox::question(this, tr("Remove from Library"),
+	auto answer = QMessageBox::question(window(), tr("Remove from Library"),
 	                                    tr("Remove '%1' and its games from the library?\nTheir files stay where they are.").arg(folder));
 	if((answer != QMessageBox::Yes) || m_processing) return;
 	LibraryFolders::RemoveFolder(folder);
@@ -756,7 +763,7 @@ void LibraryView::ScanS3Bucket()
 {
 #ifdef HAS_AMAZON_S3
 	bool accepted = false;
-	auto bucketName = QInputDialog::getText(this, tr("Add an Amazon S3 Bucket"), tr("Name of the bucket:"), QLineEdit::Normal,
+	auto bucketName = QInputDialog::getText(window(), tr("Add an Amazon S3 Bucket"), tr("Name of the bucket:"), QLineEdit::Normal,
 	                                        QString::fromUtf8(CAppConfig::GetInstance().GetPreferenceString("s3.filebrowser.bucketname")), &accepted)
 	                      .toStdString();
 	if(!accepted || bucketName.empty()) return;
@@ -874,8 +881,11 @@ void LibraryView::dropEvent(QDropEvent* event)
 		LibraryFolders::AddFolder(name);
 		LibraryFolders::ForgetRemovedFiles(name);
 	}
-	//Files dropped along with them
-	for(const auto& file : files)
-		TryRegisterBootable(LibraryFolders::NormalizePath(file));
-	Refresh();
+	//With those dropped along
+	for(auto& file : files)
+	{
+		file = LibraryFolders::NormalizePath(file);
+		LibraryFolders::ForgetRemovedFiles(PathToQString(file));
+	}
+	UpdateFrom(files);
 }
