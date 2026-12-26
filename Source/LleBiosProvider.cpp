@@ -33,6 +33,7 @@ CLleBiosProvider::CLleBiosProvider(Ee::CSubSystem& ee, Iop::CSubSystem& iop)
 	//The console's menu checks discs with a key that disc images don't have.
 	//When it wants to start one, the console restarts and loads the program.
 	m_cdvdDrive->SetKeyRequestHandler([this]() { m_eeBios->OnDiscKeyRequest(); });
+	m_eeBios->SetProgramStartHandler([this]() { OnExecutableChange(); });
 	m_eeBios->SetDiscStartHandler([this]() {
 		std::string program;
 		if(m_opticalMedia && DiskUtils::TryGetBootPath(*m_opticalMedia, &program))
@@ -224,8 +225,7 @@ void CLleBiosProvider::BootVirtualPath(const char* path, const ArgumentList&)
 
 const char* CLleBiosProvider::GetExecutableName() const
 {
-	//The BIOS doesn't say which program it runs.
-	return "";
+	return m_eeBios->GetProgramName().c_str();
 }
 
 bool CLleBiosProvider::IsExecutableLoaded() const

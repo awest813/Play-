@@ -499,6 +499,7 @@ void CPS2VM::CreateVM()
 	m_lleBiosProvider = std::make_unique<Play::CLleBiosProvider>(*m_ee, *m_iop);
 	m_biosProvider = m_hleBiosProvider.get();
 	m_OnConsoleRequestLoadExecutableConnection = m_lleBiosProvider->OnRequestLoadExecutable.Connect(std::bind(&CPS2VM::ReloadExecutable, this, std::placeholders::_1, std::placeholders::_2));
+	m_OnConsoleExecutableChangeConnection = m_lleBiosProvider->OnExecutableChange.Connect(std::bind(&CPS2VM::OnExecutableChange, this));
 	//Only the HLE BIOS sends the others.
 	m_OnRequestLoadExecutableConnection = m_hleBiosProvider->OnRequestLoadExecutable.Connect(std::bind(&CPS2VM::ReloadExecutable, this, std::placeholders::_1, std::placeholders::_2));
 	m_OnExecutableChangeConnection = m_hleBiosProvider->OnExecutableChange.Connect(std::bind(&CPS2VM::OnExecutableChange, this));
@@ -1024,7 +1025,9 @@ void CPS2VM::OnExecutableChange()
 {
 	CGameConfig::ApplyGameConfig(*this);
 	//The game's own settings apply on top of the global ones (step 1.5).
-	Play::Settings::SetCurrentGame(m_biosProvider->GetExecutableName());
+	//The console's menu isn't a game: those of the disc in the drive stay.
+	std::string executableName = m_biosProvider->GetExecutableName();
+	if(!executableName.empty()) Play::Settings::SetCurrentGame(executableName);
 	SetupMultitap();
 	ReloadFrameRateLimitImpl();
 	ReloadSpuBlockCount();

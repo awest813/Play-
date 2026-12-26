@@ -72,6 +72,13 @@ namespace Ee
 		//when the BIOS is about to start the menu. Set after a reset.
 		void SetFirstProgram(std::string);
 
+		//The file name of the program that runs, such as "SLUS_203.12;1", or
+		//that is about to (SetFirstProgram). "" in the console's menu.
+		const std::string& GetProgramName() const;
+		//Called when a program is in memory and about to start, and when
+		//loading a state changes which one runs.
+		void SetProgramStartHandler(std::function<void()>);
+
 		//The menu is about to start the disc in the drive, and wants its key
 		//to check it first. If a program other than the menu asks for the key,
 		//this does nothing.
@@ -100,6 +107,7 @@ namespace Ee
 		static uint32 TranslateAddress(CMIPS*, uint32);
 		std::string GetStartedProgram() const;
 		void ReplaceMenu();
+		void OnProgramStart(const std::string&);
 		std::string ReadString(uint32) const;
 		void EnterException(uint32 excCode, uint32 bootVector, uint32 vector, bool fromDelaySlot);
 
@@ -113,6 +121,9 @@ namespace Ee
 		std::shared_ptr<const Play::CBiosImage> m_image;
 		std::string m_firstProgram;
 		bool m_firstProgramPending = false;
+		std::string m_programName;
+		bool m_programStarted = false;
+		std::function<void()> m_programStartHandler;
 		std::function<void()> m_discStartHandler;
 		bool m_menuRunning = false;
 		bool m_discStartPending = false;

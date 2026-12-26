@@ -273,5 +273,6 @@ private:
 	Framework::CSignal<void(const char*, const Play::CBiosProvider::ArgumentList&)>::Connection m_OnRequestLoadExecutableConnection;
 	Framework::CSignal<void(const char*, const Play::CBiosProvider::ArgumentList&)>::Connection m_OnConsoleRequestLoadExecutableConnection;
 	Framework::CSignal<void()>::Connection m_OnExecutableChangeConnection;
+	Framework::CSignal<void()>::Connection m_OnConsoleExecutableChangeConnection;
 	Framework::CSignal<void()>::Connection m_OnCrtModeChangeConnection;
 };

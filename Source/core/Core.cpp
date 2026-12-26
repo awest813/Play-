@@ -9,6 +9,7 @@
 #include "ee/PS2OS.h"
 #include "iop/IopBios.h"
 #include "HleBiosProvider.h"
+#include "LleBiosProvider.h"
 #include "DiskUtils.h"
 #include "arcade/ArcadeMachine.h"
 
@@ -38,6 +39,7 @@ void CCore::ConnectProgramEvents()
 {
 	m_connections.push_back(m_virtualMachine->m_biosProvider->OnRequestExit.Connect([this]() { OnProgramExit(); }));
 	m_connections.push_back(m_virtualMachine->m_biosProvider->OnExecutableChange.Connect([this]() { OnExecutableChange(); }));
+	m_connections.push_back(m_virtualMachine->m_lleBiosProvider->OnExecutableChange.Connect([this]() { OnExecutableChange(); }));
 }
 
 void CCore::SetVideoHandler(const CGSHandler::FactoryFunction& factory)

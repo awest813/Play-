@@ -665,6 +665,79 @@ TEST_CASE("The console BIOS starts without a disc")
 	Play::Settings::Set(Play::Settings::BIOS_IMAGE_PATH, fs::path());
 }
 
+TEST_CASE("The console BIOS tells which program runs")
+{
+	CFixture fixture;
+	auto& vm = fixture.m_vm;
+	auto& state = vm.m_ee->m_EE.m_State;
+	auto name = [&]() { return std::string(vm.m_biosProvider->GetExecutableName()); };
+	int changes = 0;
+	auto connection = vm.m_biosProvider->OnExecutableChange.Connect([&]() { changes++; });
+	auto execute = [&](const char* program) {
+		const uint32 nameAddress = 0x3000, args = 0x3100;
+		strcpy(reinterpret_cast<char*>(vm.m_ee->m_ram + nameAddress), program ? program : "");
+		fixture.WriteEeRam(args, {nameAddress});
+		state.nGPR[CMIPS::V1].nD0 = 7;
+		state.nGPR[CMIPS::A2].nD0 = program ? 1 : 0;
+		state.nGPR[CMIPS::A3].nD0 = args;
+		state.nHasException = MIPS_EXCEPTION_SYSCALL;
+		vm.m_ee->ExecuteCpu(1);
+	};
+
+	Play::Settings::SetCurrentGame("");
+	execute("rom0:OSDSYS");
+	CHECK(name().empty());
+	CHECK(changes == 1);
+
+	execute("cdrom0:\\TEST_123.45;1");
+	CHECK(name() == "TEST_123.45;1");
+	CHECK(changes == 2);
+	CHECK(Play::Settings::GetCurrentGame() == "TEST_123.45;1");
+	CHECK(vm.GenerateStatePath(1).filename() == "TEST_123.45;1.st1.zip");
+
+	//Code the program starts itself
+	execute(nullptr);
+	execute("argument");
+	CHECK(name() == "TEST_123.45;1");
+	CHECK(changes == 2);
+
+	Framework::CMemStream saved;
+	REQUIRE(vm.SaveStateToStream(saved));
+
+	//Its next part
+	execute("cdrom0:\\DATA\\PART2.ELF;1");
+	CHECK(name() == "PART2.ELF;1");
+	CHECK(changes == 3);
+
+	//Back in the menu, the disc's settings stay
+	execute("rom0:OSDSYS");
+	CHECK(name().empty());
+	CHECK(changes == 4);
+	CHECK(Play::Settings::GetCurrentGame() == "PART2.ELF;1");
+
+	auto load = [&]() {
+		saved.Seek(0, Framework::STREAM_SEEK_SET);
+		REQUIRE(vm.LoadStateFromStream(saved));
+		CHECK(name() == "TEST_123.45;1");
+	};
+	load();
+	CHECK(changes == 5);
+	CHECK(Play::Settings::GetCurrentGame() == "TEST_123.45;1");
+	//Already running
+	load();
+	CHECK(changes == 5);
+
+	//Started by the console, but not running yet: loading a state starts it
+	fixture.Start();
+	CHECK(name().empty());
+	vm.m_biosProvider->BootVirtualPath("cdrom0:\\TEST_123.45;1", {});
+	CHECK(name() == "TEST_123.45;1");
+	CHECK(changes == 5);
+	load();
+	CHECK(changes == 6);
+	Play::Settings::SetCurrentGame("");
+}
+
 TEST_CASE("The console BIOS starts discs in place of its menu")
 {
 	CFixture fixture;

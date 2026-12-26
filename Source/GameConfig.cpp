@@ -98,6 +98,7 @@ void CGameConfig::ApplyGameConfig(CPS2VM& virtualMachine)
 			if(sscanf(valueString, "%x", &value) == 0) continue;
 
 			*reinterpret_cast<uint32*>(eeRam + address) = value;
+			eeExecutor->NotifyMemoryWrite(address, sizeof(value));
 		}
 
 		for(Framework::Xml::CFilteringNodeIterator itNode(gameConfigNode, "BlockFpRoundingMode");
@@ -196,12 +197,12 @@ void CGameConfig::ApplyGameConfig(CPS2VM& virtualMachine)
 			}
 		}
 
-		eeExecutor->SetBlockFpRoundingModes(std::move(blockFpRoundingModes));
-		eeExecutor->SetBlockFpUseAccurateAddSub(std::move(blockFpUseAccurateAddSub));
-		eeExecutor->SetIdleLoopBlocks(std::move(idleLoopBlocks));
-
-		vu1Executor->SetBlockNoClamping(std::move(blockNoClamping));
-
 		break;
 	}
+
+	//Also when there's nothing for this program: another one may have run before
+	eeExecutor->SetBlockFpRoundingModes(std::move(blockFpRoundingModes));
+	eeExecutor->SetBlockFpUseAccurateAddSub(std::move(blockFpUseAccurateAddSub));
+	eeExecutor->SetIdleLoopBlocks(std::move(idleLoopBlocks));
+	vu1Executor->SetBlockNoClamping(std::move(blockNoClamping));
 }

@@ -685,7 +685,9 @@ void MainWindow::on_actionAbout_triggered()
 void MainWindow::HandleOnExecutableChange()
 {
 	UpdateUI();
-	auto titleString = QString("Play - [ %1 ] - %2").arg(QString::fromStdString(m_core->GetExecutableName()), QString(PLAY_VERSION));
+	auto executableName = QString::fromStdString(m_core->GetExecutableName());
+	if(executableName.isEmpty()) executableName = tr("Console menu");
+	auto titleString = QString("Play - [ %1 ] - %2").arg(executableName, QString(PLAY_VERSION));
 	setWindowTitle(titleString);
 	ui->bootablesView->AsyncResetModel(true);
 }

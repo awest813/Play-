@@ -3,12 +3,14 @@
 #include "../BiosImage.h"
 #include "../COP_SCU.h"
 #include "../Ps2Const.h"
+#include "../states/MemoryStateFile.h"
 #include "../states/RegisterStateFile.h"
 #include "INTC.h"
 #include "DMAC.h"
 #include "SifLink.h"
 #include "PS2OS.h"
 
+#define STATE_PROGRAM ("ee_llebios/program")
 #define STATE_REGS_XML ("ee_llebios/regs.xml")
 #define STATE_REGS_FIRSTPROGRAMPENDING ("FirstProgramPending")
 #define STATE_REGS_MENURUNNING ("MenuRunning")
@@ -16,8 +18,14 @@
 
 using namespace Ee;
 
+static const uint32 MAX_PATH_LENGTH = 64;
 //The program with the console's logo and menu
 static const char* const MENU_PROGRAM = "rom0:OSDSYS";
+
+static std::string GetFileName(const std::string& path)
+{
+	return path.substr(path.find_last_of("/\\:") + 1);
+}
 
 CLleBios::CLleBios(CMIPS& ee, uint8* ram, uint8* rom0, uint8* extRom, CINTC& intc, CDMAC& dmac)
     : m_ee(ee)
@@ -43,6 +51,30 @@ void CLleBios::SetFirstProgram(std::string path)
 {
 	m_firstProgram = std::move(path);
 	m_firstProgramPending = !m_firstProgram.empty();
+	m_programName = GetFileName(m_firstProgram);
+	m_programStarted = false;
+}
+
+const std::string& CLleBios::GetProgramName() const
+{
+	return m_programName;
+}
+
+void CLleBios::SetProgramStartHandler(std::function<void()> programStartHandler)
+{
+	m_programStartHandler = std::move(programStartHandler);
+}
+
+void CLleBios::OnProgramStart(const std::string& path)
+{
+	//Programs can start code of their own, without a path: that's still them.
+	auto deviceEnd = path.find(':');
+	if((deviceEnd == std::string::npos) || (deviceEnd == 0)) return;
+	//The console's own programs aren't games
+	bool inRom = (path.compare(0, 3, "rom") == 0);
+	m_programName = inRom ? std::string() : GetFileName(path);
+	m_programStarted = true;
+	if(m_programStartHandler) m_programStartHandler();
 }
 
 void CLleBios::OnDiscKeyRequest()
@@ -117,9 +149,8 @@ void CLleBios::EnterException(uint32 excCode, uint32 bootVector, uint32 vector, 
 
 std::string CLleBios::ReadString(uint32 address) const
 {
-	static const uint32 MAX_LENGTH = 64;
 	std::string result;
-	for(uint32 i = 0; i < MAX_LENGTH; i++)
+	for(uint32 i = 0; i < MAX_PATH_LENGTH; i++)
 	{
 		char character = static_cast<char>(m_ram[(address + i) & (PS2::EE_RAM_SIZE - 1)]);
 		if(character == 0) break;
@@ -181,8 +212,16 @@ void CLleBios::HandleSyscall()
 	uint32 function = m_ee.m_State.nGPR[CMIPS::V1].nV0;
 	if((function == SYSCALL_EXECPS2) || (function == SYSCALL_LOADEXECPS2))
 	{
-		m_menuRunning = (GetStartedProgram() == MENU_PROGRAM);
-		if(m_menuRunning && m_firstProgramPending) ReplaceMenu();
+		auto program = GetStartedProgram();
+		m_menuRunning = (program == MENU_PROGRAM);
+		if(m_menuRunning && m_firstProgramPending)
+		{
+			ReplaceMenu();
+		}
+		else if(function == SYSCALL_EXECPS2)
+		{
+			OnProgramStart(program);
+		}
 	}
 	//The JIT left the SYSCALL instruction's address in EPC.
 	EnterException(EXCCODE_SYSCALL, BOOT_COMMON_VECTOR, COMMON_VECTOR, false);
@@ -232,6 +271,7 @@ void CLleBios::SaveState(Framework::CZipArchiveWriter& archive)
 	registerFile->SetRegister32(STATE_REGS_MENURUNNING, m_menuRunning ? 1 : 0);
 	registerFile->SetRegister32(STATE_REGS_DISCSTARTPENDING, m_discStartPending ? 1 : 0);
 	archive.InsertFile(std::move(registerFile));
+	archive.InsertFile(std::make_unique<CMemoryStateFile>(STATE_PROGRAM, m_programName.c_str(), m_programName.size() + 1));
 }
 
 void CLleBios::LoadState(Framework::CZipArchiveReader& archive)
@@ -241,6 +281,21 @@ void CLleBios::LoadState(Framework::CZipArchiveReader& archive)
 	m_firstProgramPending = !m_firstProgram.empty() && (registerFile.GetRegister32(STATE_REGS_FIRSTPROGRAMPENDING) != 0);
 	m_menuRunning = registerFile.GetRegister32(STATE_REGS_MENURUNNING) != 0;
 	m_discStartPending = registerFile.GetRegister32(STATE_REGS_DISCSTARTPENDING) != 0;
+	//Older states don't say which program ran
+	if(archive.GetFileHeader(STATE_PROGRAM))
+	{
+		std::string programName;
+		auto stream = archive.BeginReadFile(STATE_PROGRAM);
+		char character = 0;
+		while((programName.size() < MAX_PATH_LENGTH) && (stream->Read(&character, 1) == 1) && (character != 0))
+		{
+			programName += character;
+		}
+		bool changed = !m_programStarted || (programName != m_programName);
+		m_programName = programName;
+		m_programStarted = true;
+		if(changed && m_programStartHandler) m_programStartHandler();
+	}
 }
 
 #ifdef DEBUGGER_INCLUDED

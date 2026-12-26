@@ -127,9 +127,19 @@ reads the name of the disc's boot executable from `SYSTEM.CNF`, for example
 "ps2.bios.mode" = 1
 ```
 
+A game's other settings, and Play's own fixes for it (`GameConfig.xml`),
+apply with both BIOSes. With a console BIOS, Play sees the name of each
+program as the BIOS starts it, from the disc or from the console's menu. In
+the menu itself, the settings of the last game stay.
+
 ## Save states
 
 A state records the BIOS that made it: `hle`, or `lle:` followed by the
 dump's hash. A state loads only under the same BIOS and, for the console
 BIOS, the same dump. Otherwise it is refused with a message that says which
 BIOS to boot with (`docs/SAVE_STATES.md`).
+
+Each game has its own save slots. Before Play knew which program a console
+BIOS runs, they all shared the menu's: `states/.st0.zip` and so on. To use
+such a state with its game, rename it to that game's name, for example
+`SLUS_203.12;1.st0.zip`.
