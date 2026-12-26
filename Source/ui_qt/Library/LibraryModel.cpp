@@ -131,7 +131,7 @@ int LibraryProxyModel::CompareTitles(const QString& left, const QString& right) 
 	auto takePart = [](const QString& title, qsizetype& position, bool number) {
 		auto start = position;
 		auto isDigit = [](QChar character) { return (character >= '0') && (character <= '9'); };
-		while((position < title.size()) && (isDigit(title[position]) == number))
+		while((position < title.size()) && (isDigit(title.at(position)) == number))
 			position++;
 		return title.mid(start, position - start);
 	};
