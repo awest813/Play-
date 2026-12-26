@@ -27,6 +27,7 @@ tested with four American consoles, SCPH-39001 (version 1.60), 70012 (2.00),
 - Multitaps work, for up to four controllers (`ps2.multitap`, see
   [SETTINGS.md](SETTINGS.md)): the ROM's own drivers find them and read the
   controllers in their slots. Memory cards only go in a multitap's first slot.
+- The clock follows the computer's, and can be set in System Configuration.
 
 It is also tested with OpenPS2BIOS, an open source BIOS, which starts a
 disc's program. Consoles from other regions, and the first ones (SCPH-10000 to
@@ -35,7 +36,6 @@ disc's program. Consoles from other regions, and the first ones (SCPH-10000 to
 Not working yet:
 
 - **The DVD remote.** The console BIOS doesn't find one.
-- **The clock** can't be set: it is always the computer's.
 
 ## Setting up a dump
 
@@ -108,6 +108,11 @@ Settings changed in the console's menu are kept in
 `<base path>/bios_settings/`, in a file named after the dump's hash. Play
 never writes to the dump or the files next to it. To go back to the dump's
 own settings, delete that file.
+
+Setting the clock doesn't touch the computer's. Play remembers how far apart
+the two are, for each dump, in a `.clock` file in the same folder, and the
+console's clock goes on from there. To follow the computer's clock again,
+delete that file.
 
 ## Per-game choice
 

@@ -1,7 +1,9 @@
 #include "Iop_CdvdDrive.h"
 #include <algorithm>
 #include <cstring>
-#include <ctime>
+#include <chrono>
+#include <cstdlib>
+#include <string>
 #include "Iop_Dmac.h"
 #include "Iop_Intc.h"
 #include "Log.h"
@@ -120,6 +122,17 @@ namespace
 		return static_cast<uint8>(((value / 10) << 4) | (value % 10));
 	}
 
+	bool FromBcd(uint8 value, int& result)
+	{
+		result = ((value >> 4) * 10) + (value & 0x0F);
+		return ((value >> 4) < 10) && ((value & 0x0F) < 10);
+	}
+
+	//The console's clock runs on Japanese time; its settings say how far the
+	//user's time zone is from that.
+	constexpr int64 CLOCK_UTC_OFFSET = 9 * 60 * 60;
+	constexpr int64 CLOCK_TOLERANCE = 2;
+
 	void WriteBigEndian(uint8* dst, uint32 value)
 	{
 		dst[0] = static_cast<uint8>(value >> 24);
@@ -133,6 +146,10 @@ CCdvdDrive::CCdvdDrive(CDmac& dmac, CIntc& intc)
     : m_dmac(dmac)
     , m_intc(intc)
 {
+	SetHostClock([]() {
+		auto now = std::chrono::system_clock::now();
+		return std::chrono::floor<std::chrono::seconds>(now).time_since_epoch().count();
+	});
 	Reset();
 }
 
@@ -167,6 +184,17 @@ void CCdvdDrive::SetNvram(const Nvram& nvram, const fs::path& savePath)
 const CCdvdDrive::Nvram& CCdvdDrive::GetNvram() const
 {
 	return m_nvram;
+}
+
+void CCdvdDrive::SetClock(int64 offset, const fs::path& savePath)
+{
+	m_clockOffset = offset;
+	m_clockPath = savePath;
+}
+
+void CCdvdDrive::SetHostClock(HostClock hostClock)
+{
+	m_hostClock = std::move(hostClock);
 }
 
 void CCdvdDrive::SetVersion(const Version& version)
@@ -518,6 +546,10 @@ void CCdvdDrive::ExecuteSCommand(uint8 command)
 		ReadClock();
 		SetResults(8);
 		break;
+	case SCMD_WRITE_CLOCK:
+		if(!WriteClock()) results[0] = SRESULT_ERROR;
+		SetResults(1);
+		break;
 	case SCMD_READ_NVRAM:
 	{
 		uint32 address = ((params[0] << 8) | params[1]) * 2;
@@ -635,8 +667,7 @@ void CCdvdDrive::ExecuteSCommand(uint8 command)
 		break;
 	case SCMD_TRAY_STATE:
 	case SCMD_TRAY_CONTROL:
-	case SCMD_WRITE_CLOCK:
-		//Tray closed and unchanged; the clock is the host's
+		//Tray closed and unchanged
 		SetResults(1);
 		break;
 	case SCMD_CARD_GET_STATUS:
@@ -665,18 +696,56 @@ void CCdvdDrive::ExecuteSCommand(uint8 command)
 
 void CCdvdDrive::ReadClock()
 {
-	//The console's clock runs on Japanese time (UTC+9); its settings say how
-	//far the user's time zone is from that.
-	time_t now = time(nullptr) + (9 * 60 * 60);
-	auto utc = gmtime(&now);
-	if(!utc) return;
+	auto now = std::chrono::sys_seconds(std::chrono::seconds(m_hostClock() + m_clockOffset + CLOCK_UTC_OFFSET));
+	auto day = std::chrono::floor<std::chrono::days>(now);
+	auto date = std::chrono::year_month_day(day);
+	auto time = std::chrono::hh_mm_ss(now - day);
 	auto results = m_state.sResults;
-	results[1] = ToBcd(utc->tm_sec);
-	results[2] = ToBcd(utc->tm_min);
-	results[3] = ToBcd(utc->tm_hour);
-	results[5] = ToBcd(utc->tm_mday);
-	results[6] = ToBcd(utc->tm_mon + 1);
-	results[7] = ToBcd(utc->tm_year % 100);
+	results[1] = ToBcd(static_cast<int>(time.seconds().count()));
+	results[2] = ToBcd(static_cast<int>(time.minutes().count()));
+	results[3] = ToBcd(static_cast<int>(time.hours().count()));
+	results[5] = ToBcd(static_cast<int>(static_cast<unsigned int>(date.day())));
+	results[6] = ToBcd(static_cast<int>(static_cast<unsigned int>(date.month())));
+	results[7] = ToBcd(static_cast<int>(date.year()) % 100);
+}
+
+bool CCdvdDrive::WriteClock()
+{
+	//In the order ReadClock gives them, from the seconds on. The console's
+	//menu also sets the month's top bit.
+	int second = 0, minute = 0, hour = 0, day = 0, month = 0, year = 0;
+	auto params = m_state.sParams;
+	if(m_state.sParamCount < 7) return false;
+	if(!FromBcd(params[0], second) || !FromBcd(params[1], minute) || !FromBcd(params[2], hour) ||
+	   !FromBcd(params[4], day) || !FromBcd(params[5] & 0x7F, month) || !FromBcd(params[6], year)) return false;
+	if((second > 59) || (minute > 59) || (hour > 23)) return false;
+	auto date = std::chrono::year_month_day(std::chrono::year(2000 + year), std::chrono::month(month), std::chrono::day(day));
+	if(!date.ok()) return false;
+
+	auto days = std::chrono::sys_days(date).time_since_epoch().count();
+	int64 clock = (static_cast<int64>(days) * 24 * 60 * 60) + (hour * 60 * 60) + (minute * 60) + second;
+	int64 offset = clock - CLOCK_UTC_OFFSET - m_hostClock();
+	//Programs also write back what they read, a moment later
+	if(std::abs(offset - m_clockOffset) <= CLOCK_TOLERANCE) return true;
+	if(std::abs(offset) <= CLOCK_TOLERANCE) offset = 0;
+	m_clockOffset = offset;
+	SaveClock();
+	return true;
+}
+
+void CCdvdDrive::SaveClock()
+{
+	if(m_clockPath.empty()) return;
+	try
+	{
+		auto text = std::to_string(m_clockOffset) + "\n";
+		auto stream = Framework::CreateOutputStdStream(m_clockPath.native());
+		stream.Write(text.data(), text.size());
+	}
+	catch(const std::exception& exception)
+	{
+		CLog::GetInstance().Warn(LOG_NAME, "Couldn't save the console's clock: %s.\r\n", exception.what());
+	}
 }
 
 void CCdvdDrive::SetRegion(char region)

@@ -121,6 +121,28 @@ void CLleBiosProvider::SetupDrive()
 	Iop::CCdvdDrive::Nvram driveNvram = {};
 	std::copy_n(nvram.begin(), std::min<size_t>(nvram.size(), driveNvram.size()), driveNvram.begin());
 	drive->SetNvram(driveNvram, path);
+
+	//How far the clock was set from the computer's
+	auto clockPath = directory / (m_image->GetInfo().GetHashString() + ".clock");
+	int64 clockOffset = 0;
+	try
+	{
+		if(fs::exists(clockPath))
+		{
+			auto stream = Framework::CreateInputStdStream(clockPath.native());
+			char text[32] = {};
+			stream.Read(text, sizeof(text) - 1);
+			clockOffset = strtoll(text, nullptr, 10);
+			//The clock has two digits for the year
+			const int64 limit = 100LL * 366 * 24 * 60 * 60;
+			if((clockOffset < -limit) || (clockOffset > limit)) clockOffset = 0;
+		}
+	}
+	catch(const std::exception& exception)
+	{
+		CLog::GetInstance().Warn(LOG_NAME, "Couldn't read the console's clock: %s.\r\n", exception.what());
+	}
+	drive->SetClock(clockOffset, clockPath);
 }
 
 void CLleBiosProvider::SetupMemoryCards()

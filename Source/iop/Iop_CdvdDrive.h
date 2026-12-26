@@ -52,6 +52,11 @@ namespace Iop
 		//settings go; if empty, they're lost at the end.
 		void SetNvram(const Nvram&, const fs::path& savePath);
 		const Nvram& GetNvram() const;
+		//The clock follows the host's. When a program sets it, the difference
+		//is kept, in seconds, in a text file at savePath (if not empty).
+		typedef std::function<int64()> HostClock; //Seconds since 1970, in UTC
+		void SetClock(int64 offset, const fs::path& savePath);
+		void SetHostClock(HostClock);
 		void SetVersion(const Version&);
 		//The settings memory is laid out differently from ROM version 1.70 on.
 		void SetRomVersion(uint32 major, uint32 minor);
@@ -161,6 +166,8 @@ namespace Iop
 		void ExecuteSCommand(uint8);
 		void SetResults(uint32 size);
 		void ReadClock();
+		bool WriteClock();
+		void SaveClock();
 		void ReadRegion();
 		uint32 GetConfigAddress() const;
 		void SaveNvram();
@@ -174,6 +181,9 @@ namespace Iop
 		Nvram m_nvram = {};
 		bool m_nvramChanged = false;
 		fs::path m_nvramPath;
+		HostClock m_hostClock;
+		int64 m_clockOffset = 0;
+		fs::path m_clockPath;
 		Version m_version = {{0x03, 0x06, 0x02, 0x00}};
 		bool m_newNvramLayout = false;
 		char m_region = 'A';

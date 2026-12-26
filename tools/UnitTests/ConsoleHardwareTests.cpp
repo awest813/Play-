@@ -15,6 +15,7 @@
 #include "core/Settings.h"
 #include "ee/DMAC.h"
 #include "gs/GSH_Null.h"
+#include "iop/Iop_CdvdDrive.h"
 #include "iop/Iop_SubSystem.h"
 #include "SparseImage.h"
 #include "TestBiosRom.h"
@@ -383,6 +384,73 @@ TEST_CASE("Console hardware: the console's settings are kept")
 
 	//Unknown commands say so
 	CHECK(fixture.SendDriveCommand(0x7E, {}, 1)[0] == 0x80);
+}
+
+TEST_CASE("Console hardware: the clock can be set")
+{
+	//The commands' order: seconds, minutes, hours, nothing, day, month, year.
+	//Reading gives a result code first.
+	typedef std::vector<uint8> Bytes;
+	Iop::CIntc intc;
+	std::vector<uint8> ram(0x1000);
+	Iop::CDmac dmac(ram.data(), intc);
+	Iop::CCdvdDrive drive(dmac, intc);
+	int64 hostClock = 1798243200; //2026-12-26 00:00:00 UTC
+	drive.SetHostClock([&]() { return hostClock; });
+	auto path = GetTestDataPath() / "console.clock";
+	drive.SetClock(0, path);
+
+	auto send = [&](uint8 command, const Bytes& params, size_t size) {
+		for(auto param : params)
+			drive.WriteRegister(DRIVE_SPARAM, param);
+		drive.WriteRegister(DRIVE_SCOMMAND, command);
+		Bytes results;
+		for(size_t i = 0; i < size; i++)
+			results.push_back(static_cast<uint8>(drive.ReadRegister(DRIVE_SDATA)));
+		return results;
+	};
+	auto read = [&]() { return send(0x08, {}, 8); };
+	auto write = [&](const Bytes& params) { return send(0x09, params, 1)[0]; };
+
+	//Japanese time
+	CHECK(read() == Bytes{0, 0x00, 0x00, 0x09, 0, 0x26, 0x12, 0x26});
+
+	//Writing back what was read doesn't move it
+	hostClock += 1;
+	CHECK(write({0x00, 0x00, 0x09, 0, 0x26, 0x12, 0x26}) == 0);
+	CHECK(read()[1] == 0x01);
+	CHECK_FALSE(fs::exists(path));
+
+	//Set as the menu does it, with the month's top bit, it goes on from there
+	CHECK(write({0x58, 0x59, 0x23, 0, 0x28, 0x82, 0x28}) == 0);
+	CHECK(read() == Bytes{0, 0x58, 0x59, 0x23, 0, 0x28, 0x02, 0x28});
+	hostClock += 3;
+	CHECK(read() == Bytes{0, 0x01, 0x00, 0x00, 0, 0x29, 0x02, 0x28});
+	drive.Reset();
+	CHECK(read()[7] == 0x28);
+
+	//Not times: refused, and nothing changes
+	for(const auto& params : {Bytes{0x60, 0, 0, 0, 1, 1, 0}, Bytes{0, 0, 0x24, 0, 1, 1, 0}, Bytes{0, 0, 0, 0, 0x30, 2, 0x28},
+	                          Bytes{0, 0, 0, 0, 1, 0x13, 0}, Bytes{0x0A, 0, 0, 0, 1, 1, 0}, Bytes{0, 0, 0, 0, 0, 0, 0}, Bytes{0, 0}})
+	{
+		CHECK(write(params) != 0);
+	}
+	CHECK(read()[7] == 0x28);
+
+	//Back to the host's time, exactly
+	CHECK(write({0x05, 0x00, 0x09, 0, 0x26, 0x12, 0x26}) == 0);
+	CHECK(read() == Bytes{0, 0x04, 0x00, 0x09, 0, 0x26, 0x12, 0x26});
+}
+
+TEST_CASE("Console hardware: the clock stays set")
+{
+	CFixture fixture("0999EC20260303");
+	auto year = [&]() { return fixture.SendDriveCommand(0x08, {}, 8)[7]; };
+	CHECK(fixture.SendDriveCommand(0x09, {0, 0, 0x12, 0, 0x15, 0x06, 0x64}, 1)[0] == 0);
+	CHECK(year() == 0x64);
+	fixture.Start(Play::BIOS_CHOICE::BUILT_IN);
+	fixture.Start();
+	CHECK(year() == 0x64);
 }
 
 TEST_CASE("Console hardware: interrupts and counters")
