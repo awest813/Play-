@@ -188,6 +188,8 @@ namespace Play
 		std::future<bool> SaveState(const fs::path&);
 		std::future<bool> LoadState(const fs::path&);
 		fs::path GetStateSlotPath(unsigned int slot) const;
+		//Those of a game that may not be loaded: gameId is its executable's name
+		static fs::path GetStateSlotPath(const std::string& gameId, unsigned int slot);
 		//Saves or loads a state through a stream, on the emulation thread,
 		//and returns once it is done. A host that runs the video handler on
 		//its own thread (libretro) passes serveHost, which is called over and

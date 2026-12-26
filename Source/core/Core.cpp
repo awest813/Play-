@@ -417,6 +417,11 @@ fs::path CCore::GetStateSlotPath(unsigned int slot) const
 	return m_virtualMachine->GenerateStatePath(slot);
 }
 
+fs::path CCore::GetStateSlotPath(const std::string& gameId, unsigned int slot)
+{
+	return CPS2VM::MakeStatePath(gameId, slot);
+}
+
 static bool WaitServingHost(std::future<bool>& future, const CCore::ServeHostFunction& serveHost)
 {
 	if(serveHost)

@@ -57,6 +57,12 @@ public:
 	//when it gets it back.
 	void PauseForFocusLoss();
 	void ResumeFromFocusLoss();
+	//The same for when the library covers the game. Getting the focus back
+	//doesn't resume it then.
+	void PauseForLibrary();
+	void ResumeFromLibrary();
+	//What was booted last; empty for the console's menu
+	const fs::path& GetBootPath() const;
 
 	struct STATE_SLOT
 	{
@@ -112,6 +118,7 @@ private:
 	std::unique_ptr<Play::CCore> m_core;
 	CContinuationChecker* m_continuationChecker = nullptr;
 	bool m_pausedForFocusLoss = false;
+	bool m_pausedForLibrary = false;
 
 	std::shared_ptr<CInputProviderQtKey> m_keyInputProvider;
 	std::shared_ptr<CInputProviderQtMouse> m_mouseInputProvider;

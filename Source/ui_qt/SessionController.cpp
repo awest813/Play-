@@ -141,6 +141,7 @@ void SessionController::FinishBoot(BOOT_TYPE type, const fs::path& path)
 	m_core->Resume();
 #endif
 	m_pausedForFocusLoss = false;
+	m_pausedForLibrary = false;
 	m_lastBootType = type;
 	m_lastBootPath = path;
 	//Not something the game list has
@@ -178,6 +179,25 @@ void SessionController::ResumeFromFocusLoss()
 	if(!m_pausedForFocusLoss || m_core->IsRunning()) return;
 	m_core->Resume();
 	m_pausedForFocusLoss = false;
+}
+
+void SessionController::PauseForLibrary()
+{
+	m_pausedForLibrary = m_core->IsRunning() || m_pausedForFocusLoss;
+	m_pausedForFocusLoss = false;
+	if(m_core->IsRunning()) m_core->Pause();
+}
+
+void SessionController::ResumeFromLibrary()
+{
+	if(!m_pausedForLibrary) return;
+	m_pausedForLibrary = false;
+	if(!m_core->IsRunning()) m_core->Resume();
+}
+
+const fs::path& SessionController::GetBootPath() const
+{
+	return m_lastBootPath;
 }
 
 SessionController::STATE_SLOT SessionController::GetStateSlot(unsigned int slot) const

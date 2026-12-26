@@ -17,6 +17,7 @@ endif()
 
 add_executable(PlayQtTests
 	DialogTests.cpp
+	LibraryTests.cpp
 	Main.cpp
 	SessionTests.cpp
 	TestApp.h

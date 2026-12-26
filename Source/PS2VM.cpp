@@ -337,7 +337,12 @@ fs::path CPS2VM::GetStateDirectoryPath()
 
 fs::path CPS2VM::GenerateStatePath(unsigned int slot) const
 {
-	auto stateFileName = string_format("%s.st%d.zip", m_biosProvider->GetExecutableName(), slot);
+	return MakeStatePath(m_biosProvider->GetExecutableName(), slot);
+}
+
+fs::path CPS2VM::MakeStatePath(const std::string& executableName, unsigned int slot)
+{
+	auto stateFileName = string_format("%s.st%d.zip", executableName.c_str(), slot);
 	return GetStateDirectoryPath() / fs::path(stateFileName);
 }
 

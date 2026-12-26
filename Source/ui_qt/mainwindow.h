@@ -82,8 +82,15 @@ private:
 	void buildResizeWindowMenu();
 	void resizeWindow(unsigned int, unsigned int);
 	void UpdateGSHandlerLabel();
-	void SetupBootableView();
-	void BootBootable(const BootablesDb::Bootable&);
+	void SetupLibrary();
+	void ShowLibrary(bool);
+	bool IsLibraryShown() const;
+	void UpdateLoadedGame();
+	bool PlayGame(const BootablesDb::Bootable&);
+	void ContinueGame(const BootablesDb::Bootable&, int slot);
+	//The game is loaded: starting it again would lose its progress
+	bool IsGameLoaded(const BootablesDb::Bootable&) const;
+	bool BootGame(const BootablesDb::Bootable&);
 	void ReportBootable(const BootablesDb::Bootable&);
 	void EditBootableSettings(const BootablesDb::Bootable&);
 	void SetupDebugger();

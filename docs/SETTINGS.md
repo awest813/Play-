@@ -114,7 +114,8 @@ line). Keys this build does not know are kept when the file is saved.
 
 ## Compatibility reports
 
-**Compatibility Report...**, in the Qt library's context menu, makes a text for
+**Compatibility Report...**, under **More** and in the context menu of a game in
+the Qt library, makes a text for
 a game's entry on the [compatibility tracker](https://github.com/jpd002/Play-compatibility)
 (`Source/ui_shared/CompatibilityReport`): the game, the version of Play, the
 system, the game's overrides, and the global settings that aren't the defaults.
@@ -143,7 +144,7 @@ Qt builds both its screens that way, with one control per setting
   values. The renderer, the Vulkan device and the preferences only Qt has are
   added by hand.
 - **Settings for This Game...**, in the Options menu while a game runs and in
-  the library's context menu, has every setting with game scope, each with a
+  a game's **Settings** button in the library, has every setting with game scope, each with a
   box to give the game its own value. Unticked rows show the global value.
 
 A new setting appears in them without changes to the dialogs. A setting with

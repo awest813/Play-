@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>970</width>
-    <height>630</height>
+    <width>1080</width>
+    <height>720</height>
    </rect>
   </property>
   <property name="focusPolicy">
@@ -36,7 +36,7 @@
     </property>
     <item row="0" column="0">
      <widget class="QStackedWidget" name="stackedWidget">
-      <widget class="QWidget" name="bootableView">
+      <widget class="QWidget" name="libraryPage">
        <layout class="QGridLayout" name="gridLayout_2">
         <property name="leftMargin">
          <number>0</number>
@@ -54,7 +54,7 @@
          <number>0</number>
         </property>
         <item row="0" column="0">
-         <widget class="QBootablesView" name="bootablesView"/>
+         <widget class="LibraryView" name="libraryView"/>
         </item>
        </layout>
       </widget>
@@ -75,12 +75,13 @@
     <property name="title">
      <string>File</string>
     </property>
+    <addaction name="actionList_Bootables"/>
+    <addaction name="separator"/>
     <addaction name="actionBoot_DiscImage"/>
     <addaction name="actionBoot_DiscImage_S3"/>
     <addaction name="actionBoot_cdrom0"/>
     <addaction name="actionBoot_ELF"/>
     <addaction name="actionBoot_ConsoleBios"/>
-    <addaction name="actionList_Bootables"/>
     <addaction name="separator"/>
     <addaction name="actionExit"/>
    </widget>
@@ -261,7 +262,7 @@
   </action>
   <action name="actionBoot_cdrom0">
    <property name="text">
-    <string>Boot cdrom0</string>
+    <string>Boot Last Disc</string>
    </property>
   </action>
   <action name="actionBoot_DiscImage_S3">
@@ -274,7 +275,7 @@
   </action>
   <action name="actionList_Bootables">
    <property name="text">
-    <string>Toggle Bootables list...</string>
+    <string>Game Library</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+L</string>
@@ -284,9 +285,9 @@
  <layoutdefault spacing="6" margin="11"/>
 <customwidgets>
   <customwidget>
-   <class>QBootablesView</class>
+   <class>LibraryView</class>
    <extends>QWidget</extends>
-   <header>QBootablesView.h</header>
+   <header>Library/LibraryView.h</header>
   </customwidget>
  </customwidgets>
  <resources>

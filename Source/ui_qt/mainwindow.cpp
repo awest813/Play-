@@ -52,7 +52,6 @@
 #include "PathUtils.h"
 #include <zstd_zlibwrapper.h>
 
-#include "CoverUtils.h"
 #include "PreferenceDefs.h"
 #include "PS2VM_Preferences.h"
 #include "core/Settings.h"
@@ -61,7 +60,9 @@
 #include "ui_mainwindow.h"
 #include "vfsmanagerdialog.h"
 #include "ControllerConfig/controllerconfigdialog.h"
-#include "QBootablesView.h"
+#include "Library/LibraryModel.h"
+#include "Library/LibraryTheme.h"
+#include "Library/LibraryView.h"
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
@@ -99,7 +100,7 @@ MainWindow::MainWindow(QWidget* parent)
 	CreateStatusBar();
 	SetupSaveLoadStateSlots();
 	UpdateUI();
-	SetupBootableView();
+	SetupLibrary();
 
 	//Add actions to window to make sure they can be activated with shortcuts in fullscreen mode.
 	addAction(ui->actionPause_Resume);
@@ -119,7 +120,7 @@ MainWindow::MainWindow(QWidget* parent)
 	connect(m_session, &SessionController::ExecutableChanged, this, &MainWindow::HandleOnExecutableChange);
 	connect(m_session, &SessionController::StateSlotChanged, this, &MainWindow::UpdateStateSlot);
 	connect(m_session, &SessionController::RunningChanged, this, [this](bool running) {
-		if(running) ui->stackedWidget->setCurrentIndex(1);
+		if(running) ShowLibrary(false);
 #ifdef __APPLE__
 		m_displaySleepBlocker.SetBlocked(running);
 #endif
@@ -607,9 +608,9 @@ void MainWindow::closeEvent(QCloseEvent* event)
 	{
 		auto message =
 		    [this]() {
-			    if(ui->bootablesView->IsProcessing())
+			    if(ui->libraryView->IsProcessing())
 			    {
-				    return tr("Are you sure you want to exit?\nBootables are currently getting processed.\n");
+				    return tr("Are you sure you want to exit?\nPlay is still looking for games.\n");
 			    }
 			    else
 			    {
@@ -689,7 +690,8 @@ void MainWindow::HandleOnExecutableChange()
 	if(executableName.isEmpty()) executableName = tr("Console menu");
 	auto titleString = QString("Play - [ %1 ] - %2").arg(executableName, QString(PLAY_VERSION));
 	setWindowTitle(titleString);
-	ui->bootablesView->AsyncResetModel(true);
+	ui->libraryView->Reload();
+	UpdateLoadedGame();
 }
 
 bool MainWindow::IsExecutableLoaded() const
@@ -1005,7 +1007,7 @@ void MainWindow::on_actionCapture_Screen_triggered()
 
 void MainWindow::on_actionList_Bootables_triggered()
 {
-	ui->stackedWidget->setCurrentIndex(1 - ui->stackedWidget->currentIndex());
+	ShowLibrary(!IsLibraryShown());
 }
 
 void MainWindow::UpdateGSHandlerLabel()
@@ -1030,17 +1032,91 @@ void MainWindow::UpdateGSHandlerLabel()
 	m_scaleFactorLabel->setText(QString("%1x").arg(factor));
 }
 
-void MainWindow::SetupBootableView()
+void MainWindow::SetupLibrary()
 {
-	QBootablesView* bootablesView = ui->bootablesView;
-	bootablesView->AddMsgLabel(m_msgLabel);
-	bootablesView->SetupActions(
-	    [this](const BootablesDb::Bootable& bootable) { BootBootable(bootable); },
-	    [this](const BootablesDb::Bootable& bootable) { EditBootableSettings(bootable); },
-	    [this](const BootablesDb::Bootable& bootable) { ReportBootable(bootable); });
+	menuBar()->setStyleSheet(LibraryTheme::GetWindowStyleSheet());
+	statusBar()->setStyleSheet(LibraryTheme::GetWindowStyleSheet());
+
+	auto library = ui->libraryView;
+	connect(library, &LibraryView::Message, m_msgLabel, &ElidedLabel::setText);
+	connect(library, &LibraryView::PlayRequested, this, &MainWindow::PlayGame);
+	connect(library, &LibraryView::ContinueRequested, this, &MainWindow::ContinueGame);
+	connect(library, &LibraryView::SettingsRequested, this, &MainWindow::EditBootableSettings);
+	connect(library, &LibraryView::ReportRequested, this, &MainWindow::ReportBootable);
+	connect(library, &LibraryView::ReturnRequested, this, [this]() { ShowLibrary(false); });
+	connect(library, &LibraryView::ConsoleBiosRequested, this, &MainWindow::on_actionBoot_ConsoleBios_triggered);
 }
 
-void MainWindow::BootBootable(const BootablesDb::Bootable& bootable)
+bool MainWindow::IsLibraryShown() const
+{
+	return ui->stackedWidget->currentIndex() == 0;
+}
+
+void MainWindow::ShowLibrary(bool show)
+{
+	if(show == IsLibraryShown()) return;
+	if(show)
+	{
+		m_session->PauseForLibrary();
+		//The game was played since
+		ui->libraryView->Reload();
+		UpdateLoadedGame();
+		ui->stackedWidget->setCurrentIndex(0);
+	}
+	else if(IsExecutableLoaded())
+	{
+		//First: resuming comes back here
+		ui->stackedWidget->setCurrentIndex(1);
+		m_session->ResumeFromLibrary();
+		m_outputwindow->requestActivate();
+	}
+}
+
+void MainWindow::UpdateLoadedGame()
+{
+	QString name;
+	if(IsExecutableLoaded())
+	{
+		auto path = m_session->GetBootPath();
+		name = tr("The console's menu");
+		if(!path.empty())
+		{
+			name = PathToQString(path.stem());
+			auto& database = BootablesDb::CClient::GetInstance();
+			if(database.BootableExists(path)) name = LibraryModel::MakeTitle(database.GetBootable(path));
+		}
+	}
+	ui->libraryView->SetLoadedGame(name);
+}
+
+bool MainWindow::IsGameLoaded(const BootablesDb::Bootable& game) const
+{
+	return IsExecutableLoaded() && (m_session->GetBootPath() == game.path);
+}
+
+bool MainWindow::PlayGame(const BootablesDb::Bootable& game)
+{
+	if(IsGameLoaded(game))
+	{
+		ShowLibrary(false);
+		return true;
+	}
+	if(IsExecutableLoaded())
+	{
+		auto answer = QMessageBox::question(this, tr("Play"),
+		                                    tr("Another game is still loaded. Start '%1' instead?\nProgress that wasn't saved will be lost.").arg(LibraryModel::MakeTitle(game)));
+		if(answer != QMessageBox::Yes) return false;
+	}
+	return BootGame(game);
+}
+
+void MainWindow::ContinueGame(const BootablesDb::Bootable& game, int slot)
+{
+	if(!PlayGame(game)) return;
+	m_session->LoadState(slot);
+}
+
+bool MainWindow::BootGame(const BootablesDb::Bootable& bootable)
 {
 	bool succeeded = false;
 	switch(bootable.bootableType)
@@ -1058,7 +1134,8 @@ void MainWindow::BootBootable(const BootablesDb::Bootable& bootable)
 		QMessageBox::critical(this, windowTitle(), tr("Invalid File Format."));
 		break;
 	}
-	if(succeeded) ui->stackedWidget->setCurrentIndex(1);
+	if(succeeded) ShowLibrary(false);
+	return succeeded;
 }
 
 void MainWindow::EditBootableSettings(const BootablesDb::Bootable& bootable)

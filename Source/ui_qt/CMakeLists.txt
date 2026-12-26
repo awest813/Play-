@@ -90,18 +90,26 @@ set(PLAY_SOURCES
 	main.cpp
 )
 set(QT_SOURCES
-	BootableModel.cpp
-	BootableModel.h
-	BootableModelProxy.cpp
-	BootableModelProxy.h
 	ControllerConfig/controllerconfigdialog.cpp
 	ControllerConfig/controllerconfigdialog.h
 	ControllerConfig/inputbindingmodel.cpp
 	ControllerConfig/inputbindingmodel.h
 	ControllerConfig/inputeventselectiondialog.cpp
 	ControllerConfig/inputeventselectiondialog.h
-	CoverUtils.cpp
-	CoverUtils.h
+	Library/CoverCache.cpp
+	Library/CoverCache.h
+	Library/LibraryDelegate.cpp
+	Library/LibraryDelegate.h
+	Library/LibraryDetails.cpp
+	Library/LibraryDetails.h
+	Library/LibraryFolders.cpp
+	Library/LibraryFolders.h
+	Library/LibraryModel.cpp
+	Library/LibraryModel.h
+	Library/LibraryTheme.cpp
+	Library/LibraryTheme.h
+	Library/LibraryView.cpp
+	Library/LibraryView.h
 	mainwindow.cpp
 	mainwindow.h
 	ContinuationChecker.cpp
@@ -135,8 +143,6 @@ set(QT_SOURCES
 	memorycardmanagerdialog.cpp
 	memorycardmanagerdialog.h
 	PreferenceDefs.h
-	QBootablesView.cpp
-	QBootablesView.h
 	QStringUtils.cpp
 	QStringUtils.h
 	QtUtils.cpp
@@ -197,11 +203,14 @@ if(DEBUGGER_INCLUDED)
 endif()
 	
 set(QT_MOC_HEADERS
-	BootableModel.h
-	BootableModelProxy.h
 	ControllerConfig/controllerconfigdialog.h
 	ControllerConfig/inputbindingmodel.h
 	ControllerConfig/inputeventselectiondialog.h
+	Library/CoverCache.h
+	Library/LibraryDelegate.h
+	Library/LibraryDetails.h
+	Library/LibraryModel.h
+	Library/LibraryView.h
 	mainwindow.h
 	ContinuationChecker.h
 	ElidedLabel.h
@@ -214,7 +223,6 @@ set(QT_MOC_HEADERS
 	gamesettingsdialog.h
 	openglwindow.h
 	outputwindow.h
-	QBootablesView.h
 	memorycardmanagerdialog.h
 	vfsmanagerdialog.h
 	vfsmodel.h
@@ -224,7 +232,6 @@ set(QT_MOC_HEADERS
 )
 
 set(QT_UIS
-	Qt_ui/bootableview.ui
 	Qt_ui/controllerconfigdialog.ui
 	Qt_ui/debugdockmenu.ui
 	Qt_ui/debugmenu.ui

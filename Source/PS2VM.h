@@ -88,6 +88,7 @@ public:
 
 	static fs::path GetStateDirectoryPath();
 	fs::path GenerateStatePath(unsigned int) const;
+	static fs::path MakeStatePath(const std::string& executableName, unsigned int slot);
 
 	//Save or load a state on the emulation thread. A stream must outlive
 	//the returned future.
