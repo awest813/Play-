@@ -477,6 +477,63 @@ void CInputProviderSDL3::AutoConfigure(CInputBindingManager& bindingManager, uin
 	bindingManager.ResetBindingValues();
 }
 
+static const std::pair<CInputProviderSDL3::MENU_KEY, SDL_GamepadButton> MENU_BUTTONS[] =
+    {
+        {CInputProviderSDL3::MENU_KEY::UP, SDL_GAMEPAD_BUTTON_DPAD_UP},
+        {CInputProviderSDL3::MENU_KEY::DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN},
+        {CInputProviderSDL3::MENU_KEY::LEFT, SDL_GAMEPAD_BUTTON_DPAD_LEFT},
+        {CInputProviderSDL3::MENU_KEY::RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+        {CInputProviderSDL3::MENU_KEY::ACCEPT, SDL_GAMEPAD_BUTTON_SOUTH},
+        {CInputProviderSDL3::MENU_KEY::BACK, SDL_GAMEPAD_BUTTON_EAST},
+        {CInputProviderSDL3::MENU_KEY::RESUME_STATE, SDL_GAMEPAD_BUTTON_WEST},
+        {CInputProviderSDL3::MENU_KEY::MORE, SDL_GAMEPAD_BUTTON_NORTH},
+        {CInputProviderSDL3::MENU_KEY::PREVIOUS_TAB, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
+        {CInputProviderSDL3::MENU_KEY::NEXT_TAB, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+        {CInputProviderSDL3::MENU_KEY::HOME, SDL_GAMEPAD_BUTTON_GUIDE},
+};
+
+std::vector<std::pair<CInputProviderSDL3::MENU_KEY, bool>> CInputProviderSDL3::GetMenuKeys(const BINDINGTARGET& target, uint32 value)
+{
+	using KEYTYPE = BINDINGTARGET::KEYTYPE;
+	switch(target.keyType)
+	{
+	case KEYTYPE::BUTTON:
+		for(const auto& [key, button] : MENU_BUTTONS)
+		{
+			if(target.keyId == static_cast<uint32>(button)) return {{key, value != BINDINGTARGET::BUTTON_RELEASED}};
+		}
+		return {};
+	case KEYTYPE::AXIS:
+	{
+		//Pushed more than half way
+		bool low = (value < 0x40), high = (value > 0xC0);
+		if(target.keyId == SDL_GAMEPAD_AXIS_LEFTX) return {{MENU_KEY::LEFT, low}, {MENU_KEY::RIGHT, high}};
+		if(target.keyId == SDL_GAMEPAD_AXIS_LEFTY) return {{MENU_KEY::UP, low}, {MENU_KEY::DOWN, high}};
+		return {};
+	}
+	case KEYTYPE::POVHAT:
+		//Diagonals aren't used
+		return {{MENU_KEY::UP, value == 0}, {MENU_KEY::RIGHT, value == 2}, {MENU_KEY::DOWN, value == 4}, {MENU_KEY::LEFT, value == 6}};
+	default:
+		return {};
+	}
+}
+
+std::string CInputProviderSDL3::GetMenuKeyName(const DeviceIdType& deviceId, MENU_KEY menuKey) const
+{
+	std::lock_guard lock(m_mutex);
+	auto device = FindDevice(deviceId);
+	if(!device || !device->gamepad) return std::string();
+	for(const auto& [key, button] : MENU_BUTTONS)
+	{
+		if(key != menuKey) continue;
+		auto name = GetFaceButtonName(SDL_GetGamepadButtonLabel(device->gamepad, button));
+		if(!name) name = SDL_GetGamepadStringForButton(button);
+		return name ? name : std::string();
+	}
+	return std::string();
+}
+
 bool CInputProviderSDL3::ReplaceOldBindings(CInputBindingManager& bindingManager) const
 {
 	auto gamepads = GetGamepads();

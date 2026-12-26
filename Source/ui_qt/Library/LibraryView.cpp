@@ -4,12 +4,14 @@
 #include <map>
 #include <system_error>
 #include <QAction>
+#include <QApplication>
 #include <QButtonGroup>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QHBoxLayout>
+#include <QImageReader>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
@@ -18,6 +20,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollBar>
@@ -33,6 +36,7 @@
 #include "LibraryDelegate.h"
 #include "LibraryDetails.h"
 #include "LibraryFolders.h"
+#include "LibraryGamepad.h"
 #include "LibraryModel.h"
 #include "LibraryTheme.h"
 #include "QStringUtils.h"
@@ -440,6 +444,12 @@ void LibraryView::CreateGameMenu()
 	m_settingsAction = addGameAction(tr("Settings for This Game..."), "settingsAction", [this](const auto& game) { emit SettingsRequested(game); });
 	m_openFolderAction = addGameAction(tr("Open the File's Folder"), "openFolderAction", [this](const auto&) { OpenSelectedGameFolder(); });
 	m_gameMenu->addSeparator();
+	addGameAction(tr("Choose a Cover..."), "coverAction", [this](const auto&) { ChooseCover(); });
+	m_removeCoverAction = addGameAction(tr("Remove the Chosen Cover"), "removeCoverAction", [this](const auto& game) {
+		m_covers->RemoveCustomCover(game);
+		UpdateDetails();
+	});
+	m_gameMenu->addSeparator();
 	m_trackerAction = addGameAction(tr("Look Up on Compatibility Tracker"), "trackerAction", [](const auto& game) {
 		QDesktopServices::openUrl(QUrl(QString::fromStdString(CompatibilityReport::GetTrackerUrl(game.discId))));
 	});
@@ -522,6 +532,7 @@ void LibraryView::UpdateDetails()
 	m_details->setVisible(game && (m_pages->currentIndex() == PAGE_GAMES));
 	if(!game) return;
 	m_trackerAction->setEnabled(!game->discId.empty());
+	m_removeCoverAction->setVisible(CoverCache::HasCustomCover(*game));
 	bool hasFile = game->path.has_parent_path() && !LibraryFolders::IsRemote(game->path);
 	m_openFolderAction->setEnabled(hasFile);
 	//Arcade machines come with Play, and would come back
@@ -732,6 +743,23 @@ void LibraryView::ChooseFiles()
 	AddFiles(paths);
 }
 
+void LibraryView::ChooseCover()
+{
+	auto selectedGame = GetSelectedGame();
+	if(!selectedGame) return;
+	//The library may change while the dialog is open
+	auto game = *selectedGame;
+	QStringList patterns;
+	for(const auto& format : QImageReader::supportedImageFormats())
+		patterns.append("*." + QString::fromLatin1(format));
+	auto filter = tr("Pictures (%1)").arg(patterns.join(' '));
+	auto picture = QFileDialog::getOpenFileName(window(), tr("Choose a Cover"), QString(), filter);
+	if(picture.isEmpty()) return;
+	bool changed = m_covers->SetCustomCover(game, picture);
+	UpdateDetails();
+	emit Message(changed ? tr("Changed the cover.") : tr("Couldn't use this picture as a cover."));
+}
+
 void LibraryView::ShowFoldersMenu()
 {
 	m_foldersMenu->clear();
@@ -781,6 +809,117 @@ void LibraryView::ScanS3Bucket()
 		return tr("Found %n new game(s).", nullptr, added);
 	});
 #endif
+}
+
+void LibraryView::SetGamepads(CInputProviderSDL3* provider)
+{
+	if(!provider) return;
+	m_gamepadProvider = provider;
+	m_gamepad = new LibraryGamepad(provider, this);
+	//Later: what this does can wait for the user, but the controllers are read
+	//by the function that signals
+	connect(m_gamepad, &LibraryGamepad::Pressed, this, &LibraryView::HandleGamepad, Qt::QueuedConnection);
+}
+
+static void PressKey(QWidget* widget, Qt::Key key)
+{
+	for(auto type : {QEvent::KeyPress, QEvent::KeyRelease})
+	{
+		QKeyEvent event(type, key, Qt::NoModifier);
+		//Pressing it can close, and delete, what has the focus
+		QPointer<QWidget> guard(widget);
+		QApplication::sendEvent(widget, &event);
+		if(!guard) return;
+	}
+}
+
+void LibraryView::HandleGamepad(int menuKey)
+{
+	using MENU_KEY = LibraryGamepad::MENU_KEY;
+	auto key = static_cast<MENU_KEY>(menuKey);
+	//Not when the user is in another program
+	if(QGuiApplication::applicationState() != Qt::ApplicationActive) return;
+
+	static const std::map<MENU_KEY, Qt::Key> KEYS =
+	    {
+	        {MENU_KEY::UP, Qt::Key_Up},
+	        {MENU_KEY::DOWN, Qt::Key_Down},
+	        {MENU_KEY::LEFT, Qt::Key_Left},
+	        {MENU_KEY::RIGHT, Qt::Key_Right},
+	        {MENU_KEY::ACCEPT, Qt::Key_Return},
+	        {MENU_KEY::BACK, Qt::Key_Escape},
+	    };
+	auto keyboardKey = KEYS.find(key);
+	auto popup = QApplication::activePopupWidget();
+	auto dialog = QApplication::activeModalWidget();
+	if(popup || dialog)
+	{
+		//Other dialogs aren't made for this. The one that sets up controllers
+		//mustn't react to them.
+		bool usable = qobject_cast<QMenu*>(popup) || (!popup && qobject_cast<QMessageBox*>(dialog));
+		if(!usable || !isVisible() || (keyboardKey == KEYS.end())) return;
+		auto target = popup ? popup : (dialog->focusWidget() ? dialog->focusWidget() : dialog);
+		PressKey(target, keyboardKey->second);
+		return;
+	}
+
+	if(key == MENU_KEY::HOME)
+	{
+		emit HomePressed();
+		return;
+	}
+	if(!isVisible()) return;
+	ShowGamepadHint();
+	switch(key)
+	{
+	case MENU_KEY::BACK:
+		if(!m_loadedGameBar->isHidden()) emit ReturnRequested();
+		break;
+	case MENU_KEY::RESUME_STATE:
+		if(m_details->isVisible()) ContinueSelectedGame();
+		break;
+	case MENU_KEY::MORE:
+		if(!m_details->isVisible()) break;
+		m_gameMenu->popup(m_games->viewport()->mapToGlobal(m_games->visualRect(m_games->currentIndex()).center()));
+		//Ready to move from
+		m_gameMenu->setActiveAction(m_gameMenu->actions().first());
+		break;
+	case MENU_KEY::PREVIOUS_TAB:
+		ChangeTab(-1);
+		break;
+	case MENU_KEY::NEXT_TAB:
+		ChangeTab(1);
+		break;
+	default:
+		if(m_pages->currentIndex() != PAGE_GAMES) break;
+		m_games->setFocus();
+		PressKey(m_games, keyboardKey->second);
+		break;
+	}
+}
+
+void LibraryView::ShowGamepadHint()
+{
+	if(m_gamepadHintShown) return;
+	m_gamepadHintShown = true;
+	using MENU_KEY = LibraryGamepad::MENU_KEY;
+	QStringList hints;
+	auto add = [&](MENU_KEY key, const QString& text) {
+		auto name = QString::fromStdString(m_gamepadProvider->GetMenuKeyName(m_gamepad->GetDeviceId(), key));
+		if(!name.isEmpty()) hints.append(QString("%1: %2").arg(name, text));
+	};
+	add(MENU_KEY::ACCEPT, tr("play"));
+	add(MENU_KEY::RESUME_STATE, tr("continue from the last save state"));
+	add(MENU_KEY::MORE, tr("more"));
+	add(MENU_KEY::BACK, tr("return to the game"));
+	if(!hints.isEmpty()) emit Message(hints.join("    "));
+}
+
+void LibraryView::ChangeTab(int direction)
+{
+	auto tabs = m_tabs->buttons();
+	auto index = tabs.indexOf(m_tabs->checkedButton()) + direction;
+	if((index >= 0) && (index < tabs.size())) tabs.at(index)->click();
 }
 
 bool LibraryView::eventFilter(QObject* object, QEvent* event)

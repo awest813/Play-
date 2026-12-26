@@ -104,6 +104,8 @@ set(QT_SOURCES
 	Library/LibraryDetails.h
 	Library/LibraryFolders.cpp
 	Library/LibraryFolders.h
+	Library/LibraryGamepad.cpp
+	Library/LibraryGamepad.h
 	Library/LibraryModel.cpp
 	Library/LibraryModel.h
 	Library/LibraryTheme.cpp
@@ -209,6 +211,7 @@ set(QT_MOC_HEADERS
 	Library/CoverCache.h
 	Library/LibraryDelegate.h
 	Library/LibraryDetails.h
+	Library/LibraryGamepad.h
 	Library/LibraryModel.h
 	Library/LibraryView.h
 	mainwindow.h

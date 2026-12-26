@@ -245,7 +245,7 @@ void LibraryDetails::UpdateCover()
 	pixmap.fill(Qt::transparent);
 	QPainter painter(&pixmap);
 	painter.setFont(font());
-	LibraryDelegate::DrawCover(painter, QRectF(QPointF(0.5, 0.5), size - QSizeF(1, 1)), m_covers->Find(m_game.discId), LibraryModel::MakeTitle(m_game), m_game.bootableType);
+	LibraryDelegate::DrawCover(painter, QRectF(QPointF(0.5, 0.5), size - QSizeF(1, 1)), m_covers->Find(m_game), LibraryModel::MakeTitle(m_game), m_game.bootableType);
 	painter.end();
 	m_cover->setPixmap(pixmap);
 }

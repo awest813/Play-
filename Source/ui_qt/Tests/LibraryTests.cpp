@@ -3,6 +3,7 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QComboBox>
+#include <QDialog>
 #include <QDropEvent>
 #include <QImage>
 #include <QLabel>
@@ -25,6 +26,7 @@
 #include "SessionController.h"
 #include "gs/GSH_Null.h"
 #include "TestApp.h"
+#include "input/InputProviderSDL3/InputProviderSDL3.h"
 #include "ui_shared/BootablesDbClient.h"
 //Last: doctest defines short macros (MESSAGE...) that clash with Play's names.
 #include <doctest/doctest.h>
@@ -335,13 +337,42 @@ TEST_CASE("The library shows a game's cover, or makes one")
 	REQUIRE(cover.save(PathToQString(GetTestDataPath() / "covers" / "SLUS-90010.jpg"), "PNG"));
 
 	CoverCache covers;
-	CHECK(covers.Find("").isNull());
-	CHECK(covers.Find("SLUS-90010").isNull());
-	CHECK(covers.Find("SLUS-90002").isNull());
-	CHECK(WaitUntil([&]() { return !covers.Find("SLUS-90010").isNull(); }));
-	CHECK(covers.Find("SLUS-90010").width() == 400);
-
 	AddSampleGames();
+	auto withCover = Database().GetBootable("/games/b.iso");
+	auto withoutCover = Database().GetBootable("/games/lights.iso");
+	CHECK(covers.Find(withCover).isNull());
+	CHECK(covers.Find(withoutCover).isNull());
+	CHECK(WaitUntil([&]() { return !covers.Find(withCover).isNull(); }));
+	CHECK(covers.Find(withCover).width() == 400);
+
+	//The user's own: over the one there is, and for a game without a serial
+	QImage picture(900, 900, QImage::Format_RGB32);
+	picture.fill(QColor(0, 0, 0xFF));
+	auto picturePath = PathToQString(GetTestDataPath() / "picture.png");
+	REQUIRE(picture.save(picturePath));
+	auto isBlue = [&](const auto& game) {
+		auto cover = covers.Find(game);
+		return !cover.isNull() && (cover.toImage().pixelColor(10, 10) == QColor(0, 0, 0xFF));
+	};
+	for(const auto& game : {withCover, withoutCover})
+	{
+		CHECK_FALSE(CoverCache::HasCustomCover(game));
+		CHECK(covers.SetCustomCover(game, picturePath));
+		CHECK(CoverCache::HasCustomCover(game));
+		CHECK(WaitUntil([&]() { return isBlue(game); }));
+	}
+	CHECK_FALSE(covers.SetCustomCover(withCover, PathToQString(GetTestDataPath() / "missing.png")));
+	CHECK(CoverCache::HasCustomCover(withCover));
+	for(const auto& game : {withCover, withoutCover})
+	{
+		covers.RemoveCustomCover(game);
+		CHECK_FALSE(CoverCache::HasCustomCover(game));
+	}
+	CHECK(covers.Find(withoutCover).isNull());
+	//Downloaded ones stay
+	CHECK(WaitUntil([&]() { return !covers.Find(withCover).isNull(); }));
+	CHECK_FALSE(isBlue(withCover));
+
 	FIXTURE fixture;
 	auto centerColor = [&](const char* title) {
 		fixture.Select(title);
@@ -350,6 +381,104 @@ TEST_CASE("The library shows a game's cover, or makes one")
 	};
 	CHECK(WaitUntil([&]() { return centerColor("Meridian 10") == QColor(0, 0xFF, 0); }));
 	CHECK(centerColor("Meridian 2") != QColor(0, 0xFF, 0));
+}
+
+TEST_CASE("The library works with a game controller")
+{
+	EmptyLibrary();
+	AddSampleGames();
+	CInputProviderSDL3 provider;
+	FIXTURE fixture;
+	fixture.view.SetGamepads(&provider);
+	int returned = 0, home = 0;
+	QObject::connect(&fixture.view, &LibraryView::ReturnRequested, [&]() { returned++; });
+	QObject::connect(&fixture.view, &LibraryView::HomePressed, [&]() { home++; });
+	fixture.view.activateWindow();
+	REQUIRE(WaitUntil([&]() { return fixture.view.isActiveWindow(); }));
+
+	//SDL's numbers
+	enum
+	{
+		SOUTH = 0,
+		EAST = 1,
+		NORTH = 3,
+		GUIDE = 5,
+		RIGHT_SHOULDER = 10,
+		DPAD_DOWN = 12,
+		DPAD_RIGHT = 14,
+	};
+	auto change = [&](uint32 button, uint32 value) {
+		provider.OnInput(BINDINGTARGET(provider.GetId(), {}, button, BINDINGTARGET::KEYTYPE::BUTTON), value);
+		QCoreApplication::processEvents();
+	};
+	auto press = [&](uint32 button) {
+		change(button, 1);
+		change(button, 0);
+	};
+
+	fixture.Select("demo");
+	fixture.search->setFocus();
+	press(DPAD_RIGHT);
+	CHECK(fixture.Selected() == "lights");
+	//Held: moves on by itself, until it's let go
+	change(DPAD_RIGHT, 1);
+	CHECK(fixture.Selected() == "Meridian 2");
+	CHECK(WaitUntil([&]() { return fixture.Selected() == "Meridian 10"; }));
+	change(DPAD_RIGHT, 0);
+	press(SOUTH);
+	CHECK(fixture.played == std::vector<fs::path>{"/games/b.iso"});
+
+	press(EAST);
+	CHECK(returned == 0);
+	fixture.view.SetLoadedGame("Some Game");
+	press(EAST);
+	CHECK(returned == 1);
+	press(GUIDE);
+	CHECK(home == 1);
+
+	//The menu's second entry
+	int settings = 0;
+	QObject::connect(&fixture.view, &LibraryView::SettingsRequested, [&]() { settings++; });
+	press(NORTH);
+	REQUIRE(QApplication::activePopupWidget());
+	press(DPAD_DOWN);
+	press(SOUTH);
+	CHECK(settings == 1);
+	CHECK_FALSE(QApplication::activePopupWidget());
+	press(NORTH);
+	press(EAST);
+	CHECK_FALSE(QApplication::activePopupWidget());
+	CHECK(returned == 1);
+
+	press(RIGHT_SHOULDER);
+	press(RIGHT_SHOULDER);
+	press(RIGHT_SHOULDER);
+	press(RIGHT_SHOULDER);
+	CHECK(fixture.Titles() == QStringList{"demo"});
+
+	//Questions can be answered; other dialogs don't react
+	auto answer = [&](uint32 button) {
+		QTimer::singleShot(0, [&, button]() { press(button); });
+		return QMessageBox::question(&fixture.view, "Question", "Question?");
+	};
+	CHECK(answer(SOUTH) == QMessageBox::Yes);
+	CHECK(answer(EAST) != QMessageBox::Yes);
+	QDialog dialog(&fixture.view);
+	dialog.setModal(true);
+	dialog.show();
+	press(EAST);
+	press(SOUTH);
+	press(GUIDE);
+	CHECK(dialog.isVisible());
+	CHECK(home == 1);
+	CHECK(fixture.played.size() == 1);
+	dialog.close();
+
+	fixture.view.hide();
+	press(SOUTH);
+	CHECK(fixture.played.size() == 1);
+	press(GUIDE);
+	CHECK(home == 2);
 }
 
 TEST_CASE("The library continues from the last save state")

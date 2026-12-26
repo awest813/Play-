@@ -6,9 +6,11 @@
 #include "ui_shared/BootablesDbClient.h"
 
 class CContinuationChecker;
+class CInputProviderSDL3;
 class CoverCache;
 class LibraryDelegate;
 class LibraryDetails;
+class LibraryGamepad;
 class LibraryModel;
 class LibraryProxyModel;
 class QButtonGroup;
@@ -42,6 +44,9 @@ public:
 	//Games are being looked for
 	bool IsProcessing() const;
 
+	//Lets game controllers move around the library
+	void SetGamepads(CInputProviderSDL3*);
+
 	//The bar that leads back to the game that is loaded; none if empty
 	void SetLoadedGame(const QString& name, const fs::path& = fs::path());
 
@@ -52,6 +57,8 @@ signals:
 	void ReportRequested(const BootablesDb::Bootable&);
 	void ReturnRequested();
 	void ConsoleBiosRequested();
+	//The controller's middle button, also while a game is shown
+	void HomePressed();
 	//For the status bar
 	void Message(const QString&);
 
@@ -76,6 +83,10 @@ private:
 	QWidget* CreateEmptyPage();
 	QWidget* CreateNoMatchPage();
 	void CreateGameMenu();
+	void HandleGamepad(int menuKey);
+	void ShowGamepadHint();
+	void ChangeTab(int direction);
+	void ChooseCover();
 
 	void ChooseFolder();
 	void ChooseFiles();
@@ -128,9 +139,13 @@ private:
 	QStackedWidget* m_pages = nullptr;
 	QListView* m_games = nullptr;
 	LibraryDetails* m_details = nullptr;
+	CInputProviderSDL3* m_gamepadProvider = nullptr;
+	LibraryGamepad* m_gamepad = nullptr;
+	bool m_gamepadHintShown = false;
 	QMenu* m_gameMenu = nullptr;
 	QAction* m_trackerAction = nullptr;
 	QAction* m_openFolderAction = nullptr;
 	QAction* m_settingsAction = nullptr;
 	QAction* m_removeAction = nullptr;
+	QAction* m_removeCoverAction = nullptr;
 };

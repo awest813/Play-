@@ -19,6 +19,22 @@ struct SDL_Joystick;
 class CInputProviderSDL3 : public CInputProvider
 {
 public:
+	//What a gamepad's controls do in Play's own menus
+	enum class MENU_KEY
+	{
+		UP,
+		DOWN,
+		LEFT,
+		RIGHT,
+		ACCEPT,
+		BACK,
+		RESUME_STATE,
+		MORE,
+		PREVIOUS_TAB,
+		NEXT_TAB,
+		HOME,
+	};
+
 	CInputProviderSDL3();
 	virtual ~CInputProviderSDL3();
 
@@ -42,6 +58,12 @@ public:
 	//exists (evdev, macOS HID, DirectInput, XInput) with the gamepads there
 	//are, in order. True if any was.
 	bool ReplaceOldBindings(CInputBindingManager&) const;
+
+	//The menu keys that a signalled change presses (true) or releases. A
+	//controller without a known layout only has its hats.
+	static std::vector<std::pair<MENU_KEY, bool>> GetMenuKeys(const BINDINGTARGET&, uint32 value);
+	//The name written on the controller; empty without a known layout
+	std::string GetMenuKeyName(const DeviceIdType&, MENU_KEY) const;
 
 private:
 	//Values by key id, as last signalled

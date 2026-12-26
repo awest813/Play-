@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 #include <array>
 #include <cstdlib>
+#include <map>
 #include <vector>
 #include "input/InputProviderSDL3/InputProviderSDL3.h"
 #include "iop/Iop_Intc.h"
@@ -310,4 +311,48 @@ TEST_CASE("Pad: button pressure reaches the emulated controller")
 		sio2.SetButtonState(0, ORDER[i], false, ram.data());
 		CHECK(ReadPad(sio2)[9 + i] == 0x00);
 	}
+}
+
+TEST_CASE("Gamepad: controls work in menus")
+{
+	using MENU_KEY = CInputProviderSDL3::MENU_KEY;
+	FIXTURE fixture;
+	std::map<MENU_KEY, bool> keys;
+	DeviceIdType deviceId = {};
+	auto connection = fixture.provider->OnInput.Connect([&](const BINDINGTARGET& target, uint32 value) {
+		deviceId = target.deviceId;
+		for(const auto& [key, pressed] : CInputProviderSDL3::GetMenuKeys(target, value))
+			keys[key] = pressed;
+	});
+	{
+		VIRTUAL_PAD pad;
+		SDL_SetJoystickVirtualButton(pad.joystick, SDL_GAMEPAD_BUTTON_SOUTH, true);
+		SDL_SetJoystickVirtualAxis(pad.joystick, SDL_GAMEPAD_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MAX);
+		SDL_SetJoystickVirtualAxis(pad.joystick, SDL_GAMEPAD_AXIS_RIGHTY, SDL_JOYSTICK_AXIS_MIN);
+		fixture.provider->Poll();
+		CHECK(keys[MENU_KEY::ACCEPT]);
+		CHECK(keys[MENU_KEY::RIGHT]);
+		CHECK_FALSE(keys[MENU_KEY::LEFT]);
+		CHECK_FALSE(keys[MENU_KEY::UP]);
+		CHECK_FALSE(fixture.provider->GetMenuKeyName(deviceId, MENU_KEY::ACCEPT).empty());
+		//Pushed a little, as a worn stick is
+		SDL_SetJoystickVirtualAxis(pad.joystick, SDL_GAMEPAD_AXIS_LEFTX, 8000);
+		fixture.provider->Poll();
+		CHECK_FALSE(keys[MENU_KEY::RIGHT]);
+		CHECK(keys[MENU_KEY::ACCEPT]);
+	}
+	//Unplugged: nothing stays pressed
+	fixture.provider->Poll();
+	CHECK_FALSE(keys[MENU_KEY::ACCEPT]);
+	CHECK(fixture.provider->GetMenuKeyName(deviceId, MENU_KEY::ACCEPT).empty());
+
+	//Which button is which isn't known here
+	VIRTUAL_PAD joystick(false, "Test Stick");
+	keys.clear();
+	SDL_SetJoystickVirtualButton(joystick.joystick, 0, true);
+	SDL_SetJoystickVirtualHat(joystick.joystick, 0, SDL_HAT_DOWN);
+	fixture.provider->Poll();
+	CHECK(keys[MENU_KEY::DOWN]);
+	CHECK_FALSE(keys[MENU_KEY::UP]);
+	CHECK_FALSE(keys[MENU_KEY::ACCEPT]);
 }

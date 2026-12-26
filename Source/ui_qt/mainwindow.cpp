@@ -126,6 +126,8 @@ MainWindow::MainWindow(QWidget* parent)
 #endif
 	});
 
+	ui->libraryView->SetGamepads(m_session->GetGamepadInputProvider());
+
 	SetupGsHandler();
 	UpdateGSHandlerLabel();
 	SetupDebugger();
@@ -1044,6 +1046,7 @@ void MainWindow::SetupLibrary()
 	connect(library, &LibraryView::SettingsRequested, this, &MainWindow::EditBootableSettings);
 	connect(library, &LibraryView::ReportRequested, this, &MainWindow::ReportBootable);
 	connect(library, &LibraryView::ReturnRequested, this, [this]() { ShowLibrary(false); });
+	connect(library, &LibraryView::HomePressed, this, [this]() { ShowLibrary(!IsLibraryShown()); });
 	connect(library, &LibraryView::ConsoleBiosRequested, this, &MainWindow::on_actionBoot_ConsoleBios_triggered);
 }
 

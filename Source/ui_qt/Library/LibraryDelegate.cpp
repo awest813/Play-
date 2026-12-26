@@ -141,7 +141,7 @@ void LibraryDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
 		painter->drawRoundedRect(cardRect, 10, 10);
 	}
 
-	DrawCover(*painter, coverRect, m_covers->Find(game.discId), title, game.bootableType);
+	DrawCover(*painter, coverRect, m_covers->Find(game), title, game.bootableType);
 
 	//How well it's known to run
 	for(const auto& state : game.states)

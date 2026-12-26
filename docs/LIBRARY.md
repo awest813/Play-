@@ -19,7 +19,24 @@ apps, see [MOBILE_UI.md](MOBILE_UI.md).
   loaded, the buttons say **Return to Game** and **Load Slot**.
 - **Remove from Library** (Delete) leaves the file alone. A refresh doesn't
   bring the game back; adding or playing it does.
-- A game without a cover gets one made from its title.
+- A game without a cover gets one made from its title. **More > Choose a
+  Cover...** uses a picture of yours; downloads don't replace it.
+
+With a game controller that Play knows the layout of (names as on an Xbox and
+a PlayStation controller):
+
+| Control | Does |
+|---|---|
+| D-pad, left stick | Moves around |
+| A, Cross | Plays the game |
+| X, Square | Continues from the last save state |
+| Y, Triangle | Opens the game's menu |
+| B, Circle | Closes the menu, or returns to the paused game |
+| LB and RB, L1 and R1 | Changes the kind of games shown |
+| Middle button (Xbox, PS) | Switches between the game and the library, if the system doesn't keep it for itself |
+
+The library's questions can be answered with it too. Settings and choosing
+files need a mouse or a keyboard.
 
 ## In the code
 
@@ -32,6 +49,10 @@ apps, see [MOBILE_UI.md](MOBILE_UI.md).
 - `LibraryDelegate`: draws a game. `LibraryDetails`: the panel; it reads the
   game's file and its save states on another thread.
 - `CoverCache`: reads covers from the `covers` folder when they're first shown.
+  Those the user chose are in `covers/custom`, named by the serial number, or
+  by a hash of the file's path.
+- `LibraryGamepad`: makes key presses from what `CInputProviderSDL3` signals,
+  which tells what each control does in a menu.
 - `LibraryFolders`: what is kept in the preferences, `ui.library.folders` and
   `ui.library.removed`. Paths are percent-encoded, separated by semicolons.
 - `LibraryTheme`: the colors, the same as the web player's. Dialogs keep the
