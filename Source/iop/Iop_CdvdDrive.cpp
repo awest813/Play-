@@ -133,6 +133,43 @@ namespace
 	constexpr int64 CLOCK_UTC_OFFSET = 9 * 60 * 60;
 	constexpr int64 CLOCK_TOLERANCE = 2;
 
+	constexpr int64 SECONDS_PER_DAY = 24 * 60 * 60;
+
+	struct DATE
+	{
+		int year;
+		int month;
+		int day;
+	};
+
+	//Days since 1970-01-01. Not std::chrono's calendar: some compilers that
+	//Play is built with don't have it yet. Years start in March here, so that
+	//leap days come last.
+	int64 DateToDays(const DATE& date)
+	{
+		int64 year = date.year - ((date.month <= 2) ? 1 : 0);
+		int64 dayOfYear = ((153 * ((date.month + 9) % 12) + 2) / 5) + date.day - 1;
+		//Only for years from 0 on
+		return (year * 365) + (year / 4) - (year / 100) + (year / 400) + dayOfYear - 719468;
+	}
+
+	DATE DaysToDate(int64 days)
+	{
+		//400 years always have as many days
+		constexpr int64 eraDays = 146097;
+		days += 719468;
+		int64 era = ((days >= 0) ? days : (days - eraDays + 1)) / eraDays;
+		int64 dayOfEra = days - (era * eraDays);
+		int64 yearOfEra = (dayOfEra - (dayOfEra / 1460) + (dayOfEra / 36524) - (dayOfEra / 146096)) / 365;
+		int64 dayOfYear = dayOfEra - ((yearOfEra * 365) + (yearOfEra / 4) - (yearOfEra / 100));
+		int64 monthIndex = ((5 * dayOfYear) + 2) / 153;
+		DATE date = {};
+		date.day = static_cast<int>(dayOfYear - (((153 * monthIndex) + 2) / 5) + 1);
+		date.month = static_cast<int>((monthIndex < 10) ? (monthIndex + 3) : (monthIndex - 9));
+		date.year = static_cast<int>(yearOfEra + (era * 400) + ((date.month <= 2) ? 1 : 0));
+		return date;
+	}
+
 	void WriteBigEndian(uint8* dst, uint32 value)
 	{
 		dst[0] = static_cast<uint8>(value >> 24);
@@ -696,34 +733,38 @@ void CCdvdDrive::ExecuteSCommand(uint8 command)
 
 void CCdvdDrive::ReadClock()
 {
-	auto now = std::chrono::sys_seconds(std::chrono::seconds(m_hostClock() + m_clockOffset + CLOCK_UTC_OFFSET));
-	auto day = std::chrono::floor<std::chrono::days>(now);
-	auto date = std::chrono::year_month_day(day);
-	auto time = std::chrono::hh_mm_ss(now - day);
+	int64 now = m_hostClock() + m_clockOffset + CLOCK_UTC_OFFSET;
+	//Before 1970 only if the host's clock is wrong
+	now = std::max<int64>(now, 0);
+	auto date = DaysToDate(now / SECONDS_PER_DAY);
+	auto time = static_cast<int>(now % SECONDS_PER_DAY);
 	auto results = m_state.sResults;
-	results[1] = ToBcd(static_cast<int>(time.seconds().count()));
-	results[2] = ToBcd(static_cast<int>(time.minutes().count()));
-	results[3] = ToBcd(static_cast<int>(time.hours().count()));
-	results[5] = ToBcd(static_cast<int>(static_cast<unsigned int>(date.day())));
-	results[6] = ToBcd(static_cast<int>(static_cast<unsigned int>(date.month())));
-	results[7] = ToBcd(static_cast<int>(date.year()) % 100);
+	results[1] = ToBcd(time % 60);
+	results[2] = ToBcd((time / 60) % 60);
+	results[3] = ToBcd(time / (60 * 60));
+	results[5] = ToBcd(date.day);
+	results[6] = ToBcd(date.month);
+	results[7] = ToBcd(date.year % 100);
 }
 
 bool CCdvdDrive::WriteClock()
 {
 	//In the order ReadClock gives them, from the seconds on. The console's
 	//menu also sets the month's top bit.
-	int second = 0, minute = 0, hour = 0, day = 0, month = 0, year = 0;
+	int second = 0, minute = 0, hour = 0;
+	DATE date = {};
 	auto params = m_state.sParams;
 	if(m_state.sParamCount < 7) return false;
 	if(!FromBcd(params[0], second) || !FromBcd(params[1], minute) || !FromBcd(params[2], hour) ||
-	   !FromBcd(params[4], day) || !FromBcd(params[5] & 0x7F, month) || !FromBcd(params[6], year)) return false;
-	if((second > 59) || (minute > 59) || (hour > 23)) return false;
-	auto date = std::chrono::year_month_day(std::chrono::year(2000 + year), std::chrono::month(month), std::chrono::day(day));
-	if(!date.ok()) return false;
+	   !FromBcd(params[4], date.day) || !FromBcd(params[5] & 0x7F, date.month) || !FromBcd(params[6], date.year)) return false;
+	date.year += 2000;
+	if((second > 59) || (minute > 59) || (hour > 23) || (date.month < 1) || (date.month > 12)) return false;
+	//Days that don't exist come back as another month's
+	auto days = DateToDays(date);
+	auto sameDate = DaysToDate(days);
+	if((sameDate.day != date.day) || (sameDate.month != date.month)) return false;
 
-	auto days = std::chrono::sys_days(date).time_since_epoch().count();
-	int64 clock = (static_cast<int64>(days) * 24 * 60 * 60) + (hour * 60 * 60) + (minute * 60) + second;
+	int64 clock = (days * SECONDS_PER_DAY) + (hour * 60 * 60) + (minute * 60) + second;
 	int64 offset = clock - CLOCK_UTC_OFFSET - m_hostClock();
 	//Programs also write back what they read, a moment later
 	if(std::abs(offset - m_clockOffset) <= CLOCK_TOLERANCE) return true;

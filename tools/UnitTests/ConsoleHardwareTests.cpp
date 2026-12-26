@@ -429,6 +429,33 @@ TEST_CASE("Console hardware: the clock can be set")
 	drive.Reset();
 	CHECK(read()[7] == 0x28);
 
+	//Every day of the century, there and back
+	auto toBcd = [](int value) { return static_cast<uint8>(((value / 10) << 4) | (value % 10)); };
+	const int monthDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+	int64 firstDay = hostClock;
+	int64 dayCount = 0, wrongDays = 0;
+	write({0, 0, 0, 0, 0x01, 0x01, 0x00});
+	for(int year = 0; year < 100; year++)
+	{
+		for(int month = 1; month <= 12; month++)
+		{
+			int days = monthDays[month - 1] + (((month == 2) && ((year % 4) == 0)) ? 1 : 0);
+			for(int day = 1; day <= days; day++)
+			{
+				Bytes date = {0, 0, 0, 0, toBcd(day), toBcd(month), toBcd(year)};
+				Bytes expected = date;
+				expected.insert(expected.begin(), 0);
+				hostClock = firstDay + (dayCount * 24 * 60 * 60);
+				if((read() != expected) || (write(date) != 0)) wrongDays++;
+				dayCount++;
+			}
+		}
+	}
+	CHECK(dayCount == 36525);
+	CHECK(wrongDays == 0);
+	hostClock = firstDay;
+	CHECK(write({0x01, 0, 0, 0, 0x29, 0x02, 0x28}) == 0);
+
 	//Not times: refused, and nothing changes
 	for(const auto& params : {Bytes{0x60, 0, 0, 0, 1, 1, 0}, Bytes{0, 0, 0x24, 0, 1, 1, 0}, Bytes{0, 0, 0, 0, 0x30, 2, 0x28},
 	                          Bytes{0, 0, 0, 0, 1, 0x13, 0}, Bytes{0x0A, 0, 0, 0, 1, 1, 0}, Bytes{0, 0, 0, 0, 0, 0, 0}, Bytes{0, 0}})
