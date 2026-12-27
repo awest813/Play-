@@ -257,9 +257,7 @@ uint32 CFileIoHandler2200::InvokeRemove(uint32* args, uint32 argsSize, uint32* r
 {
 	assert(retSize == 4);
 	auto command = reinterpret_cast<CCODECOMMAND*>(args);
-	auto result = 0;
-
-	CLog::GetInstance().Print(LOG_NAME, "Remove('%s');\r\n", command->path);
+	auto result = m_ioman->Remove(command->path);
 
 	PrepareGenericReply(ram, command->header, COMMANDID_REMOVE, result);
 	SendSifReply();
@@ -281,9 +279,7 @@ uint32 CFileIoHandler2200::InvokeRmdir(uint32* args, uint32 argsSize, uint32* re
 {
 	assert(retSize == 4);
 	auto command = reinterpret_cast<CCODECOMMAND*>(args);
-	auto result = 0;
-
-	CLog::GetInstance().Print(LOG_NAME, "Rmdir('%s');\r\n", command->path);
+	auto result = m_ioman->Rmdir(command->path);
 
 	PrepareGenericReply(ram, command->header, COMMANDID_RMDIR, result);
 	SendSifReply();

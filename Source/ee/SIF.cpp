@@ -640,6 +640,10 @@ void CSIF::Cmd_GetOtherData(const SIFCMDHEADER* hdr)
 
 	uint32 dstPtr = otherData->dstPtr & (PS2::EE_RAM_SIZE - 1);
 	uint32 srcPtr = otherData->srcPtr & (PS2::IOP_RAM_SIZE - 1);
+	if(m_readAddressHandler)
+	{
+		srcPtr = m_readAddressHandler(srcPtr);
+	}
 
 	memcpy(m_eeRam + dstPtr, m_iopRam + srcPtr, otherData->size);
 	NotifyEeRamWrite(dstPtr, otherData->size);
@@ -687,6 +691,11 @@ void CSIF::SendCallReply(uint32 serverId, const void* returnData)
 void CSIF::SetModuleResetHandler(const ModuleResetHandler& moduleResetHandler)
 {
 	m_moduleResetHandler = moduleResetHandler;
+}
+
+void CSIF::SetReadAddressHandler(const ReadAddressHandler& readAddressHandler)
+{
+	m_readAddressHandler = readAddressHandler;
 }
 
 void CSIF::SetCustomCommandHandler(const CustomCommandHandler& customCommandHandler)

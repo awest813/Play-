@@ -62,6 +62,9 @@
 #define BIOS_CURRENT_TIME_BASE (CIopBios::CONTROL_BLOCK_START + 0x0010)
 #define BIOS_MODULESTARTREQUEST_HEAD_BASE (CIopBios::CONTROL_BLOCK_START + 0x0018)
 #define BIOS_MODULESTARTREQUEST_FREE_BASE (CIopBios::CONTROL_BLOCK_START + 0x0020)
+//0 until a program looks at the module list, see IopBios_ModuleList.cpp
+#define BIOS_MODULELIST_BASE (CIopBios::CONTROL_BLOCK_START + 0x0028)
+#define BIOS_LASTLIBRARY_BASE (CIopBios::CONTROL_BLOCK_START + 0x0030)
 #define BIOS_HANDLERS_BASE (CIopBios::CONTROL_BLOCK_START + 0x0100)
 #define BIOS_HANDLERS_END (BIOS_HANDLERS_BASE + 0x100 - 1)
 #define BIOS_MESSAGEBOX_BASE (BIOS_HANDLERS_END + 1)
@@ -105,5 +108,11 @@
 #define ALARM_INFO_SIZE 0x20
 
 #define MODULE_ID_CDVD_EE_DRIVER 0x70000000
+
+//Most that LOADFILE replies with to a call
+#define LOADFILE_REPLY_MAX 0x200
+
+//In T1 of a thread that waits for a module to start, when T0 is where to write its result
+#define MODULE_RESULT_MARKER 0x4D524553
 
 constexpr uint32 g_invalidObjectId = ~0U;

@@ -21,6 +21,7 @@ namespace Iop
 		void GetOtherData(uint32, uint32, uint32) override;
 		void SetModuleResetHandler(const ModuleResetHandler&) override;
 		void SetCustomCommandHandler(const CustomCommandHandler&) override;
+		void SetReadAddressHandler(const ReadAddressHandler&) override;
 		void ExecuteSifDma(uint32, uint32) override;
 		void NotifyEeRamWrite(uint32, uint32) override;
 

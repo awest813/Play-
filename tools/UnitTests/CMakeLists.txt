@@ -51,7 +51,9 @@ add_executable(PlayUnitTests
 	GifTests.cpp
 	GsPixelFormatsTests.cpp
 	GsTextureCacheTests.cpp
+	IomanTests.cpp
 	IopKernelTests.cpp
+	IopModuleListTests.cpp
 	IopStorageTests.cpp
 	IpuTests.cpp
 	TimerDeadlineTests.cpp

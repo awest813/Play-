@@ -46,3 +46,7 @@ void CSifManNull::SetCustomCommandHandler(const CustomCommandHandler&)
 void CSifManNull::ExecuteSifDma(uint32, uint32)
 {
 }
+
+void CSifManNull::SetReadAddressHandler(const ReadAddressHandler&)
+{
+}

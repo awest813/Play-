@@ -53,6 +53,8 @@ void CIopBios::Reset(uint32 ramSize, const Iop::SifManPtr& sifMan)
 	//0xBE00000 = Stupid constant to make FFX PSF happy
 	CurrentTime() = 0xBE00000;
 	ThreadLinkHead() = 0;
+	ModuleListPtr() = 0;
+	LastLibraryPtr() = 0;
 	m_currentThreadId = -1;
 
 	m_cpu.m_State.nCOP0[CCOP_SCU::STATUS] |= CMIPS::STATUS_IE;
@@ -205,6 +207,7 @@ void CIopBios::Reset(uint32 ramSize, const Iop::SifManPtr& sifMan)
 	}
 
 	m_sifMan->PrepareModuleData(m_ram, *m_sysmem);
+	m_sifMan->SetReadAddressHandler([this](uint32 address) { return TranslateEeReadAddress(address); });
 
 	InitializeModuleStarter();
 

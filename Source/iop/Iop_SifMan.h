@@ -15,6 +15,7 @@ namespace Iop
 
 		typedef std::function<void(const std::string&)> ModuleResetHandler;
 		typedef std::function<void(uint32)> CustomCommandHandler;
+		typedef std::function<uint32(uint32)> ReadAddressHandler;
 
 		CSifMan() = default;
 		virtual ~CSifMan() = default;
@@ -36,6 +37,8 @@ namespace Iop
 		virtual void GetOtherData(uint32, uint32, uint32) = 0;
 		virtual void SetModuleResetHandler(const ModuleResetHandler&) = 0;
 		virtual void SetCustomCommandHandler(const CustomCommandHandler&) = 0;
+		//Gives the address to read when the EE asks for IOP memory
+		virtual void SetReadAddressHandler(const ReadAddressHandler&) = 0;
 		virtual void ExecuteSifDma(uint32, uint32) = 0;
 		//Modules that write to EE RAM directly report it here
 		virtual void NotifyEeRamWrite(uint32, uint32)

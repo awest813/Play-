@@ -100,3 +100,8 @@ uint8* CSifManPs2::GetEeRam() const
 {
 	return m_eeRam;
 }
+
+void CSifManPs2::SetReadAddressHandler(const ReadAddressHandler& readAddressHandler)
+{
+	m_sif.SetReadAddressHandler(readAddressHandler);
+}

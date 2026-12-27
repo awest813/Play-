@@ -177,7 +177,8 @@ void CIopBios::FinishModuleStart()
 	uint32 moduleId = m_cpu.m_State.nGPR[CMIPS::S0].nV0;
 	uint32 stopRequest = m_cpu.m_State.nGPR[CMIPS::S1].nV0;
 	int32 requesterThreadId = static_cast<int32>(m_cpu.m_State.nGPR[CMIPS::S2].nV0);
-	auto moduleResidentState = static_cast<MODULE_RESIDENT_STATE>(m_cpu.m_State.nGPR[CMIPS::A0].nV0 & 0x3);
+	uint32 moduleResult = m_cpu.m_State.nGPR[CMIPS::A0].nV0;
+	auto moduleResidentState = static_cast<MODULE_RESIDENT_STATE>(moduleResult & 0x3);
 
 	{
 		auto loadedModule = m_loadedModules[moduleId];
@@ -215,10 +216,22 @@ void CIopBios::FinishModuleStart()
 	{
 		//If requesterthreadId is -1, we assume that it came from LOADCORE SIF module
 		//We need to notify the EE that the load request is over
-		m_sifMan->SendCallReply(Iop::CLoadcore::MODULE_ID, nullptr);
+		//The id and the function's result. Calls have room for one or both.
+		uint32 reply[LOADFILE_REPLY_MAX / sizeof(uint32)] = {moduleId, moduleResult};
+		m_sifMan->SendCallReply(Iop::CLoadcore::MODULE_ID, reply);
 	}
 	else
 	{
+		//StartModule and the like leave where to write the result there
+		auto requesterThread = GetThread(requesterThreadId);
+		if(requesterThread && (requesterThread->context.gpr[CMIPS::T1] == MODULE_RESULT_MARKER))
+		{
+			uint32 resultPtr = requesterThread->context.gpr[CMIPS::T0];
+			if((resultPtr != 0) && ((resultPtr & 0x03) == 0) && (resultPtr <= (m_ramSize - 4)))
+			{
+				*reinterpret_cast<uint32*>(m_ram + resultPtr) = moduleResult;
+			}
+		}
 		WakeupThread(requesterThreadId, false);
 	}
 
@@ -327,6 +340,25 @@ int32 CIopBios::LoadModule(CELF32& elf, const char* path, uint32 loadAddress, bo
 		memset(m_ram + moduleRange.first + bssSectPos, 0, bssSectSize);
 	}
 
+	//Tools of today leave the name out of the section: what it points to is in the module, as on a console
+	if(iopMod && (iopMod->module != 0) && (iopMod->module != ~0U) && (iopModInfo.moduleName[0] == 0))
+	{
+		uint32 infoPtr = moduleRange.first + iopMod->module;
+		if(((infoPtr & 3) == 0) && (infoPtr >= moduleRange.first) && (infoPtr < moduleRange.second) && ((moduleRange.second - infoPtr) >= 8))
+		{
+			uint32 namePtr = *reinterpret_cast<const uint32*>(m_ram + infoPtr);
+			if((namePtr >= moduleRange.first) && (namePtr < moduleRange.second))
+			{
+				auto name = reinterpret_cast<const char*>(m_ram + namePtr);
+				size_t nameLength = strnlen(name, std::min<size_t>(moduleRange.second - namePtr, LOADEDMODULE::MAX_NAME_SIZE - 1));
+				if(nameLength != 0)
+				{
+					moduleName = std::string(name, nameLength);
+				}
+			}
+		}
+	}
+
 	//Fill in module info
 	strncpy(loadedModule->name, moduleName.c_str(), LOADEDMODULE::MAX_NAME_SIZE);
 	loadedModule->version = iopMod ? iopMod->moduleVersion : 0;
@@ -392,6 +424,8 @@ int32 CIopBios::UnloadModule(uint32 loadedModuleId)
 	}
 #endif
 
+	UnlinkLibraries(loadedModule->start, loadedModule->end);
+
 	if(loadedModule->ownsMemory)
 	{
 		if(m_sysmem->FreeMemory(loadedModule->start) != 0)
@@ -444,6 +478,14 @@ int32 CIopBios::StopModule(MODULESTARTREQUEST_SOURCE requestSource, uint32 loade
 	}
 	RequestModuleStart(requestSource, true, loadedModuleId, "other", nullptr, 0);
 	return loadedModuleId;
+}
+
+//For the current thread's next call to StartModule or StopModule.
+//The registers are free: functions don't preserve them.
+void CIopBios::SetModuleResultPtr(uint32 resultPtr)
+{
+	m_cpu.m_State.nGPR[CMIPS::T0].nV0 = resultPtr;
+	m_cpu.m_State.nGPR[CMIPS::T1].nV0 = MODULE_RESULT_MARKER;
 }
 
 bool CIopBios::CanStopModule(uint32 loadedModuleId) const

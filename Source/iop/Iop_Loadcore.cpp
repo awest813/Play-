@@ -155,8 +155,7 @@ void CLoadcore::SetLoadExecutableHandler(const LoadExecutableHandler& loadExecut
 uint32 CLoadcore::GetLibraryEntryTable()
 {
 	CLog::GetInstance().Print(LOG_NAME, FUNCTION_GETLIBRARYENTRYTABLE "();\r\n");
-	CLog::GetInstance().Warn(LOG_NAME, FUNCTION_GETLIBRARYENTRYTABLE " is not implemented.\r\n");
-	return 0;
+	return m_bios.UpdateModuleList(false);
 }
 
 uint32 CLoadcore::RegisterLibraryEntries(uint32 exportTablePtr)
@@ -169,6 +168,7 @@ uint32 CLoadcore::RegisterLibraryEntries(uint32 exportTablePtr)
 	{
 		CLog::GetInstance().Warn(LOG_NAME, "Failed to register library '%s'.\r\n", module->GetId().c_str());
 	}
+	m_bios.LinkLibrary(exportTablePtr);
 	return 0;
 }
 
@@ -182,6 +182,7 @@ int32 CLoadcore::ReleaseLibraryEntries(uint32 exportTablePtr)
 	{
 		CLog::GetInstance().Warn(LOG_NAME, "Failed to release library '%s'.\r\n", moduleName.c_str());
 	}
+	m_bios.UnlinkLibraries(exportTablePtr, exportTablePtr + 1);
 	return 0;
 }
 
@@ -275,14 +276,8 @@ bool CLoadcore::LoadModuleFromMemory(uint32* args, uint32 argsSize, uint32* ret,
 	}
 	ret[0] = moduleId;
 	ret[1] = 0; //Result of module's start() function
-	if(m_bios.IsModuleHle(moduleId))
-	{
-		return true;
-	}
-	else
-	{
-		return false;
-	}
+	//No reply will come from a module that didn't load
+	return (moduleId < 0) || m_bios.IsModuleHle(moduleId);
 }
 
 bool CLoadcore::StopModule(uint32* args, uint32 argsSize, uint32* ret, uint32 retSize)

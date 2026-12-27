@@ -52,6 +52,7 @@ using namespace Iop;
 
 /** No such file or directory */
 #define ERROR_ENOENT 2
+#define ERROR_EEXIST 17
 
 //Ref: https://github.com/ps2homebrew/Open-PS2-Loader/blob/master/modules/iopcore/common/cdvdman.h
 #define DEVCTL_CDVD_READCLOCK 0x430C
@@ -225,8 +226,14 @@ std::string CIoman::GetFunctionName(unsigned int functionId) const
 	case 8:
 		return "seek";
 		break;
+	case 10:
+		return "remove";
+		break;
 	case 11:
 		return "mkdir";
+		break;
+	case 12:
+		return "rmdir";
 		break;
 	case 13:
 		return "dopen";
@@ -276,7 +283,13 @@ uint32 CIoman::Open(uint32 flags, const char* path)
 		return handle;
 	}
 
-	assert(!IsUserDeviceFileHandle(handle));
+	if(IsUserDeviceFileHandle(handle))
+	{
+		//Only a program on the IOP can call the device's functions
+		CLog::GetInstance().Warn(LOG_NAME, "%s: '%s' is on a device added by a module, which can't be opened from here.\r\n", __FUNCTION__, path);
+		ReleaseUserDeviceFile(handle);
+		return -1;
+	}
 	return handle;
 }
 
@@ -408,12 +421,51 @@ int32 CIoman::Mkdir(const char* path)
 			throw std::runtime_error("Device not found.");
 		}
 
-		deviceIterator->second->MakeDirectory(pathInfo.devicePath.c_str());
-		return 0;
+		return deviceIterator->second->MakeDirectory(pathInfo.devicePath.c_str()) ? 0 : -ERROR_EEXIST;
 	}
 	catch(const std::exception& except)
 	{
 		CLog::GetInstance().Warn(LOG_NAME, "%s: Error occured while trying to create directory : %s\r\n", __FUNCTION__, except.what());
+		return -1;
+	}
+}
+
+int32 CIoman::Remove(const char* path)
+{
+	CLog::GetInstance().Print(LOG_NAME, "Remove(path = '%s');\r\n", path);
+	try
+	{
+		auto pathInfo = SplitPath(path);
+		auto deviceIterator = m_devices.find(pathInfo.deviceName);
+		if(deviceIterator == m_devices.end())
+		{
+			throw std::runtime_error("Device not found.");
+		}
+		return deviceIterator->second->RemoveFile(pathInfo.devicePath.c_str()) ? 0 : -ERROR_ENOENT;
+	}
+	catch(const std::exception& except)
+	{
+		CLog::GetInstance().Warn(LOG_NAME, "%s: Error occured while trying to remove file '%s' : %s\r\n", __FUNCTION__, path, except.what());
+		return -1;
+	}
+}
+
+int32 CIoman::Rmdir(const char* path)
+{
+	CLog::GetInstance().Print(LOG_NAME, "Rmdir(path = '%s');\r\n", path);
+	try
+	{
+		auto pathInfo = SplitPath(path);
+		auto deviceIterator = m_devices.find(pathInfo.deviceName);
+		if(deviceIterator == m_devices.end())
+		{
+			throw std::runtime_error("Device not found.");
+		}
+		return deviceIterator->second->RemoveDirectory(pathInfo.devicePath.c_str()) ? 0 : -ERROR_ENOENT;
+	}
+	catch(const std::exception& except)
+	{
+		CLog::GetInstance().Warn(LOG_NAME, "%s: Error occured while trying to remove directory '%s' : %s\r\n", __FUNCTION__, path, except.what());
 		return -1;
 	}
 }
@@ -549,40 +601,56 @@ int32 CIoman::AddDrv(CMIPS& context)
 
 	auto device = reinterpret_cast<const Ioman::DEVICE*>(m_ram + devicePtr);
 	auto deviceName = device->namePtr ? reinterpret_cast<const char*>(m_ram + device->namePtr) : nullptr;
-	FRAMEWORK_MAYBE_UNUSED auto deviceDesc = device->descPtr ? reinterpret_cast<const char*>(m_ram + device->descPtr) : nullptr;
 	CLog::GetInstance().Print(LOG_NAME, "Requested registration of device '%s'.\r\n", deviceName);
 	if(!deviceName)
 	{
 		return -1;
 	}
 
-	//We only allow "cdfs" & "dev9x" for now
-	static std::set<std::string> allowedDevices = {"cdfs", "dev9x"};
-	if(allowedDevices.count(deviceName))
+	//Some devices get told that registration succeeded, but they aren't used:
+	//- The ones Play has itself, such as "host" (needed for proper FF10 PSF initialization)
+	//  or "hdd", which is registered as "hdd0".
+	//- "pfs", since Play mounts partitions itself (see Mount).
+	static const std::set<std::string> silentDevices = {"cdrom_stm", "host", "pfs"};
+	if(silentDevices.count(deviceName) || m_devices.count(deviceName) || m_devices.count(std::string(deviceName) + "0"))
 	{
-		m_userDevices.insert(std::make_pair(deviceName, devicePtr));
+		return 0;
+	}
+
+	m_userDevices[deviceName] = devicePtr;
+	auto ops = reinterpret_cast<const Ioman::DEVICEOPS*>(m_ram + device->opsPtr);
+	if(ops->initPtr != 0)
+	{
+		//Its result is AddDrv's
 		InvokeUserDeviceMethod(context, devicePtr, offsetof(Ioman::DEVICEOPS, initPtr), devicePtr);
-		return 0;
 	}
-
-	//We will report to some devices that registration succeeded, but we don't actually
-	//add it to our device list.
-	//"host" is needed for proper FF10 PSF initialization.
-	static std::set<std::string> silentDevices = {"cdrom_stm", "host"};
-	if(silentDevices.count(deviceName))
-	{
-		return 0;
-	}
-
-	//If we get here, we failed.
-	return -1;
+	return 0;
 }
 
 uint32 CIoman::DelDrv(uint32 drvNamePtr)
 {
 	CLog::GetInstance().Print(LOG_NAME, FUNCTION_DELDRV "(drvNamePtr = %s);\r\n",
 	                          PrintStringParameter(m_ram, drvNamePtr).c_str());
-	return -1;
+	if(drvNamePtr == 0) return -1;
+	auto deviceName = reinterpret_cast<const char*>(m_ram + drvNamePtr);
+	return (m_userDevices.erase(deviceName) != 0) ? 0 : -1;
+}
+
+//Consoles find a device by its name without the unit number that can follow, such as "mass0"
+bool CIoman::FindUserDevice(const std::string& name, uint32& devicePtr, uint32& unit) const
+{
+	auto userDeviceIterator = m_userDevices.find(name);
+	unit = 0;
+	if(userDeviceIterator == std::end(m_userDevices))
+	{
+		auto unitPosition = name.find_last_not_of("0123456789") + 1;
+		if((unitPosition == 0) || (unitPosition == name.size())) return false;
+		userDeviceIterator = m_userDevices.find(name.substr(0, unitPosition));
+		if(userDeviceIterator == std::end(m_userDevices)) return false;
+		unit = static_cast<uint32>(strtoul(name.c_str() + unitPosition, nullptr, 10));
+	}
+	devicePtr = userDeviceIterator->second;
+	return true;
 }
 
 int32 CIoman::Rename(const char* srcPath, const char* dstPath)
@@ -604,10 +672,11 @@ int32 CIoman::Rename(const char* srcPath, const char* dstPath)
 			throw std::runtime_error("Device not found.");
 		}
 		deviceIterator->second->Rename(srcPathInfo.devicePath.c_str(), dstPathInfo.devicePath.c_str());
+		result = 0;
 	}
 	catch(const std::exception& except)
 	{
-		CLog::GetInstance().Warn(LOG_NAME, "%s: Error occured while trying to rename file '%s' to '%s'\r\n",
+		CLog::GetInstance().Warn(LOG_NAME, "%s: Error occured while trying to rename file '%s' to '%s' : %s\r\n",
 		                         __FUNCTION__, srcPath, dstPath, except.what());
 	}
 	return result;
@@ -783,7 +852,8 @@ int32 CIoman::PreOpen(uint32 flags, const char* path)
 
 		auto pathInfo = SplitPath(path);
 		auto deviceIterator = m_devices.find(pathInfo.deviceName);
-		auto userDeviceIterator = m_userDevices.find(pathInfo.deviceName);
+		uint32 userDevicePtr = 0;
+		uint32 userDeviceUnit = 0;
 		if(deviceIterator != m_devices.end())
 		{
 			file.stream = deviceIterator->second->GetFile(flags, pathInfo.devicePath.c_str());
@@ -792,15 +862,15 @@ int32 CIoman::PreOpen(uint32 flags, const char* path)
 				throw FileNotFoundException();
 			}
 		}
-		else if(userDeviceIterator != m_userDevices.end())
+		else if(FindUserDevice(pathInfo.deviceName, userDevicePtr, userDeviceUnit))
 		{
 			auto sysmem = m_bios.GetSysmem();
 			file.descPtr = sysmem->AllocateMemory(sizeof(Ioman::DEVICEFILE), 0, 0);
 			assert(file.descPtr != 0);
 			auto desc = reinterpret_cast<Ioman::DEVICEFILE*>(m_ram + file.descPtr);
-			desc->devicePtr = userDeviceIterator->second;
+			desc->devicePtr = userDevicePtr;
 			desc->privateData = 0;
-			desc->unit = 0;
+			desc->unit = userDeviceUnit;
 			desc->mode = flags;
 		}
 		else
@@ -1097,9 +1167,17 @@ void CIoman::Invoke(CMIPS& context, unsigned int functionId)
 	case 8:
 		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(SeekVirtual(context));
 		break;
+	case 10:
+		context.m_State.nGPR[CMIPS::V0].nD0 = Remove(
+		    reinterpret_cast<const char*>(&m_ram[context.m_State.nGPR[CMIPS::A0].nV0]));
+		break;
 	case 11:
 		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(Mkdir(
 		    reinterpret_cast<char*>(&m_ram[context.m_State.nGPR[CMIPS::A0].nV[0]])));
+		break;
+	case 12:
+		context.m_State.nGPR[CMIPS::V0].nD0 = Rmdir(
+		    reinterpret_cast<const char*>(&m_ram[context.m_State.nGPR[CMIPS::A0].nV0]));
 		break;
 	case 13:
 		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(Dopen(

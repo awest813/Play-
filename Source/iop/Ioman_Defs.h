@@ -8,9 +8,12 @@ namespace Iop
 	{
 		enum STAT_MODE
 		{
-			// Directories have "group read" only permissions? This is required by PS2PSXe.
-			STAT_MODE_DIR = (0747 | (1 << 12)),  // File mode + Dir type (1)
-			STAT_MODE_FILE = (0777 | (2 << 12)), // File mode + File type (2)
+			//The type is in bits 12 to 15, but programs that use the first IOMAN and FILEIO (all
+			//that use ps2sdk's fio functions, such as PS2PSXe) look for it in bits 3 to 5: 0x20 for
+			//a directory and 0x10 for a file. Those are the group's permissions otherwise, which
+			//programs don't need.
+			STAT_MODE_DIR = (0747 | (1 << 12)),
+			STAT_MODE_FILE = (0727 | (2 << 12)),
 		};
 
 		struct STAT

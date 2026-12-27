@@ -493,6 +493,7 @@ set(COMMON_SRC_FILES
 	iop/IopBios_Debug.cpp
 	iop/IopBios_Interrupts.cpp
 	iop/IopBios_Memory.cpp
+	iop/IopBios_ModuleList.cpp
 	iop/IopBios_Modules.cpp
 	iop/IopBios_Private.h
 	iop/IopBios_Sync.cpp

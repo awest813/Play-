@@ -184,10 +184,18 @@ public:
 	int32 UnloadModule(uint32);
 	int32 StartModule(MODULESTARTREQUEST_SOURCE, uint32, const char*, const char*, uint32);
 	int32 StopModule(MODULESTARTREQUEST_SOURCE, uint32);
+	void SetModuleResultPtr(uint32);
 	bool CanStopModule(uint32) const;
 	bool IsModuleHle(uint32) const;
 	int32 SearchModuleByName(const char*) const;
 	int32 ReferModuleStatus(uint32, uint32);
+
+	//The lists of modules and libraries in IOP RAM (IopBios_ModuleList.cpp)
+	uint32 UpdateModuleList(bool);
+	void LinkLibrary(uint32);
+	void UnlinkLibraries(uint32, uint32);
+	uint32 TranslateEeReadAddress(uint32);
+
 	void ProcessModuleReset(const std::string&);
 
 	void SetDefaultImageVersion(uint32);
@@ -659,6 +667,11 @@ private:
 	uint64& CurrentTime() const;
 	uint32& ModuleStartRequestHead() const;
 	uint32& ModuleStartRequestFree() const;
+	uint32& ModuleListPtr() const;
+	uint32& LastLibraryPtr() const;
+
+	bool IsLoadedLibraryPtr(uint32) const;
+	void WriteSystemModules(uint32);
 
 	int32 LoadModule(CELF32&, const char*, uint32, bool);
 	uint32 LoadExecutable(CELF32&, ExecutableRange&, uint32);

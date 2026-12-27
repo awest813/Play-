@@ -58,6 +58,8 @@ namespace Iop
 		int32 ChStat(const char*, Ioman::STAT*, uint32);
 		uint32 DelDrv(uint32);
 		int32 Rename(const char*, const char*);
+		int32 Remove(const char*);
+		int32 Rmdir(const char*);
 		int32 Mount(const char*, const char*);
 		int32 Umount(const char*);
 		uint64 Seek64(uint32, int64, uint32);
@@ -71,6 +73,7 @@ namespace Iop
 		int32 WriteVirtual(CMIPS&);
 		int32 SeekVirtual(CMIPS&);
 		int32 AddDrv(CMIPS&);
+		bool FindUserDevice(const std::string&, uint32&, uint32&) const;
 		int32 DevCtlVirtual(CMIPS&);
 
 		//Called through BIOS syscalls by the thunks that run a user device's

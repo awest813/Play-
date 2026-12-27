@@ -18,6 +18,7 @@ namespace Iop
 				OPEN_FLAG_WRONLY = 0x00000002,
 				OPEN_FLAG_RDWR = 0x00000003,
 				OPEN_FLAG_ACCMODE = 0x00000003,
+				OPEN_FLAG_APPEND = 0x00000100,
 				OPEN_FLAG_CREAT = 0x00000200,
 				OPEN_FLAG_TRUNC = 0x00000400,
 				OPEN_FLAG_NOWAIT = 0x00008000, //This is probably only used by EE's FIO library
@@ -26,9 +27,19 @@ namespace Iop
 			virtual ~CDevice() = default;
 			virtual Framework::CStream* GetFile(uint32, const char*) = 0;
 			virtual DirectoryIteratorPtr GetDirectory(const char*) = 0;
-			virtual void MakeDirectory(const char*)
+			//Returns false if there's something by that name already
+			virtual bool MakeDirectory(const char*)
 			{
 				throw std::runtime_error("Directory creation not supported.");
+			}
+			//These return false if there's nothing by that name
+			virtual bool RemoveFile(const char*)
+			{
+				throw std::runtime_error("Removing files not supported.");
+			}
+			virtual bool RemoveDirectory(const char*)
+			{
+				throw std::runtime_error("Removing directories not supported.");
 			}
 			virtual std::shared_ptr<CDevice> Mount(const char*)
 			{
