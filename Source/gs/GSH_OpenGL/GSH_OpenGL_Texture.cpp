@@ -166,7 +166,7 @@ CGSH_OpenGL::TEXTURE_INFO CGSH_OpenGL::SearchTextureFramebuffer(const TEX0& tex0
 		framebuffer->m_lastUseFrame = m_frameNumber;
 		//Draws that get to lines it doesn't have make it grow (see GrowTextureFramebuffer)
 		m_textureFramebuffer = framebuffer;
-		CommitFramebufferDirtyPages(framebuffer, 0, std::min(tex0.GetHeight(), framebuffer->m_height));
+		CommitFramebufferDirtyPages(framebuffer, 0, std::min<uint32>(tex0.GetHeight(), framebuffer->m_height));
 		if(m_multisampleEnabled)
 		{
 			ResolveFramebufferMultisample(framebuffer, m_fbScale);

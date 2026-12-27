@@ -1080,14 +1080,14 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	auto depthbuffer = FindDepthbuffer(zbuf, frame);
 	if(!depthbuffer)
 	{
-		depthbuffer = std::make_shared<CDepthbuffer>(zbuf.GetBasePtr(), frame.GetWidth(), std::max(GetBufferHeight(lines), framebuffer->m_height),
+		depthbuffer = std::make_shared<CDepthbuffer>(zbuf.GetBasePtr(), frame.GetWidth(), std::max<uint32>(GetBufferHeight(lines), framebuffer->m_height),
 		                                             static_cast<uint32>(zbuf.nPsm), m_fbScale, m_multisampleEnabled);
 		m_depthbuffers.push_back(depthbuffer);
 		m_validGlState &= ~(GLSTATE_SCISSOR | GLSTATE_DEPTHMASK);
 	}
 
 	//Both need the same size
-	GrowFramebuffer(framebuffer, std::max(lines, depthbuffer->m_height));
+	GrowFramebuffer(framebuffer, std::max<uint32>(lines, depthbuffer->m_height));
 	GrowDepthbuffer(depthbuffer, framebuffer->m_height);
 	framebuffer->m_lastUseFrame = m_frameNumber;
 	depthbuffer->m_lastUseFrame = m_frameNumber;
@@ -2778,7 +2778,7 @@ uint32 CGSH_OpenGL::GetTextureLineCount(const TEX0& tex0, const CLAMP& clamp) co
 			if((clamp.nWMT == CLAMP_MODE_CLAMP) && (t < 0)) continue;
 			return texHeight;
 		}
-		maxT = std::max(maxT, t);
+		maxT = std::max<float>(maxT, t);
 	}
 	//One more is for filtering
 	return std::min<uint32>(static_cast<uint32>(std::ceil(maxT * static_cast<float>(texHeight))) + 1, texHeight);
