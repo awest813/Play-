@@ -67,6 +67,8 @@ jobs:
       run: |
         cd js/play_browser
         npx playwright-core install --with-deps firefox
+        sudo apt-get install -y pulseaudio
+        pulseaudio --start --exit-idle-time=-1 --load=module-null-sink
         LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a node e2e/run.js web_firefox.png 2 firefox
     - name: Upload the Page's Picture
       if: ${{ !cancelled() }}

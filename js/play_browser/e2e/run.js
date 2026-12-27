@@ -21,6 +21,8 @@ const LAUNCH_OPTIONS = {
     },
     // Without a screen it has no WebGL2 on a computer without a GPU, so it needs
     // one there: xvfb-run -a node e2e/run.js shot.png 2 firefox
+    // Without a sound device it doesn't start the sound: PulseAudio's null sink
+    // is enough of one.
     firefox: {
         headless: false,
         firefoxUserPrefs: {
@@ -178,6 +180,11 @@ async function checkSound(page) {
         const [writePosition, readPosition, underruns] = new Int32Array(options.memory, options.ringAddress, 3);
         return { state: context.state, writePosition, readPosition, underruns, time: context.currentTime };
     });
+    // Browsers can wait for a click, as the page then says
+    if((await readSound()).state === "suspended") {
+        await page.locator("canvas").click();
+        await page.waitForFunction(() => window.sound.context.state === "running", null, { timeout: 10000 }).catch(() => {});
+    }
     const before = await readSound();
     check(before.state === "running", `the sound is ${before.state}`);
     await page.evaluate(() => {
