@@ -267,6 +267,26 @@ CFloat4Rvalue Nuanceur::Clamp(const CFloat4Value& value, const CFloat4Value& min
 	return temp;
 }
 
+CFloat2Rvalue Nuanceur::Floor(const CFloat2Value& value)
+{
+	CHECK_ISOPERANDVALID(value);
+	auto owner = value.symbol.owner;
+	auto temp = CFloat2Rvalue(owner->CreateTemporary());
+	owner->InsertStatement(
+	    CShaderBuilder::STATEMENT(CShaderBuilder::STATEMENT_OP_FLOOR, temp, value));
+	return temp;
+}
+
+CFloat4Rvalue Nuanceur::Floor(const CFloat4Value& value)
+{
+	CHECK_ISOPERANDVALID(value);
+	auto owner = value.symbol.owner;
+	auto temp = CFloat4Rvalue(owner->CreateTemporary());
+	owner->InsertStatement(
+	    CShaderBuilder::STATEMENT(CShaderBuilder::STATEMENT_OP_FLOOR, temp, value));
+	return temp;
+}
+
 CFloat2Rvalue Nuanceur::Fract(const CFloat2Value& value)
 {
 	CHECK_ISOPERANDVALID(value);

@@ -1096,6 +1096,7 @@ void CGSH_Vulkan::SetRenderingContext(uint64 primReg)
 	pipelineCaps.hasAlphaBlending = prim.nAlpha && m_alphaBlendingEnabled;
 	pipelineCaps.colClamp = colClamp;
 	pipelineCaps.fba = fba;
+	pipelineCaps.hasDithering = ((m_nReg[GS_REG_DTHE] & 1) != 0) && ((frame.nPsm == PSMCT16) || (frame.nPsm == PSMCT16S));
 	pipelineCaps.hasDstAlphaTest = test.nDestAlphaEnabled;
 	pipelineCaps.dstAlphaTestRef = test.nDestAlphaMode;
 	pipelineCaps.writeDepth = (zbuf.nMask == 0) && (test.nDepthEnabled != 0); //Depth test disabled -> no writes to depth buffer
@@ -1325,6 +1326,10 @@ void CGSH_Vulkan::SetRenderingContext(uint64 primReg)
 		                              static_cast<float>(fogCol.nFCB) / 255.f); });
 	ForEachDraw([&](auto& draw) { draw.SetAlphaBlendingParams(alpha.nFix); });
 	ForEachDraw([&](auto& draw) { draw.SetAlphaTestParams(test.nAlphaRef); });
+	if(pipelineCaps.hasDithering)
+	{
+		ForEachDraw([&](auto& draw) { draw.SetDitherParams(m_nReg[GS_REG_DIMX]); });
+	}
 	ForEachDraw([&](auto& draw) { draw.SetScissor(scissor.scax0, scissor.scay0,
 		                                          scissor.scax1 - scissor.scax0 + 1,
 		                                          scissor.scay1 - scissor.scay0 + 1); });

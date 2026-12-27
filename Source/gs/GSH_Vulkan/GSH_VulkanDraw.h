@@ -25,7 +25,7 @@ namespace GSH_Vulkan
 
 		//Identifies what PIPELINE_CAPS's bits mean, for keys kept on disk
 		//(CPipelineDiskCache): change it whenever the fields below change.
-		static constexpr uint32 PIPELINE_CAPS_VERSION = 1;
+		static constexpr uint32 PIPELINE_CAPS_VERSION = 2;
 
 		enum PIPELINE_PRIMITIVE_TYPE
 		{
@@ -74,6 +74,8 @@ namespace GSH_Vulkan
 			uint32 clutFormat : 6;
 			uint32 framebufferFormat : 6;
 			uint32 depthbufferFormat : 6;
+
+			uint32 hasDithering : 1;
 		};
 		static_assert(sizeof(PIPELINE_CAPS) <= sizeof(PipelineCapsInt), "PIPELINE_CAPS too big for PipelineCapsInt");
 
@@ -101,6 +103,7 @@ namespace GSH_Vulkan
 		void SetTextureClampParams(uint32, uint32, uint32, uint32);
 		void SetFogParams(float, float, float);
 		void SetAlphaBlendingParams(uint32);
+		void SetDitherParams(uint64);
 		void SetAlphaTestParams(uint32);
 		virtual void SetScissor(uint32, uint32, uint32, uint32);
 		void SetMemoryCopyParams(uint32, uint32);
@@ -213,6 +216,10 @@ namespace GSH_Vulkan
 
 			//fogColor
 			float fogColor[4];
+
+			//ditherParams
+			uint32 ditherMatrix[2] = {0, 0};
+			uint32 ditherParamsReserved[2] = {0, 0};
 		};
 		static_assert(sizeof(DRAW_PIPELINE_PUSHCONSTANTS) <= 128, "Push constants size can't exceed 128 bytes.");
 
@@ -278,7 +285,8 @@ namespace GSH_Vulkan
 		//Alpha blending, color clamping, alpha correction (FBA) and keeping the
 		//frame buffer's alpha when the alpha test only lets RGB through
 		static void Blend(Nuanceur::CShaderBuilder&, const PIPELINE_CAPS&, Nuanceur::CInt4Value srcIColor, Nuanceur::CInt4Value dstIColor,
-		                  Nuanceur::CIntValue alphaFix, Nuanceur::CBoolValue writeAlpha, Nuanceur::CInt4Lvalue& finalIColor);
+		                  Nuanceur::CIntValue alphaFix, Nuanceur::CInt4Value ditherParams, Nuanceur::CInt2Value screenPos,
+		                  Nuanceur::CBoolValue writeAlpha, Nuanceur::CInt4Lvalue& finalIColor);
 
 		static std::vector<VkVertexInputAttributeDescription> GetVertexAttributes();
 		static VkPrimitiveTopology GetPrimitiveTopology(const PIPELINE_CAPS&);

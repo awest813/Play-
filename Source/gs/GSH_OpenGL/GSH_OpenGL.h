@@ -400,7 +400,7 @@ private:
 	uint32 GetTextureLineCount(const TEX0&, const CLAMP&) const;
 	void TrimBuffers();
 	void WriteBackFramebuffers();
-	void WriteBackFramebuffer(const FramebufferPtr&);
+	void WriteBackFramebuffer(const FramebufferPtr&, uint32 minY = 0, uint32 maxY = UINT32_MAX);
 	void LimitScale(uint32 width);
 
 	void DumpTexture(unsigned int, unsigned int, uint32);

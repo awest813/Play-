@@ -1181,6 +1181,7 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 		auto texParams2 = CInt4Lvalue(b.CreateUniformInt4("texParams2", Nuanceur::UNIFORM_UNIT_PUSHCONSTANT));
 		auto alphaFbParams = CInt4Lvalue(b.CreateUniformInt4("alphaFbParams", Nuanceur::UNIFORM_UNIT_PUSHCONSTANT));
 		auto fogColor = CFloat4Lvalue(b.CreateUniformFloat4("fogColor", Nuanceur::UNIFORM_UNIT_PUSHCONSTANT));
+		auto ditherParams = CInt4Lvalue(b.CreateUniformInt4("ditherParams", Nuanceur::UNIFORM_UNIT_PUSHCONSTANT));
 
 		auto fbBufAddress = fbDepthParams->x();
 		auto fbBufWidth = fbDepthParams->y();
@@ -1243,7 +1244,7 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 		}
 
 		auto srcIColor = CInt4Lvalue(b.CreateVariableInt("srcIColor"));
-		srcIColor = ToInt(textureColor->xyzw() * NewFloat4(b, 255.f, 255.f, 255.f, 255.f));
+		srcIColor = CDrawUtils::ToIntColor(b, textureColor);
 
 		CDrawUtils::AlphaTest(b, caps.alphaTestFunction, caps.alphaTestFailAction, srcIColor, alphaRef,
 		                      writeColor, writeDepth, writeAlpha);
@@ -1303,7 +1304,7 @@ Framework::Vulkan::CShaderModule CDrawMobile::CreateDrawFragmentShader(const PIP
 		}
 
 		DepthTest(b, caps, srcDepth, dstDepth, writeColor, writeDepth);
-		Blend(b, caps, srcIColor, dstIColor, alphaFix, writeAlpha, finalIColor);
+		Blend(b, caps, srcIColor, dstIColor, alphaFix, ditherParams, screenPos, writeAlpha, finalIColor);
 
 		switch(caps.framebufferFormat)
 		{

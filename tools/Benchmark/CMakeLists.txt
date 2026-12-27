@@ -60,6 +60,18 @@ if(Vulkan_FOUND AND NOT EMSCRIPTEN)
 			${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_readback.elf
 	)
 	set_tests_properties(VulkanReadback VulkanReadbackBasic PROPERTIES SKIP_RETURN_CODE 77)
+
+	# Texture edges, 16 bit readbacks, the texture function's product and
+	# dithering, on both draw paths: the programs exit early on a wrong pixel.
+	foreach(CHECK_NAME gs_edges gs_exact)
+		foreach(BASIC_FEATURES false true)
+			add_test(NAME Vulkan_${CHECK_NAME}_basicfeatures_${BASIC_FEATURES}
+				COMMAND playbench --gs vulkan --setting renderer.vulkan.basicfeatures=${BASIC_FEATURES} --warmup 0 --frames 10 --timeout 120
+					${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/${CHECK_NAME}.elf
+			)
+			set_tests_properties(Vulkan_${CHECK_NAME}_basicfeatures_${BASIC_FEATURES} PROPERTIES SKIP_RETURN_CODE 77)
+		endforeach()
+	endforeach()
 endif()
 
 # The OpenGL renderer, off screen (--gs opengl), through EGL without a
@@ -76,6 +88,11 @@ if(TARGET_PLATFORM_UNIX AND NOT EMSCRIPTEN)
 		target_sources(playbench PRIVATE GSH_OpenGLOffscreen.cpp GSH_OpenGLOffscreen.h)
 		target_link_libraries(playbench gsh_opengl PlayCore ${CMAKE_DL_LIBS})
 		target_compile_definitions(playbench PRIVATE HAS_GSH_OPENGL=1)
+		add_test(NAME OpenGL_gs_edges
+			COMMAND playbench --gs opengl --warmup 0 --frames 10 --timeout 120
+				${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_edges.elf
+		)
+		set_tests_properties(OpenGL_gs_edges PROPERTIES SKIP_RETURN_CODE 77)
 	endif()
 endif()
 

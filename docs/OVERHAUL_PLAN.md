@@ -265,6 +265,7 @@ The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in:
 - **Memory:** `docs/PERFORMANCE.md` has the numbers: about half or less of what it was, and about 30% less for the web page. OpenGL's buffers have the size that's used, within a budget.
 - **Loading:** compressed discs are read ahead on a thread of their own, as are all discs on the web.
 - **Not done:** mipmaps on OpenGL. iOS still has OpenAL.
+- **Two PS2 ports as test programs:** Quake II and Doom 3 BFG, by glampert. `docs/ACCURACY.md` lists what they found and what's left.
 
 ---
 

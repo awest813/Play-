@@ -1363,8 +1363,8 @@ void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, u
 		m_renderState.texture0MinFilter = GL_LINEAR;
 	}
 
-	unsigned int clampMin[2] = {0, 0};
-	unsigned int clampMax[2] = {0, 0};
+	float clampMin[2] = {0, 0};
+	float clampMax[2] = {0, 0};
 	float textureScaleRatio[2] = {texInfo.scaleRatioX, texInfo.scaleRatioY};
 	m_renderState.texture0WrapS = g_nativeClampModes[clamp.nWMS];
 	m_renderState.texture0WrapT = g_nativeClampModes[clamp.nWMT];
@@ -1376,31 +1376,31 @@ void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, u
 		clampMode[0] = g_shaderClampModes[clamp.nWMS];
 		clampMode[1] = g_shaderClampModes[clamp.nWMT];
 
-		clampMin[0] = clamp.GetMinU();
-		clampMin[1] = clamp.GetMinV();
+		const uint32 regionMin[2] = {clamp.GetMinU(), clamp.GetMinV()};
+		const uint32 regionMax[2] = {clamp.GetMaxU(), clamp.GetMaxV()};
 
-		clampMax[0] = clamp.GetMaxU();
-		clampMax[1] = clamp.GetMaxV();
-
+		//Coordinates stop at the centers of the first and last texels: filtering reaches past them otherwise
 		for(unsigned int i = 0; i < 2; i++)
 		{
 			if(clampMode[i] == TEXTURE_CLAMP_MODE_CLAMP)
 			{
 				uint32 size = (i == 0) ? tex0.GetWidth() : tex0.GetHeight();
-				clampMin[i] = 0;
-				clampMax[i] = static_cast<unsigned int>(static_cast<float>(size - 1) * textureScaleRatio[i]);
+				clampMin[i] = 0.5f * textureScaleRatio[i];
+				clampMax[i] = (static_cast<float>(size) - 0.5f) * textureScaleRatio[i];
 			}
 			else if(clampMode[i] == TEXTURE_CLAMP_MODE_REGION_REPEAT)
 			{
-				if(CanRegionRepeatClampModeSimplified(clampMin[i], clampMax[i]))
+				clampMin[i] = static_cast<float>(regionMin[i]);
+				clampMax[i] = static_cast<float>(regionMax[i]);
+				if(CanRegionRepeatClampModeSimplified(regionMin[i], regionMax[i]))
 				{
 					clampMin[i]++;
 				}
 			}
 			else if(clampMode[i] == TEXTURE_CLAMP_MODE_REGION_CLAMP)
 			{
-				clampMin[i] = static_cast<unsigned int>(static_cast<float>(clampMin[i]) * textureScaleRatio[i]);
-				clampMax[i] = static_cast<unsigned int>(static_cast<float>(clampMax[i]) * textureScaleRatio[i]);
+				clampMin[i] = (static_cast<float>(regionMin[i]) + 0.5f) * textureScaleRatio[i];
+				clampMax[i] = (static_cast<float>(regionMax[i]) + 0.5f) * textureScaleRatio[i];
 			}
 		}
 	}
@@ -1430,10 +1430,10 @@ void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, u
 	m_fragmentParams.textureSize[1] = static_cast<float>(tex0.GetHeight());
 	m_fragmentParams.texelSize[0] = 1.0f / static_cast<float>(tex0.GetWidth());
 	m_fragmentParams.texelSize[1] = 1.0f / static_cast<float>(tex0.GetHeight());
-	m_fragmentParams.clampMin[0] = static_cast<float>(clampMin[0]);
-	m_fragmentParams.clampMin[1] = static_cast<float>(clampMin[1]);
-	m_fragmentParams.clampMax[0] = static_cast<float>(clampMax[0]);
-	m_fragmentParams.clampMax[1] = static_cast<float>(clampMax[1]);
+	m_fragmentParams.clampMin[0] = clampMin[0];
+	m_fragmentParams.clampMin[1] = clampMin[1];
+	m_fragmentParams.clampMax[0] = clampMax[0];
+	m_fragmentParams.clampMax[1] = clampMax[1];
 	m_fragmentParams.texA0 = static_cast<float>(texA.nTA0) / 255.f;
 	m_fragmentParams.texA1 = static_cast<float>(texA.nTA1) / 255.f;
 	m_validGlState &= ~GLSTATE_FRAGMENT_PARAMS;
@@ -2256,50 +2256,44 @@ void CGSH_OpenGL::ProcessHostToLocalTransfer()
 
 void CGSH_OpenGL::ProcessLocalToHostTransfer()
 {
-	//This is constrained to work only with ps2autotest, will be unconstrained later
+	if(!Play::Settings::Get(Play::Settings::GS_RAM_READS_ENABLED)) return;
 
 	auto bltBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
 	auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
 	auto trxReg = make_convertible<TRXREG>(m_nReg[GS_REG_TRXREG]);
 
-	if(bltBuf.nSrcPsm != PSMCT32) return;
+	auto [transferBase, transferSize] = GsTransfer::GetSrcRange(bltBuf, trxReg, trxPos);
+	uint32 transferEnd = transferBase + transferSize;
 
-	uint32 transferAddress = bltBuf.GetSrcPtr();
-	if(transferAddress != 0) return;
-
-	if((trxReg.nRRW != 32) || (trxReg.nRRH != 32)) return;
-	if((trxPos.nSSAX != 0) || (trxPos.nSSAY != 0)) return;
-
-	auto framebufferIterator = std::find_if(m_framebuffers.begin(), m_framebuffers.end(),
-	                                        [](const FramebufferPtr& framebuffer) {
-		                                        return (framebuffer->m_psm == PSMCT32) && (framebuffer->m_basePtr == 0);
-	                                        });
-	if(framebufferIterator == std::end(m_framebuffers)) return;
-	const auto& framebuffer = (*framebufferIterator);
+	//What games draw is only in frame buffers: put what they're about to read in the GS' memory.
+	//The last one used is the one whose memory it is, where some overlap.
+	std::vector<FramebufferPtr> framebuffers;
+	for(const auto& framebuffer : m_framebuffers)
+	{
+		uint32 framebufferEnd = framebuffer->m_basePtr + framebuffer->m_cachedArea.GetSize();
+		if((framebuffer->m_basePtr < transferEnd) && (transferBase < framebufferEnd))
+		{
+			framebuffers.push_back(framebuffer);
+		}
+	}
+	if(framebuffers.empty()) return;
+	std::stable_sort(std::begin(framebuffers), std::end(framebuffers),
+	                 [](const auto& framebuffer1, const auto& framebuffer2) { return framebuffer1->m_lastUseFrame < framebuffer2->m_lastUseFrame; });
 
 	FlushVertexBuffer();
 	m_renderState.isValid = false;
 
-	auto pixels = new uint32[trxReg.nRRW * trxReg.nRRH];
-
-	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer->m_framebuffer);
-	glReadPixels(trxPos.nSSAX, trxPos.nSSAY, trxReg.nRRW, trxReg.nRRH, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-	CHECKGLERROR();
-
-	//Write back to RAM
+	for(const auto& framebuffer : framebuffers)
 	{
-		CGsPixelFormats::CPixelIndexorPSMCT32 indexor(m_pRAM, bltBuf.GetSrcPtr(), bltBuf.nSrcWidth);
-		for(uint32 y = trxPos.nSSAY; y < (trxPos.nSSAY + trxReg.nRRH); y++)
-		{
-			for(uint32 x = trxPos.nSSAX; x < (trxPos.nSSAX + trxReg.nRRH); x++)
-			{
-				uint32 pixel = pixels[x + (y * trxReg.nRRW)];
-				indexor.SetPixel(x, y, pixel);
-			}
-		}
+		//Only the rows of pages that are read
+		uint32 pageRowSize = framebuffer->m_cachedArea.GetAreaPageRect().width * CGsPixelFormats::PAGESIZE;
+		uint32 pageRowHeight = CGsPixelFormats::GetPsmPageSize(framebuffer->m_psm).second;
+		uint32 start = std::max<uint32>(transferBase, framebuffer->m_basePtr) - framebuffer->m_basePtr;
+		uint32 end = transferEnd - framebuffer->m_basePtr;
+		uint32 minY = (start / pageRowSize) * pageRowHeight;
+		uint32 maxY = ((end + pageRowSize - 1) / pageRowSize) * pageRowHeight;
+		WriteBackFramebuffer(framebuffer, minY, maxY);
 	}
-
-	delete[] pixels;
 }
 
 void CGSH_OpenGL::ProcessLocalToLocalTransfer()
@@ -2846,15 +2840,18 @@ void CGSH_OpenGL::WriteBackFramebuffers()
 	}
 }
 
-void CGSH_OpenGL::WriteBackFramebuffer(const FramebufferPtr& framebuffer)
+void CGSH_OpenGL::WriteBackFramebuffer(const FramebufferPtr& framebuffer, uint32 minY, uint32 maxY)
 {
+	maxY = std::min<uint32>(maxY, framebuffer->m_height);
+	if(minY >= maxY) return;
+
 	//The picture is only in the frame buffer: a game that draws with it again
 	//gets it back from the GS' memory, at the console's resolution
 	if(m_multisampleEnabled) ResolveFramebufferMultisample(framebuffer, m_fbScale);
 	auto copyTexture = Framework::OpenGl::CTexture::Create();
 	auto copyFramebuffer = Framework::OpenGl::CFramebuffer::Create();
 	uint32 width = framebuffer->m_width;
-	uint32 height = framebuffer->m_height;
+	uint32 height = maxY - minY;
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(GL_TEXTURE_2D, copyTexture);
 	glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
@@ -2862,7 +2859,7 @@ void CGSH_OpenGL::WriteBackFramebuffer(const FramebufferPtr& framebuffer)
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, copyTexture, 0);
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, m_multisampleEnabled ? framebuffer->m_resolveFramebuffer : framebuffer->m_framebuffer);
 	glDisable(GL_SCISSOR_TEST);
-	glBlitFramebuffer(0, 0, width * m_fbScale, height * m_fbScale, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	glBlitFramebuffer(0, minY * m_fbScale, width * m_fbScale, maxY * m_fbScale, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 	glBindFramebuffer(GL_FRAMEBUFFER, copyFramebuffer);
 	std::vector<uint32> pixels(width * height);
 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
@@ -2879,9 +2876,9 @@ void CGSH_OpenGL::WriteBackFramebuffer(const FramebufferPtr& framebuffer)
 			for(uint32 x = 0; x < width; x++)
 			{
 				//Dirty pages have something newer in memory
-				uint32 page = (x / pageSize.first) + ((y / pageSize.second) * pagesPerRow);
+				uint32 page = (x / pageSize.first) + (((minY + y) / pageSize.second) * pagesPerRow);
 				if((page >= CGsCachedArea::MAX_DIRTYPAGES) || framebuffer->m_cachedArea.IsPageDirty(page)) continue;
-				writePixel(*indexor.GetPixelAddress(x, y), pixels[x + (y * width)]);
+				writePixel(*indexor.GetPixelAddress(x, minY + y), pixels[x + (y * width)]);
 			}
 		}
 	};

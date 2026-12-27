@@ -19,6 +19,9 @@ namespace GSH_Vulkan
 		                        uint32 texBlackIsTransparent, Nuanceur::CFloat4Lvalue& textureColor,
 		                        Nuanceur::CFloatValue textureA0, Nuanceur::CFloatValue textureA1);
 
+		//Turns a color made of multiples of 1/255 back into whole numbers
+		static Nuanceur::CInt4Rvalue ToIntColor(Nuanceur::CShaderBuilder& b, Nuanceur::CFloat4Value color);
+
 		static Nuanceur::CInt3Rvalue GetAlphaABD(Nuanceur::CShaderBuilder& b, uint32 alphaABD,
 		                                         Nuanceur::CInt4Value srcColor, Nuanceur::CInt4Value dstColor);
 		static Nuanceur::CInt3Rvalue GetAlphaC(Nuanceur::CShaderBuilder& b, uint32 alphaC,

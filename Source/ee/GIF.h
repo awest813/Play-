@@ -13,6 +13,7 @@ class CGIF
 public:
 	enum REGISTER
 	{
+		GIF_CTRL = 0x10003000,
 		GIF_MODE = 0x10003010,
 		GIF_STAT = 0x10003020
 	};
@@ -24,6 +25,11 @@ public:
 		GIF_STAT_IMT = 0x004,
 		GIF_STAT_OPH = 0x200,
 		GIF_STAT_APATH3 = 0xC00,
+	};
+
+	enum
+	{
+		GIF_CTRL_RST = 0x001,
 	};
 
 	enum
@@ -75,6 +81,7 @@ public:
 	void SetPath3Masked(bool);
 	bool IsPath3Masked() const;
 	void ResumePath3();
+	void ResetByProgram();
 
 	void LoadState(Framework::CZipArchiveReader&);
 	void SaveState(Framework::CZipArchiveWriter&);

@@ -53,6 +53,46 @@ applies to that test only (for example `cpu/ee_fpu/fcr.elf.settings` turns on
 | VU EFU: `EATAN`, `EATANxy` and `EATANxz` use PS2 float arithmetic too, so that every host gives the same result | `vu/lower/efu` | 72 |
 | GIF: DMA transfers that go past the end of the RAM continue at its start; word writes to a FIFO that can't drain no longer go past its end. IPU: commands that don't exist are ignored instead of crashing | — (unit test) | 72 |
 
+## Two PS2 ports (2026-12)
+
+[quake2-ps2](https://github.com/glampert/quake2-ps2) and
+[doom3-bfg-ps2](https://github.com/glampert/doom3-bfg-ps2) are recent homebrew
+ports of Quake II and Doom 3 BFG. They were built with today's ps2sdk and run
+without the games' data, which isn't free: Quake II up to its console and its
+VU1 test scenes, Doom 3 BFG up to its headless main loop, and through its own
+test script with playbench in place of PCSX2. That script checks the
+pictures pixel by pixel.
+
+Fixed:
+
+- **IOP module and library lists.** Programs read them at `0x800` to find what
+  to patch (ps2sdk's `sbv` library). They're made when a program looks, so
+  others keep the memory (`IopBios_ModuleList.cpp`).
+- **IOP modules:** the result of a module's start function reaches the program
+  that loaded it, and a module's name is found when its `.iopmod` section
+  has none, as with today's tools.
+- **IOP devices added by modules** are found with a unit number (`mass0:`), and
+  can be removed.
+- **Files on `host:` and other folders:** opening one for writing no longer
+  empties it, unless the program asks for that. Appending, removing files and
+  removing folders work, making a folder that exists says so, and renaming
+  reports success. Paths can't leave the folder.
+- **`GIF_CTRL.RST`** resets the GIF.
+- **GS, both renderers:** bilinear filtering is right at the left and top
+  edges of a clamped texture. It mixed in the next texel there. OpenGL
+  was also half a texel off with CLUT textures.
+- **GS, Vulkan:** dithering, and texture colours multiplied as whole numbers.
+  Blending over them gave one step too much in 16 bit frame buffers.
+- **GS readback:** `PSMCT16S` and `PSMZ16` are read back. OpenGL reads back
+  any part of a frame buffer, in any format.
+
+What their tests still find:
+
+- OpenGL has no mipmaps or dithering (`docs/RENDERERS.md`).
+- One pixel of Doom 3 BFG's PAL text scene, on both renderers. Its texture
+  coordinate is 0.996 texels, so Play draws texel 0; the test was made with
+  PCSX2 and expects texel 1. Which one a console draws isn't known.
+
 ## SPU2 audit (phase 6.4)
 
 No hardware trace covers the SPU2, so these come from public documentation (PCSX2's [write-back areas](https://pcsx2.net/blog/2010/spu2-is-more-than-just-sound/), [ps2tek](https://psi-rockin.github.io/ps2tek/)) and from reading the code. `SpuTest` covers the fixes.

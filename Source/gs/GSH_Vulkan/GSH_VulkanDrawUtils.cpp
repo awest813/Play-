@@ -210,6 +210,13 @@ void CDrawUtils::ExpandAlpha(Nuanceur::CShaderBuilder& b, uint32 textureFormat, 
 	}
 }
 
+Nuanceur::CInt4Rvalue CDrawUtils::ToIntColor(Nuanceur::CShaderBuilder& b, Nuanceur::CFloat4Value color)
+{
+	//(n / 255) * 255 can fall just short of n, which must not become n - 1
+	static constexpr float bias = 1.f / 256.f;
+	return ToInt((color * NewFloat4(b, 255.f, 255.f, 255.f, 255.f)) + NewFloat4(b, bias, bias, bias, bias));
+}
+
 Nuanceur::CInt3Rvalue CDrawUtils::GetAlphaABD(Nuanceur::CShaderBuilder& b, uint32 alphaABD,
                                               Nuanceur::CInt4Value srcColor, Nuanceur::CInt4Value dstColor)
 {

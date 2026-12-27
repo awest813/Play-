@@ -137,3 +137,23 @@ TEST_CASE("GIF FIFO writes while PATH3 is masked")
 	fixture.StartPath3Transfer();
 	CHECK(!fixture.IsPath3DmaRunning());
 }
+
+TEST_CASE("GIF_CTRL.RST lifts PATH3's masks and lets it go on")
+{
+	CGifFixture fixture;
+	auto& gif = fixture.m_vm.m_ee->m_gif;
+
+	gif.SetRegister(CGIF::GIF_MODE, CGIF::GIF_MODE_M3R);
+	gif.SetPath3Masked(true);
+	fixture.StartPath3Transfer();
+	REQUIRE(fixture.IsPath3DmaRunning());
+
+	//Without the bit, nothing happens
+	gif.SetRegister(CGIF::GIF_CTRL, 0);
+	CHECK(fixture.IsPath3DmaRunning());
+
+	gif.SetRegister(CGIF::GIF_CTRL, CGIF::GIF_CTRL_RST);
+	CHECK(!gif.IsPath3Masked());
+	CHECK((gif.GetRegister(CGIF::GIF_STAT) & (CGIF::GIF_STAT_M3R | CGIF::GIF_STAT_M3P)) == 0);
+	CHECK(!fixture.IsPath3DmaRunning());
+}

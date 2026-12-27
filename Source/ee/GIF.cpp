@@ -634,6 +634,12 @@ void CGIF::SetRegister(uint32 address, uint32 value)
 	{
 		switch(address)
 		{
+		case GIF_CTRL:
+			if(value & GIF_CTRL_RST)
+			{
+				ResetByProgram();
+			}
+			break;
 		case GIF_MODE:
 		{
 			//M3R masks PATH3 like VIF1's MSKPATH3; clearing it resumes PATH3
@@ -677,6 +683,23 @@ void CGIF::SetPath3Masked(bool masked)
 	}
 }
 
+//Drops the packet that was going through and lifts both of PATH3's masks
+void CGIF::ResetByProgram()
+{
+	bool wasMasked = IsPath3Masked();
+	auto signalState = m_signalState;
+	Reset();
+	//The GS isn't reset: a SIGNAL that it got still has to be acknowledged. One that was waiting is gone.
+	if(signalState != SIGNAL_STATE_NONE)
+	{
+		m_signalState = SIGNAL_STATE_ENCOUNTERED;
+	}
+	if(wasMasked)
+	{
+		ResumePath3();
+	}
+}
+
 void CGIF::ResumePath3()
 {
 	if(m_activePath != 0) return;
@@ -710,6 +733,9 @@ void CGIF::DisassembleSet(uint32 address, uint32 value)
 	{
 		switch(address)
 		{
+		case GIF_CTRL:
+			CLog::GetInstance().Print(LOG_NAME, "GIF_CTRL = 0x%08X.\r\n", value);
+			break;
 		case GIF_MODE:
 			CLog::GetInstance().Print(LOG_NAME, "GIF_MODE = 0x%08X.\r\n", value);
 			break;

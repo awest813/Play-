@@ -61,6 +61,7 @@ namespace Nuanceur
 		friend CFloat4Rvalue operator/(const CFloat4Value&, const CFloat4Value&);
 		friend CFloat4Rvalue operator*(const CMatrix44Value&, const CFloat4Value&);
 		friend CFloat4Rvalue Clamp(const CFloat4Value&, const CFloat4Value&, const CFloat4Value&);
+		friend CFloat4Rvalue Floor(const CFloat4Value&);
 		friend CFloat4Rvalue NewFloat4(CShaderBuilder&, float, float, float, float);
 		friend CFloat4Rvalue NewFloat4(const CFloatValue&, const CFloat3Value&);
 		friend CFloat4Rvalue NewFloat4(const CFloatValue&, const CFloatValue&, const CFloatValue&, const CFloatValue&);

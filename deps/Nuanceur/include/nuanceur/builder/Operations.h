@@ -120,6 +120,8 @@ namespace Nuanceur
 	CFloat4Rvalue Clamp(const CFloat4Value&, const CFloat4Value&, const CFloat4Value&);
 	CIntRvalue Clamp(const CIntValue&, const CIntValue&, const CIntValue&);
 	CInt4Rvalue Clamp(const CInt4Value&, const CInt4Value&, const CInt4Value&);
+	CFloat2Rvalue Floor(const CFloat2Value&);
+	CFloat4Rvalue Floor(const CFloat4Value&);
 	CFloat2Rvalue Fract(const CFloat2Value&);
 	CFloatRvalue Log2(const CFloatValue&);
 	CIntRvalue Min(const CIntValue&, const CIntValue&);

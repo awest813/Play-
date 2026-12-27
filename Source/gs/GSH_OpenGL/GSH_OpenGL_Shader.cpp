@@ -274,10 +274,16 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 		}
 		else
 		{
-			shaderBuilder << "	float tlIdx = texture(g_texture, texCoord.st                                     ).r * 255.0;" << std::endl;
-			shaderBuilder << "	float trIdx = texture(g_texture, texCoord.st + vec2(g_texelSize.x, 0)            ).r * 255.0;" << std::endl;
-			shaderBuilder << "	float blIdx = texture(g_texture, texCoord.st + vec2(0, g_texelSize.y)            ).r * 255.0;" << std::endl;
-			shaderBuilder << "	float brIdx = texture(g_texture, texCoord.st + vec2(g_texelSize.x, g_texelSize.y)).r * 255.0;" << std::endl;
+			//The four texels whose centers are around the position. Reading them at their centers
+			//makes sure that the GPU doesn't pick other ones because of rounding.
+			shaderBuilder << "	highp vec2 texelPos = texCoord.st * g_textureSize - vec2(0.5, 0.5);" << std::endl;
+			shaderBuilder << "	highp vec2 texelBase = floor(texelPos);" << std::endl;
+			shaderBuilder << "	highp vec2 f = texelPos - texelBase;" << std::endl;
+			shaderBuilder << "	highp vec2 tlPos = (texelBase + vec2(0.5, 0.5)) * g_texelSize;" << std::endl;
+			shaderBuilder << "	float tlIdx = texture(g_texture, tlPos                                     ).r * 255.0;" << std::endl;
+			shaderBuilder << "	float trIdx = texture(g_texture, tlPos + vec2(g_texelSize.x, 0)            ).r * 255.0;" << std::endl;
+			shaderBuilder << "	float blIdx = texture(g_texture, tlPos + vec2(0, g_texelSize.y)            ).r * 255.0;" << std::endl;
+			shaderBuilder << "	float brIdx = texture(g_texture, tlPos + vec2(g_texelSize.x, g_texelSize.y)).r * 255.0;" << std::endl;
 
 			if(caps.texSourceMode == TEXTURE_SOURCE_MODE_IDX4)
 			{
@@ -296,7 +302,6 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 				shaderBuilder << "	vec4 br = expandAlpha(texture(g_palette, vec2(brIdx / 256.0 + paletteTexelBias, 0)));" << std::endl;
 			}
 
-			shaderBuilder << "	highp vec2 f = fract(texCoord.st * g_textureSize);" << std::endl;
 			shaderBuilder << "	vec4 tA = mix(tl, tr, f.x);" << std::endl;
 			shaderBuilder << "	vec4 tB = mix(bl, br, f.x);" << std::endl;
 			shaderBuilder << "	textureColor = mix(tA, tB, f.y);" << std::endl;

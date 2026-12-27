@@ -50,6 +50,7 @@ namespace Nuanceur
 		friend CFloat2Rvalue operator+(const CFloat2Value&, const CFloat2Value&);
 		friend CFloat2Rvalue operator*(const CFloat2Value&, const CFloat2Value&);
 		friend CFloat2Rvalue operator/(const CFloat2Value&, const CFloat2Value&);
+		friend CFloat2Rvalue Floor(const CFloat2Value&);
 		friend CFloat2Rvalue Fract(const CFloat2Value&);
 		friend CFloat2Rvalue Mix(const CFloat2Value&, const CFloat2Value&, const CBool2Value&);
 		friend CFloat2Rvalue NewFloat2(CShaderBuilder&, float, float);

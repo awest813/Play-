@@ -53,6 +53,16 @@ reports how many pixels differ in each. The scenes cover these features:
 - textures read from the frame buffer;
 - local copies and 24 bit views of a 32 bit buffer.
 
+Two programs check pixels against what the GS would store, by reading them
+back to EE memory. They exit at the first wrong one, and
+`playbench --console` shows which it was:
+
+- `tests/bench/gs_edges.elf`, on both renderers: bilinear filtering at the
+  edges of a clamped texture (32 bit, and 8 bit through a CLUT), and reading
+  back `PSMCT16` and `PSMCT16S` frame buffers.
+- `tests/bench/gs_exact.elf`, on Vulkan: the texture function's product and
+  blending to the last bit, and dithering.
+
 ## Known gaps in OpenGL
 
 | Feature | What OpenGL does | Why |
@@ -60,6 +70,8 @@ reports how many pixels differ in each. The scenes cover these features:
 | Blending with `COLCLAMP` off | Clamps the result to 0–255 instead of wrapping it. | Fixed-function blending always clamps. |
 | `FBMSK` bits within a channel | Masks the whole channel if any of its bits is masked. | `glColorMask` works per channel. Masking bits needs the destination in the shader, which GLES and WebGL don't have. |
 | Mipmaps (`TEX1` `MXL`, `LCM`, `K`) | Always samples the base level. | Not implemented: textures are uploaded with one level and the shader has no LOD calculation. |
+| Dithering (`DTHE`, `DIMX`) | Ignores it: 16 bit frame buffers show bands instead of a pattern. | It comes after blending, which the GPU does. OpenGL's frame buffers have 8 bits a channel, so little is lost. |
+| Rounding | A colour can be off by one or two after a texture's colour is multiplied by the vertex colour and blended. | The GS drops the fractions of each step, the GPU rounds the result. |
 | Lines | Draws an extra pixel where a line steps across rows. | The GPU's line rule (diamond exit) differs from the GS's. |
 
 ### Not compared: no single right answer

@@ -217,6 +217,21 @@ void CDraw::SetAlphaBlendingParams(uint32 alphaFix)
 	m_pushConstants.alphaFix = alphaFix;
 }
 
+void CDraw::SetDitherParams(uint64 matrix)
+{
+	//Entries go from -4 to 3: shaders take 4 off
+	matrix = (matrix ^ 0x4444444444444444ULL) & 0x7777777777777777ULL;
+	uint32 matrixLow = static_cast<uint32>(matrix);
+	uint32 matrixHigh = static_cast<uint32>(matrix >> 32);
+	bool changed =
+	    (m_pushConstants.ditherMatrix[0] != matrixLow) ||
+	    (m_pushConstants.ditherMatrix[1] != matrixHigh);
+	if(!changed) return;
+	FlushVertices();
+	m_pushConstants.ditherMatrix[0] = matrixLow;
+	m_pushConstants.ditherMatrix[1] = matrixHigh;
+}
+
 void CDraw::SetScissor(uint32 scissorX, uint32 scissorY, uint32 scissorWidth, uint32 scissorHeight)
 {
 	bool changed =
@@ -469,7 +484,8 @@ void CDraw::ComputeSourceColor(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS&
 			//Happens in map rendering for Simple 2000 Series Vol. 90 - The OneeChambara 2.
 			textureLinearAb = Mix(Fract(textureLinearPos), NewFloat2(b, 0, 0), IsInf(textureSt));
 
-			textureIuv0 = ToInt(textureLinearPos);
+			//Round down: half a texel before the texture's start is texel -1, not 0
+			textureIuv0 = ToInt(Floor(textureLinearPos));
 			textureIuv1 = textureIuv0 + NewInt2(b, 1, 1);
 
 			auto textureClampIuv0 = clampCoordinates(textureIuv0);
@@ -495,15 +511,27 @@ void CDraw::ComputeSourceColor(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS&
 		{
 			//Point Sampling
 			//------------------------------
-			auto texelPos = ToInt(textureSt * ToFloat(texSize));
+			auto texelPos = ToInt(Floor(textureSt * ToFloat(texSize)));
 			auto clampTexPos = clampCoordinates(texelPos);
 			getTextureColor(clampTexPos, texMipLevel, textureColor);
+		}
+
+		//The GS multiplies whole numbers: (texture * vertex) >> 7. Products are
+		//multiples of 1/128, half a step keeps rounding errors from losing one.
+		auto modulatedColor = CFloat4Lvalue(b.CreateVariableFloat("modulatedColor"));
+		if(caps.textureFunction != CGSHandler::TEX0_FUNCTION_DECAL)
+		{
+			static constexpr float modulateScale = (255.f * 255.f) / 128.f;
+			static constexpr float modulateBias = 1.f / 256.f;
+			modulatedColor = Floor((textureColor * inputColor * NewFloat4(b, modulateScale, modulateScale, modulateScale, modulateScale)) +
+			                       NewFloat4(b, modulateBias, modulateBias, modulateBias, modulateBias)) /
+			                 NewFloat4(b, 255.f, 255.f, 255.f, 255.f);
 		}
 
 		switch(caps.textureFunction)
 		{
 		case CGSHandler::TEX0_FUNCTION_MODULATE:
-			textureColor = textureColor * inputColor * NewFloat4(b, 2, 2, 2, 2);
+			textureColor = modulatedColor->xyzw();
 			textureColor = Clamp(textureColor, NewFloat4(b, 0, 0, 0, 0), NewFloat4(b, 1, 1, 1, 1));
 			if(!caps.textureHasAlpha)
 			{
@@ -518,7 +546,7 @@ void CDraw::ComputeSourceColor(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS&
 			break;
 		case CGSHandler::TEX0_FUNCTION_HIGHLIGHT:
 		{
-			auto tempColor = (textureColor->xyz() * inputColor->xyz() * NewFloat3(b, 2, 2, 2)) + inputColor->www();
+			auto tempColor = modulatedColor->xyz() + inputColor->www();
 			if(caps.textureHasAlpha)
 			{
 				textureColor = NewFloat4(tempColor, inputColor->w() + textureColor->w());
@@ -532,7 +560,7 @@ void CDraw::ComputeSourceColor(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS&
 		break;
 		case CGSHandler::TEX0_FUNCTION_HIGHLIGHT2:
 		{
-			auto tempColor = (textureColor->xyz() * inputColor->xyz() * NewFloat3(b, 2, 2, 2)) + inputColor->www();
+			auto tempColor = modulatedColor->xyz() + inputColor->www();
 			if(caps.textureHasAlpha)
 			{
 				textureColor = NewFloat4(tempColor, textureColor->w());
@@ -592,13 +620,16 @@ void CDraw::DepthTest(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS& caps, Nu
 }
 
 void CDraw::Blend(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS& caps, Nuanceur::CInt4Value srcIColor, Nuanceur::CInt4Value dstIColor,
-                  Nuanceur::CIntValue alphaFix, Nuanceur::CBoolValue writeAlpha, Nuanceur::CInt4Lvalue& finalIColor)
+                  Nuanceur::CIntValue alphaFix, Nuanceur::CInt4Value ditherParams, Nuanceur::CInt2Value screenPos,
+                  Nuanceur::CBoolValue writeAlpha, Nuanceur::CInt4Lvalue& finalIColor)
 {
 	using namespace Nuanceur;
 
 	bool canDiscardAlpha =
 	    (caps.alphaTestFunction != CGSHandler::ALPHA_TEST_ALWAYS) &&
 	    (caps.alphaTestFailAction == CGSHandler::ALPHA_TEST_FAIL_RGBONLY);
+
+	bool clampsColor = false;
 
 	if(caps.hasAlphaBlending)
 	{
@@ -609,19 +640,37 @@ void CDraw::Blend(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS& caps, Nuance
 		auto alphaD = CDrawUtils::GetAlphaABD(b, caps.alphaD, srcIColor, dstIColor);
 
 		auto blendedRGB = ShiftRightArithmetic((alphaA - alphaB) * alphaC, NewInt3(b, 7, 7, 7)) + alphaD;
-		auto blendedIColor = NewInt4(blendedRGB, srcIColor->w());
-		if(caps.colClamp)
-		{
-			finalIColor = Clamp(blendedIColor, NewInt4(b, 0, 0, 0, 0), NewInt4(b, 255, 255, 255, 255));
-		}
-		else
-		{
-			finalIColor = blendedIColor & NewInt4(b, 255, 255, 255, 255);
-		}
+		finalIColor = NewInt4(blendedRGB, srcIColor->w());
+		clampsColor = true;
 	}
 	else
 	{
 		finalIColor = srcIColor->xyzw();
+	}
+
+	if(caps.hasDithering)
+	{
+		//The matrix' first two rows are in x, the others in y
+		auto one = NewInt(b, 1);
+		auto three = NewInt(b, 3);
+		auto isLastRows = (screenPos->y() >> one) & one;
+		auto rows = (ditherParams->x() * (one - isLastRows)) + (ditherParams->y() * isLastRows);
+		auto entry = ((screenPos->y() & one) * NewInt(b, 4)) + (screenPos->x() & three);
+		auto dither = ((rows >> (entry * NewInt(b, 4))) & NewInt(b, 7)) - NewInt(b, 4);
+		finalIColor = NewInt4(finalIColor->xyz() + dither->xxx(), finalIColor->w());
+		clampsColor = true;
+	}
+
+	if(clampsColor)
+	{
+		if(caps.colClamp)
+		{
+			finalIColor = Clamp(finalIColor, NewInt4(b, 0, 0, 0, 0), NewInt4(b, 255, 255, 255, 255));
+		}
+		else
+		{
+			finalIColor = finalIColor & NewInt4(b, 255, 255, 255, 255);
+		}
 	}
 
 	if(caps.fba)
