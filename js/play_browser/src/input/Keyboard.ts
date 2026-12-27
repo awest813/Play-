@@ -1,9 +1,15 @@
 import { KeyBindings, findAction, PadAction, ACTIONS } from "./KeyBindings";
 import { PadButton, PadInput } from "./PadInput";
 
-// Keys pressed in a field or on a button of the page are for it.
-export function isPageControl(target: EventTarget | null) {
-    return target instanceof Element && target.closest("button, input, select, textarea, a[href], summary") !== null;
+// Whether a key is for the button or field of the page that has the focus.
+// Buttons only use a few: the others are still the game's after a click on one.
+export function isForPage(target: EventTarget | null, code: string) {
+    const control = target instanceof Element ? target.closest("button, input, select, textarea, a[href], summary") : null;
+    if(!control) {
+        return false;
+    }
+    const isButton = control.matches("button:not([role=radio]), input[type=checkbox], a[href], summary");
+    return !isButton || /^(Enter|NumpadEnter|Space|Tab)$/.test(code);
 }
 
 export class Keyboard {
@@ -16,7 +22,7 @@ export class Keyboard {
 
     // Whether the key is one of the pad's
     keyDown(event: KeyboardEvent): boolean {
-        if(event.ctrlKey || event.altKey || event.metaKey || isPageControl(event.target)) {
+        if(event.ctrlKey || event.altKey || event.metaKey || isForPage(event.target, event.code)) {
             return false;
         }
         const action = findAction(this.bindings, event.code);

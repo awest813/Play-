@@ -1,4 +1,4 @@
-import { PointerEvent, useRef, useState } from "react";
+import { PointerEvent, useEffect, useRef, useState } from "react";
 import { PadButton, PadInput } from "../input/PadInput";
 
 type ButtonProps = {
@@ -97,6 +97,8 @@ function TouchZone({ name, className, onMove }: ZoneProps) {
 const DPAD_THRESHOLD = 0.38;
 
 export function TouchPad({ pad }: { pad: PadInput }) {
+  // They can go away under a finger, when a controller is connected.
+  useEffect(() => () => pad.release("touch"), [pad]);
   const moveDpad = (x: number, y: number) => {
     pad.set("touch", PadButton.Left, x < -DPAD_THRESHOLD ? 1 : 0);
     pad.set("touch", PadButton.Right, x > DPAD_THRESHOLD ? 1 : 0);

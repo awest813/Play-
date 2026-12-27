@@ -1,5 +1,6 @@
 // 24 by 24 outlines, drawn in the color of the text around them
 const PATHS = {
+  home: "M4 11l8-7 8 7M6 9.5V20h12V9.5",
   play: "M7 4.5v15l12-7.5z",
   pause: "M8 5v14M16 5v14",
   restart: "M4 4v5h5M4.6 9A8 8 0 1 1 4 13",
@@ -23,6 +24,15 @@ export function Icon({ name }: { name: IconName }) {
   return (
     <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <path d={PATHS[name]} fill={name === "play" ? "currentColor" : "none"} />
+    </svg>
+  );
+}
+
+// The triangle of the app's icon (icons/MakeIcons.py)
+export function Logo() {
+  return (
+    <svg className="logo" viewBox="-109 -104.5 218 209" aria-hidden="true" focusable="false">
+      <path d="M0-104.5L109 104.5H-109zM0-24L-48.5 67H48.5z" fill="currentColor" fillRule="evenodd" />
     </svg>
   );
 }

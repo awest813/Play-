@@ -1,7 +1,7 @@
 import Play from "./Play";
 import { browserProblem } from "./BrowserSupport";
 import { handOverOldFiles, hasFileStorage, readOldFiles, removeOldFiles } from "./PersistentFiles";
-import { initPlayModule } from "./PlayModule";
+import { LOAD_PROBLEM, initPlayModule, watchForCrashes } from "./PlayModule";
 
 jest.mock("./Play", () => ({
     __esModule: true,
@@ -77,4 +77,23 @@ test("does not instantiate the module when the browser cannot run it", async () 
     (browserProblem as jest.Mock).mockResolvedValue("This browser has no WebGL2. Chrome or Firefox can run Play.");
     await expect(initPlayModule()).rejects.toThrow(/WebGL2/);
     expect(Play).not.toHaveBeenCalled();
+});
+
+test("says so when the emulator doesn't load", async () => {
+    (browserProblem as jest.Mock).mockResolvedValue(null);
+    (Play as unknown as jest.Mock).mockRejectedValue(new Error("Aborted(fetching of the wasm failed)"));
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    await expect(initPlayModule()).rejects.toThrow(LOAD_PROBLEM);
+    log.mockRestore();
+});
+
+test("notices once that a thread stopped, but not the page's own errors", () => {
+    const onCrash = jest.fn();
+    watchForCrashes(onCrash);
+    window.dispatchEvent(new ErrorEvent("error", { error: new Error("of the page") }));
+    expect(onCrash).not.toHaveBeenCalled();
+    const fromWorker = new ErrorEvent("error", { message: "unreachable" });
+    window.dispatchEvent(new ErrorEvent("error", { error: fromWorker }));
+    window.dispatchEvent(new ErrorEvent("error", { error: fromWorker }));
+    expect(onCrash).toHaveBeenCalledTimes(1);
 });

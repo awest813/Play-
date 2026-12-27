@@ -92,7 +92,12 @@ async function waitForStatus(page, text) {
 async function chooseFile(page, file) {
     const input = page.getByLabel("Open a game", { exact: true }).and(page.locator("input:enabled"));
     await input.waitFor({ state: "attached", timeout: 60000 });
+    // Opening another game ends the one that runs: the page asks first.
+    const isRunning = await button(page, "Save").isVisible();
     await input.setInputFiles(typeof file === "string" ? path.join(PROGRAMS_PATH, file) : file);
+    if(isRunning) {
+        await button(page, "Open it").click();
+    }
 }
 
 async function open(page, file) {
@@ -295,10 +300,15 @@ async function play(page, screenshotPath) {
     await checkSettings(page);
     await checkKeys(page);
 
-    page.once("dialog", (dialog) => dialog.accept());
     await button(page, "Restart").click();
+    await button(page, "Keep playing").click();
+    await checkRuns(page, "after not starting over");
+    await button(page, "Restart").click();
+    await button(page, "Start over").click();
     await waitForGame(page, "gs_scenes.elf");
     await checkPicture(page, "after a restart");
+
+    await checkStartPage(page);
 
     // Others, one after the other, in the same machine
     for(const program of ["vu1_xform.elf", "ee_int.elf"]) {
@@ -313,6 +323,16 @@ async function play(page, screenshotPath) {
 }
 
 const makeFile = (name, buffer) => ({ name, mimeType: "application/octet-stream", buffer });
+
+// The game waits behind the start page, and goes on where it was.
+async function checkStartPage(page) {
+    await button(page, "Start page").click();
+    await page.getByText("Paused", { exact: true }).waitFor({ timeout: 10000 });
+    await button(page, "Continue").click();
+    await waitForButton(page, "Pause");
+    await checkPicture(page, "after the start page");
+    await checkRuns(page, "after the start page");
+}
 
 // Unlike programs, which are copied, a disc is read while the game runs.
 async function checkDiscs(page) {
@@ -451,6 +471,28 @@ async function checkRecentGames(page) {
     console.log("  opened a recent game");
 }
 
+// What the page does when a thread of the emulator dies: its worker is told
+// that one did.
+async function checkCrash(page, url) {
+    await page.addInitScript(() => {
+        window.workers = [];
+        window.Worker = class extends Worker {
+            constructor(...options) {
+                super(...options);
+                window.workers.push(this);
+            }
+        };
+    });
+    await page.goto(url);
+    await open(page, "gs_scenes.elf");
+    await page.evaluate(() => window.workers[window.workers.length - 1].dispatchEvent(new ErrorEvent("error", { message: "unreachable" })));
+    await page.getByRole("alert").filter({ hasText: "The emulator isn't running" }).waitFor({ timeout: 10000 });
+    await button(page, "Reload the page").click();
+    await open(page, "gs_scenes.elf");
+    await checkPicture(page, "after reloading");
+    console.log("  the page says so, and works again when it's reloaded");
+}
+
 async function main() {
     const screenshotPath = process.argv[2];
     const rounds = parseInt(process.argv[3] || "2");
@@ -486,7 +528,11 @@ async function main() {
             await page.goto(`http://127.0.0.1:${server.address().port}/`);
             await checkRecentGames(page);
             check(errors.length === 0, errors.join("\n"));
+            await page.close({ runBeforeUnload: false });
         }
+        console.log("A crash");
+        page = await context.newPage();
+        await checkCrash(page, `http://127.0.0.1:${server.address().port}/`);
     } catch(error) {
         if(page && !page.isClosed()) {
             console.log(`The page says: ${await page.locator("body").innerText().catch(() => "nothing")}`);

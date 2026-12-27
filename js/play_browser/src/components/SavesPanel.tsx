@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { KeyboardEvent, useState } from "react";
 import { PlayState, StateSlot, deleteState, downloadState, importStateFile, loadState, saveState, selectSlot, useAppDispatch } from "../Actions";
 import { FileButton } from "./FileButton";
 import { Icon } from "./Icon";
@@ -24,6 +24,24 @@ export function SavesPanel({ state }: { state: PlayState }) {
     return <p className="panel-note">Looking for saves...</p>;
   }
   const { slot } = current;
+  const select = (next: number) => {
+    dispatch(selectSlot(next));
+    setDeleting(-1);
+  };
+  // As in any group of radio buttons: Tab goes to the selected one, and the
+  // arrows to the others. There are two in a row.
+  const onSlotKey = (event: KeyboardEvent<HTMLElement>) => {
+    const step: number | undefined = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2 } as Record<string, number>)[event.key];
+    const next = slot + (step || 0);
+    if(step === undefined) {
+      return;
+    }
+    event.preventDefault();
+    if(next >= 0 && next < state.slots.length) {
+      select(next);
+      (event.currentTarget.children[next] as HTMLElement).focus();
+    }
+  };
   return (
     <>
       <p className="panel-note">
@@ -31,18 +49,16 @@ export function SavesPanel({ state }: { state: PlayState }) {
           ? "A save keeps the game exactly as it is. Saves stay in this browser: download the ones that matter, since clearing its data removes them."
           : "This browser doesn't let the page keep files, as in a private window: saves last until the page closes. Download the ones you want to keep."}
       </p>
-      <div className="slots" role="radiogroup" aria-label="Save slots">
+      <div className="slots" role="radiogroup" aria-label="Save slots" onKeyDown={onSlotKey}>
         {state.slots.map((other) => (
           <button
             type="button"
             role="radio"
             aria-checked={other === current}
+            tabIndex={other === current ? 0 : -1}
             className="slot"
             key={other.slot}
-            onClick={() => {
-              dispatch(selectSlot(other.slot));
-              setDeleting(-1);
-            }}
+            onClick={() => select(other.slot)}
           >
             <span className="slot-picture">
               {other.picture ? <img src={other.picture} alt="" /> : <span aria-hidden="true">{other.slot + 1}</span>}

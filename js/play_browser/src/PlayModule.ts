@@ -13,6 +13,47 @@ let module_overrides = {
     mainScriptUrlOrBlob: "",
 };
 
+export const LOAD_PROBLEM = "The emulator didn't load. The connection may have dropped, or this device may be short of memory.";
+
+// Calls back once, if the emulator stops for good. Its threads can't be started
+// again: only a new page can.
+export function watchForCrashes(onCrash: () => void) {
+    let crashed = false;
+    const crash = () => {
+        if(!crashed) {
+            crashed = true;
+            onCrash();
+        }
+    };
+    // Threads that abort call this on the page's thread.
+    (module_overrides as any).onAbort = crash;
+    // Emscripten throws again what a thread's worker reports, and that is an
+    // event, unlike the page's own errors.
+    window.addEventListener("error", ({ error }) => {
+        if(error instanceof ErrorEvent
+            || (typeof WebAssembly !== "undefined" && error instanceof WebAssembly.RuntimeError)) {
+            crash();
+        }
+    });
+}
+
+function audioContext(): AudioContext | undefined {
+    return PlayModule?.AL?.currentCtx?.audioCtx;
+}
+
+// Browsers keep a page silent until it's clicked, and phones also stop its
+// sound for a call. Has to be called from a click or a key.
+export function resumeSound() {
+    const context = audioContext();
+    if(context && context.state !== "running" && context.state !== "closed") {
+        context.resume().catch(() => {});
+    }
+}
+
+export function isSoundBlocked() {
+    return audioContext()?.state === "suspended";
+}
+
 // Resolves to whether saves are kept when the page closes.
 export let initPlayModule = async function(): Promise<boolean> {
     const problem = await browserProblem();
@@ -20,7 +61,12 @@ export let initPlayModule = async function(): Promise<boolean> {
         throw new Error(problem);
     }
     module_overrides.mainScriptUrlOrBlob = module_overrides.locateFile('Play.js');
-    PlayModule = await Play(module_overrides);
+    try {
+        PlayModule = await Play(module_overrides);
+    } catch(error) {
+        console.error(error);
+        throw new Error(LOAD_PROBLEM);
+    }
     PlayModule.FS.mkdir("/work");
     PlayModule.discImageDevice = new DiscImageDevice(PlayModule);
     const dataPath = PlayModule.persistentDataPath();

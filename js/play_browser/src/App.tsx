@@ -1,20 +1,21 @@
 import './App.css';
-import { CSSProperties, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { PlayModule } from './PlayModule';
+import { CSSProperties, ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { PlayModule, isSoundBlocked, resumeSound } from './PlayModule';
 import {
   bootFile, fileExtension, importStateFile, lastSavePicture, loadState, queryStates, restartGame, saveState, setPaused,
   showMessage, showWarning, useAppDispatch, useAppSelector,
 } from "./Actions";
 import { RecentGame, canKeepGames, forgetGame, openGame, recentGames, rememberGame, setGamePicture } from './Library';
 import { Preferences, loadPreferences, storePreferences } from './Preferences';
-import { Keyboard, isPageControl } from './input/Keyboard';
+import { Keyboard, isForPage } from './input/Keyboard';
 import { findAction } from './input/KeyBindings';
 import { connectedGamepads, gamepadName, pollGamepads } from './input/Gamepads';
 import { PadInput } from './input/PadInput';
 import { ControlsPanel } from './components/ControlsPanel';
 import { FileButton } from './components/FileButton';
 import { GAME_EXTENSIONS, Home } from './components/Home';
-import { Icon, IconName } from './components/Icon';
+import { Icon, IconName, Logo } from './components/Icon';
+import { Question, QuestionText } from './components/Question';
 import { SavesPanel } from './components/SavesPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { TouchPad } from './components/TouchPad';
@@ -41,9 +42,13 @@ function focusCanvas() {
 function Stats({ paused }: { paused: boolean }) {
   const [fps, setFps] = useState<number | null>(null);
   useEffect(() => {
+    let last = performance.now();
     const timer = window.setInterval(() => {
       if(PlayModule) {
-        setFps(PlayModule.getFrames());
+        // Browsers call a busy page's timers late.
+        const now = performance.now();
+        setFps(Math.round(PlayModule.getFrames() * 1000 / Math.max(1, now - last)));
+        last = now;
         PlayModule.clearStats();
       }
     }, 1000);
@@ -118,6 +123,9 @@ function App() {
   const [fullscreen, setFullscreen] = useState(false);
   const [idle, setIdle] = useState(false);
   const [messageShown, setMessageShown] = useState(false);
+  // On the start page while a game waits
+  const [away, setAway] = useState(false);
+  const [question, setQuestion] = useState<(QuestionText & { answer: (goOn: boolean) => void }) | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLDivElement>(null);
   // The running game's entry in the list, if it has one
@@ -128,7 +136,9 @@ function App() {
   keyboard.bindings = preferences.keys;
 
   const running = state.status === "running";
-  const playing = running || state.status === "booting";
+  const playing = (running && !away) || state.status === "booting";
+  // Whether keys and controllers are for the game
+  const inGame = running && !away && !question;
   const canOpen = state.moduleReady && state.status !== "booting" && !state.stateBusy;
   const currentSlot = state.slots[state.currentSlot];
   const canSave = running && !state.stateBusy && currentSlot !== undefined;
@@ -162,16 +172,66 @@ function App() {
     }
   };
 
+  // Stops the game until there's an answer.
+  const ask = (text: QuestionText, onYes: () => void) => {
+    const wasPaused = state.paused;
+    setPaused(true);
+    setQuestion({
+      ...text,
+      answer: (goOn) => {
+        setQuestion(null);
+        if(goOn) {
+          onYes();
+        } else if(!wasPaused) {
+          setPaused(false);
+        }
+        focusCanvas();
+      },
+    });
+  };
+
   const openFile = (file: File, handle: any = null) => {
-    if(!canOpen) {
+    if(!canOpen || question) {
       return;
     }
+    const extension = fileExtension(file.name);
     // A save opened during a game loads into it.
-    if(fileExtension(file.name) === ".zip" && running) {
+    if(extension === ".zip" && running) {
+      setAway(false);
       dispatch(importStateFile({ file, slot: state.currentSlot }));
       return;
     }
+    const start = () => {
+      setAway(false);
+      boot(file, handle);
+    };
+    // Files that can't be opened don't stop the game.
+    if(running && GAME_EXTENSIONS.indexOf(extension) !== -1) {
+      ask({
+        title: `Open ${file.name}?`,
+        text: `What you haven't saved in ${state.fileName} is lost.`,
+        action: "Open it",
+      }, start);
+      return;
+    }
     boot(file, handle);
+  };
+
+  const goToStart = () => {
+    setPaused(true);
+    // An older warning isn't about the start page. This one isn't shown.
+    dispatch(showMessage("Running."));
+    if(document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    setPanel(null);
+    setAway(true);
+  };
+
+  const goToGame = () => {
+    setAway(false);
+    setPaused(false);
+    window.setTimeout(focusCanvas, 0);
   };
 
   const pickFile = canKeepGames() ? async () => {
@@ -203,13 +263,11 @@ function App() {
     updateGames();
   };
 
-  const restart = () => {
-    // The page doesn't hear of keys released during the question.
-    keyboard.release();
-    if(window.confirm("Start the game over? What you haven't saved is lost.")) {
-      dispatch(restartGame());
-    }
-  };
+  const restart = () => ask({
+    title: "Start the game over?",
+    text: "What you haven't saved is lost.",
+    action: "Start over",
+  }, () => dispatch(restartGame()));
 
   // Files can be dropped anywhere: the browser would leave the page otherwise.
   const openFileNow = useRef(openFile);
@@ -310,8 +368,9 @@ function App() {
   const shortcutNow = useRef(shortcut);
   shortcutNow.current = shortcut;
 
-  useEffect(() => {
-    if(!running) {
+  // Before the next key can come
+  useLayoutEffect(() => {
+    if(!inGame) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -322,7 +381,7 @@ function App() {
         event.preventDefault();
         return;
       }
-      const isTyping = isPageControl(event.target) && !/^(Escape|F\d+)$/.test(event.code);
+      const isTyping = isForPage(event.target, event.code) && !/^(Escape|F\d+)$/.test(event.code);
       if(!event.repeat && !isTyping && !findAction(keyboard.bindings, event.code) && shortcutNow.current(event.code)) {
         event.preventDefault();
       }
@@ -342,7 +401,7 @@ function App() {
       keyboard.release();
       pad.releaseAll();
     };
-  }, [running, keyboard, pad]);
+  }, [inGame, keyboard, pad]);
 
   // The page being hidden or closed
 
@@ -367,6 +426,10 @@ function App() {
       return;
     }
     const onVisibility = () => visibilityChangedNow.current();
+    // Starting takes a while: the player may be elsewhere by now.
+    if(document.hidden) {
+      onVisibility();
+    }
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [running]);
@@ -414,6 +477,26 @@ function App() {
   // Sound and picture
 
   useEffect(() => {
+    // Not only the first time: phones stop the sound for a call.
+    const events = ["pointerup", "keydown"];
+    events.forEach((name) => window.addEventListener(name, resumeSound, true));
+    return () => events.forEach((name) => window.removeEventListener(name, resumeSound, true));
+  }, []);
+
+  useEffect(() => {
+    if(!running) {
+      return;
+    }
+    // A game that was dropped on the page, without a click
+    const timer = window.setTimeout(() => {
+      if(isSoundBlocked()) {
+        dispatch(showMessage("Click the game to turn its sound on."));
+      }
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [running, state.bootId, dispatch]);
+
+  useEffect(() => {
     if(state.moduleReady) {
       PlayModule.setVolume(preferences.muted ? 0 : preferences.volume * preferences.volume);
     }
@@ -437,13 +520,17 @@ function App() {
         PlayModule.setPictureSize(width, height);
       }
     };
-    const observer = new ResizeObserver(() => {
+    const resizeSoon = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(resize, 100);
-    });
+    };
+    const observer = new ResizeObserver(resizeSoon);
     observer.observe(element);
+    // On a screen with other pixels, the element's size is the same.
+    window.addEventListener("resize", resizeSoon);
     return () => {
       window.clearTimeout(timer);
+      window.removeEventListener("resize", resizeSoon);
       observer.disconnect();
     };
   }, [state.moduleReady]);
@@ -504,8 +591,15 @@ function App() {
     }
   }, [playing, state.fileName]);
 
+  useEffect(() => {
+    if(!running) {
+      setAway(false);
+      setQuestion(null);
+    }
+  }, [running]);
+
   const [coarsePointer] = useState(() => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
-  const showTouchPad = running && (preferences.touchControls === "on"
+  const showTouchPad = inGame && (preferences.touchControls === "on"
     || (preferences.touchControls === "auto" && coarsePointer && gamepads.length === 0));
 
   // Clicks give the keyboard back to the game.
@@ -514,11 +608,14 @@ function App() {
     focusCanvas();
   };
   const volume = preferences.muted ? 0 : preferences.volume;
+  const questionBox = question ? (
+    <Question title={question.title} text={question.text} action={question.action} onAnswer={question.answer} />
+  ) : null;
 
   return (
     <div className={playing ? "app app-playing" : "app"}>
       <header className="topbar">
-        <p className="brand">Play</p>
+        <p className="brand"><Logo />Play</p>
         {playing ? <p className="now-playing" title={state.fileName}>{state.fileName}</p> : null}
         {playing ? (
           <FileButton
@@ -538,6 +635,7 @@ function App() {
           state={state}
           games={games}
           canOpen={canOpen}
+          onContinue={running ? goToGame : undefined}
           pick={pickFile}
           onFile={(file) => openFile(file)}
           onGame={openRecent}
@@ -585,6 +683,7 @@ function App() {
         ) : null}
         <div className="toolbar" role="toolbar" aria-label="Game controls">
           <div className="tools">
+            <Tool label="Start page" icon="home" disabled={!running || state.stateBusy} onClick={goToStart} />
             <Tool
               label={state.paused ? "Resume" : "Pause"}
               icon={state.paused ? "play" : "pause"}
@@ -627,7 +726,7 @@ function App() {
                 icon={icon}
                 pressed={panel === name}
                 disabled={!running}
-                onClick={() => setPanel(panel === name ? null : name)}
+                onClick={panel === name ? tool(() => setPanel(null)) : () => setPanel(name)}
               />
             ))}
             {canFullscreen ? (
@@ -639,7 +738,10 @@ function App() {
             ) : null}
           </div>
         </div>
+        {/* In here, since full screen only shows what's inside. */}
+        {playing ? questionBox : null}
       </div>
+      {playing ? null : questionBox}
       {dragging ? (
         <div className="drop-hint" aria-hidden="true">
           <Icon name="disc" />

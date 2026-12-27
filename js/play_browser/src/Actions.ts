@@ -1,6 +1,7 @@
 import { configureStore, createAction, createAsyncThunk, createReducer } from "@reduxjs/toolkit";
 import { TypedUseSelectorHook, useDispatch, useSelector } from "react-redux";
-import { PlayModule, initPlayModule } from './PlayModule';
+import { LOAD_PROBLEM, PlayModule, initPlayModule, watchForCrashes } from './PlayModule';
+import { keepStorage } from './PersistentFiles';
 import { readArrayBuffer } from './DiscImageDevice';
 
 export type PlayStatus = "loading" | "ready" | "booting" | "running" | "error";
@@ -27,6 +28,8 @@ export type PlayState = {
     // Changes with each message, even if it says the same
     messageId: number,
     moduleReady: boolean,
+    // The emulator stopped for good, or didn't load: a new page may work.
+    canReload: boolean,
     // A running game that's paused
     paused: boolean,
     // Goes up with each boot
@@ -50,6 +53,7 @@ let initialState : PlayState = {
     warning: false,
     messageId: 0,
     moduleReady: false,
+    canReload: false,
     paused: false,
     bootId: 0,
     slots: [],
@@ -138,9 +142,11 @@ export const runningStateChanged = createAction<boolean>('runningStateChanged');
 export const selectSlot = createAction<number>('selectSlot');
 export const showMessage = createAction<string>('showMessage');
 export const showWarning = createAction<string>('showWarning');
+export const crashed = createAction('crashed');
 
 export const init = createAsyncThunk<boolean>('init',
     async (_, thunkAPI) => {
+        watchForCrashes(() => thunkAPI.dispatch(crashed()));
         const persistent = await initPlayModule();
         PlayModule.onRunningStateChange = (running: number) => {
             thunkAPI.dispatch(runningStateChanged(running !== 0));
@@ -337,6 +343,7 @@ export const saveState = createAsyncThunk<void, number, ThunkConfig>('saveState'
             return thunkAPI.rejectWithValue(errorMessage(error, "Could not save."));
         }
         setSaveTime(slotName(thunkAPI.getState().play, slot), Date.now());
+        keepStorage();
         await thunkAPI.dispatch(queryStates());
     }
 );
@@ -450,6 +457,7 @@ export const importStateFile = createAsyncThunk<void, { file: File, slot: number
         try {
             writeFile(IMPORT_PATH, data);
             await stateCommand(STATE_IMPORT, () => PlayModule.importState(IMPORT_PATH, slot));
+            PlayModule.resumeGame();
         } catch(error) {
             return thunkAPI.rejectWithValue(errorMessage(error, "Could not open that save."));
         } finally {
@@ -502,9 +510,22 @@ const reducer = createReducer(initialState, (builder) => (
             say(state, "Ready.");
         })
         .addCase(init.rejected, (state, action) => {
+            // Loading can end in a crash too, and this says more.
+            state.canReload = state.canReload || action.error.message === LOAD_PROBLEM;
             state.status = "error";
             state.moduleReady = false;
             say(state, action.error.message ?? "Failed to load emulator.", true);
+        })
+        .addCase(crashed, (state) => {
+            state.status = "error";
+            state.moduleReady = false;
+            state.canReload = true;
+            state.paused = false;
+            state.stateBusy = false;
+            state.slots = [];
+            say(state, state.statePersistent
+                ? "It stopped because of an error. Your saves are still there after reloading the page."
+                : "It stopped because of an error. Reload the page to start again.", true);
         })
         .addCase(runningStateChanged, (state, action) => {
             state.paused = !action.payload && state.status === "running";
@@ -513,10 +534,16 @@ const reducer = createReducer(initialState, (builder) => (
             state.currentSlot = action.payload;
         })
         .addCase(showMessage, (state, action) => {
-            say(state, action.payload);
+            // The start page has no place for it, and may be saying what went
+            // wrong.
+            if(state.status === "running") {
+                say(state, action.payload);
+            }
         })
         .addCase(showWarning, (state, action) => {
-            say(state, action.payload, true);
+            if(state.moduleReady) {
+                say(state, action.payload, true);
+            }
         })
         .addCase(bootFile.pending, (state, action) => {
             // A notes.txt never reaches the VM. Leave the picture, the file
@@ -539,6 +566,9 @@ const reducer = createReducer(initialState, (builder) => (
             say(state, "Running.");
         })
         .addCase(bootFile.rejected, (state, action) => {
+            if(!state.moduleReady) {
+                return;
+            }
             const failure = action.payload;
             const message = failure?.message ?? action.error.message ?? "Failed to load file.";
             if(failure?.started !== true) {

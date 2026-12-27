@@ -188,6 +188,10 @@ def main():
 	# iOS rounds the corners itself, and doesn't take transparency
 	save_png(icon(120, rounded=False).convert("RGB"), "Source/ui_ios/Resources/icon@2x.png")
 	save_ico("js/play_browser/public/favicon.ico", [16, 32, 48])
+	save_png(icon(192), "js/play_browser/public/icon-192.png")
+	save_png(icon(512), "js/play_browser/public/icon-512.png")
+	# As on iOS
+	save_png(icon(180, rounded=False).convert("RGB"), "js/play_browser/public/icon-180.png")
 
 	for density, size in (("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
 		save_png(icon(size), f"build_android/src/main/res/drawable-{density}/ic_launcher.png")

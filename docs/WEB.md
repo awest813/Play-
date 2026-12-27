@@ -11,6 +11,9 @@
   browser's own storage, so clearing the browser's data removes them: download
   the ones that matter. A downloaded save can be opened in any slot, or dropped
   on the running game, and is the same file as in the other versions.
+- **Start page** (the house in the toolbar) leaves the game waiting, paused.
+  *Continue* goes back to it. Opening another game, or starting over, asks
+  first.
 - **Settings** apply at once, and are kept for all games.
 - **Controls:** every key can be changed (the defaults are in
   [CHROMEBOOK.md](CHROMEBOOK.md)). Controllers that the browser knows (its
@@ -24,7 +27,9 @@
 | M | Sound on and off |
 | Escape | Close the side panel |
 
-A key that's given to the pad stops being a shortcut.
+A key that's given to the pad stops being a shortcut. After a click on one of the
+page's buttons, only Enter and Space are for that button: the game gets the
+other keys.
 
 ## How the page and the emulator talk
 
@@ -55,6 +60,13 @@ functions that the page puts on the module.
 - **Files** are in the origin private file system. `OpfsBackend.cpp` builds
   Emscripten's code for it with a fix: without that, about one page in twenty
   never got ready.
+
+- **Crashes:** a thread that dies takes the emulator with it, and nothing can
+  start it again in the same page. `watchForCrashes` notices, and the page offers
+  to reload. Nothing in the page may wait for an answer that would then never
+  come.
+- **Sound:** browsers keep it off until the page is clicked, and phones stop it
+  for a call. `resumeSound` turns it on again at each click and key.
 
 ## How the recompiler works here
 

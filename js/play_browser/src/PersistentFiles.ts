@@ -127,3 +127,22 @@ export function removeOldFiles(dataPath: string) {
         indexedDB.deleteDatabase(dataPath);
     }
 }
+
+let askedToKeep = false;
+
+// Without this, a browser that's short of space can remove the saves by itself.
+// Firefox asks the player, so it waits until there's something to keep.
+export async function keepStorage() {
+    const storage = navigator.storage;
+    if(askedToKeep || !storage || typeof storage.persist !== "function") {
+        return;
+    }
+    askedToKeep = true;
+    try {
+        if(!await storage.persisted()) {
+            await storage.persist();
+        }
+    } catch {
+        // They stay as long as the browser likes.
+    }
+}

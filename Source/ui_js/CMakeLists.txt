@@ -60,7 +60,8 @@ target_link_options(Play PRIVATE "-sEXPORT_ES6=1")
 target_link_options(Play PRIVATE "-sUSE_ES6_IMPORT_META=0")
 target_link_options(Play PRIVATE "-sEXPORTED_FUNCTIONS=['_main', '_initVm']")
 # DiscImageDevice copies disc reads into HEAPU8 and wakes the reader through HEAP32.
-target_link_options(Play PRIVATE "-sEXPORTED_RUNTIME_METHODS=['ccall', 'FS', 'HEAPU8', 'HEAP32']")
+# The page asks AL whether the browser stopped the sound.
+target_link_options(Play PRIVATE "-sEXPORTED_RUNTIME_METHODS=['ccall', 'FS', 'HEAPU8', 'HEAP32', 'AL']")
 target_link_options(Play PRIVATE "-sFORCE_FILESYSTEM")
 # Memory cards and save states live under the personal data path, which is put
 # in the origin private file system (OPFS). Only WasmFS can do that.

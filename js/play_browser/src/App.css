@@ -175,6 +175,13 @@ kbd {
   letter-spacing: -0.03em;
 }
 
+.logo {
+  width: 0.95em;
+  height: 0.9em;
+  margin-right: 0.4em;
+  vertical-align: -0.05em;
+}
+
 .now-playing {
   flex: 1;
   min-width: 0;
@@ -362,6 +369,86 @@ kbd {
 
 .version {
   margin-left: auto;
+}
+
+.notice .button {
+  margin-top: 12px;
+  color: var(--text);
+}
+
+/* The game that waits while the start page is open */
+
+.waiting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 14px 16px 14px 20px;
+  border: 1px solid var(--accent);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.waiting-text {
+  display: grid;
+  min-width: 0;
+}
+
+.waiting-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.waiting-state {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.waiting .button {
+  flex: none;
+}
+
+/* Questions */
+
+.question-back {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(5 7 11 / 72%);
+}
+
+.question {
+  width: min(420px, 100%);
+  max-height: 100%;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.question h2 {
+  margin-bottom: 6px;
+  font-size: 1.15rem;
+}
+
+.question p {
+  color: var(--muted);
+}
+
+.question-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
 }
 
 /* Player */
@@ -954,6 +1041,17 @@ canvas:focus {
 
   .version {
     margin-left: 0;
+  }
+}
+
+@media (max-width: 400px) {
+  .stats {
+    display: none;
+  }
+
+  .tool {
+    min-width: 30px;
+    padding: 0 5px;
   }
 }
 

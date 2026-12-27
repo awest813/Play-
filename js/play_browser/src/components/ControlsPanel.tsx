@@ -35,6 +35,10 @@ export function ControlsPanel({ gamepads, preferences, onPreferences }: Props) {
     const onKeyDown = (event: KeyboardEvent) => {
       event.preventDefault();
       event.stopPropagation();
+      // The Enter that chose the button may still be held.
+      if(event.repeat) {
+        return;
+      }
       if(event.code === "Escape") {
         setBinding("");
       } else if(canBindKey(event.code)) {

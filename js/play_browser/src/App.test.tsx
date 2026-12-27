@@ -4,11 +4,14 @@ import { Provider } from 'react-redux';
 import App from './App';
 import { createPlayStore, init } from './Actions';
 import { PadButton } from './input/PadInput';
-import { PlayModule, initPlayModule } from './PlayModule';
+import { PlayModule, initPlayModule, isSoundBlocked, watchForCrashes } from './PlayModule';
 
 jest.mock('./PlayModule', () => ({
   PlayModule: { discImageDevice: {}, FS: {} },
   initPlayModule: jest.fn(),
+  watchForCrashes: jest.fn(),
+  resumeSound: jest.fn(),
+  isSoundBlocked: jest.fn(),
 }));
 
 const QUERY = 0, SAVE = 1, LOAD = 2, EXPORT = 3, IMPORT = 4, DELETE = 5;
@@ -181,6 +184,7 @@ test('goes back to the start page when the emulator cannot start a game', async 
   await setupGame();
   PlayModule.bootDiscImage.mockImplementation(() => PlayModule.onBootResult(0, 'No SYSTEM.CNF file found.'));
   openFile('bad.iso');
+  userEvent.click(button('Open it'));
   expect(await screen.findByRole('alert')).toHaveTextContent('No SYSTEM.CNF file found.');
   expect(gameInput()).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
@@ -194,6 +198,7 @@ test('keeps a running game when the next file cannot be opened', async () => {
     throw new Error('Failed to read ELF.');
   });
   openFile('bad.elf');
+  userEvent.click(button('Open it'));
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Failed to read ELF.'));
   expect(screen.getByText('game.iso')).toBeInTheDocument();
   expect(button('Save')).toBeEnabled();
@@ -243,12 +248,18 @@ test('pauses while the page is hidden, but does not resume what the player pause
 });
 
 test('asks before it starts a game over', async () => {
-  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
   await setupGame();
   userEvent.click(button('Restart'));
+  // The game waits for the answer, and doesn't get the keys.
+  expect(PlayModule.pauseGame).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(document.body, { code: 'KeyP' });
+  expect(PlayModule.resumeGame).not.toHaveBeenCalled();
+  fireEvent.keyDown(button('Start over'), { key: 'Escape' });
+  expect(PlayModule.resumeGame).toHaveBeenCalledTimes(1);
   expect(PlayModule.bootDiscImage).toHaveBeenCalledTimes(1);
-  confirm.mockReturnValue(true);
+
   userEvent.click(button('Restart'));
+  userEvent.click(button('Start over'));
   await waitFor(() => expect(PlayModule.bootDiscImage).toHaveBeenCalledTimes(2));
   await isRunning();
 });
@@ -269,12 +280,106 @@ test('sends keys to the pad while a game runs', async () => {
   PlayModule.setPadInput.mockClear();
   fireEvent.keyDown(button('Saves'), { code: 'Enter' });
   expect(PlayModule.setPadInput).not.toHaveBeenCalled();
+  // The other keys are still the game's.
+  fireEvent.keyDown(button('Saves'), { code: 'KeyZ' });
+  expect(PlayModule.setPadInput).toHaveBeenLastCalledWith(PadButton.Cross, 0xFF);
+});
+
+test('asks before another game replaces the one that runs', async () => {
+  await setupGame();
+  openFile('other.iso');
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Open other.iso?');
+  userEvent.click(button('Keep playing'));
+  expect(PlayModule.bootDiscImage).toHaveBeenCalledTimes(1);
+  expect(button('Pause')).toBeEnabled();
+
+  openFile('other.iso');
+  userEvent.click(button('Open it'));
+  await waitFor(() => expect(PlayModule.bootDiscImage).toHaveBeenLastCalledWith('other.iso'));
+  await isRunning();
+});
+
+test('keeps a paused game paused after a question', async () => {
+  await setupGame();
+  userEvent.click(button('Pause'));
+  userEvent.click(button('Restart'));
+  userEvent.click(button('Keep playing'));
+  expect(PlayModule.resumeGame).not.toHaveBeenCalled();
+});
+
+test('leaves a game waiting behind the start page', async () => {
+  await setupGame();
+  userEvent.click(button('Start page'));
+  expect(PlayModule.pauseGame).toHaveBeenCalled();
+  expect(screen.getByText('Open another game')).toBeInTheDocument();
+  PlayModule.setPadInput.mockClear();
+  fireEvent.keyDown(document.body, { code: 'KeyZ' });
+  expect(PlayModule.setPadInput).not.toHaveBeenCalled();
+
+  userEvent.click(button('Continue'));
+  expect(PlayModule.resumeGame).toHaveBeenCalled();
+  expect(screen.getByRole('status')).not.toHaveClass('toast-shown');
+  expect(button('Save')).toBeEnabled();
+
+  // Opening another one from there shows it.
+  userEvent.click(button('Start page'));
+  openFile('other.iso');
+  userEvent.click(button('Open it'));
+  await isRunning();
+  expect(PlayModule.bootDiscImage).toHaveBeenLastCalledWith('other.iso');
+});
+
+test('says that the emulator stopped', async () => {
+  await setupGame();
+  const crash = (watchForCrashes as jest.Mock).mock.calls.slice(-1)[0][0];
+  act(() => crash());
+  expect(screen.getByRole('alert')).toHaveTextContent("The emulator isn't running");
+  expect(button('Reload the page')).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
+});
+
+test('goes on saying why it cannot run when a controller is connected', async () => {
+  (initPlayModule as jest.Mock).mockImplementation(() => Promise.reject(new Error('No WebGL2.')));
+  setupApp().dispatch(init());
+  await screen.findByRole('alert');
+  fireEvent(window, Object.assign(new Event('gamepadconnected'), { gamepad: { id: 'Pad' } }));
+  expect(screen.getByRole('alert')).toHaveTextContent('No WebGL2.');
+});
+
+test('pauses a game that starts while the page is hidden', async () => {
+  await setupReady();
+  jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  openFile('game.iso');
+  await isRunning();
+  await waitFor(() => expect(button('Resume')).toBeEnabled());
+});
+
+test('says how to turn on the sound that the browser stopped', async () => {
+  (isSoundBlocked as jest.Mock).mockReturnValue(true);
+  await setupGame();
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Click the game to turn its sound on.'), { timeout: 2500 });
+});
+
+test('lets go of the on-screen buttons that go away under a finger', async () => {
+  // jsdom has neither.
+  Object.assign(window, { PointerEvent: window.MouseEvent });
+  HTMLElement.prototype.setPointerCapture = jest.fn();
+  await setupGame();
+  userEvent.click(button('Controls'));
+  userEvent.selectOptions(screen.getByLabelText('Show on-screen buttons'), 'on');
+  fireEvent.pointerDown(button('Cross'));
+  expect(PlayModule.setPadInput).toHaveBeenLastCalledWith(PadButton.Cross, 0xFF);
+  userEvent.selectOptions(screen.getByLabelText('Show on-screen buttons'), 'off');
+  expect(PlayModule.setPadInput).toHaveBeenLastCalledWith(PadButton.Cross, 0);
 });
 
 test('changes a key and keeps it', async () => {
   await setupGame();
   userEvent.click(button('Controls'));
   userEvent.click(button('Cross: Z'));
+  // Still held from choosing the button
+  fireEvent.keyDown(document.body, { code: 'Enter', repeat: true });
+  expect(button('Cross: press a key')).toBeInTheDocument();
   fireEvent.keyDown(document.body, { code: 'KeyP' });
   expect(button('Cross: P')).toBeInTheDocument();
   expect(JSON.parse(window.localStorage.getItem('play.preferences') || '').keys.cross).toBe('KeyP');
@@ -304,7 +409,11 @@ test('saves and loads in the current slot', async () => {
   await waitFor(() => expect(button('Load')).toBeEnabled());
 
   userEvent.click(button('Saves'));
-  userEvent.click(screen.getByRole('radio', { name: /Slot 4/ }));
+  userEvent.click(screen.getByRole('radio', { name: /Slot 1(?!0)/ }));
+  fireEvent.keyDown(screen.getByRole('radio', { name: /Slot 1(?!0)/ }), { key: 'ArrowDown' });
+  expect(screen.getByRole('radio', { name: /Slot 3/ })).toHaveFocus();
+  fireEvent.keyDown(screen.getByRole('radio', { name: /Slot 3/ }), { key: 'ArrowRight' });
+  expect(screen.getByRole('radio', { name: /Slot 4/ })).toBeChecked();
   fireEvent.keyDown(document.body, { code: 'F2' });
   await waitFor(() => expect(PlayModule.saveStateSlot).toHaveBeenLastCalledWith(3));
   await waitFor(() => expect(button('Load')).toBeEnabled());
