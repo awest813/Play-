@@ -182,6 +182,10 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 
 	shaderBuilder << "uniform sampler2D g_texture;" << std::endl;
 	shaderBuilder << "uniform sampler2D g_palette;" << std::endl;
+	for(uint32 level = 1; level <= caps.texLevelCount; level++)
+	{
+		shaderBuilder << "uniform sampler2D g_textureLevel" << level << ";" << std::endl;
+	}
 
 	shaderBuilder << "layout(std140) uniform FragmentParams" << std::endl;
 	shaderBuilder << "{" << std::endl;
@@ -194,9 +198,16 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 	shaderBuilder << "	uint g_alphaRef;" << std::endl;
 	shaderBuilder << "	float g_alphaFix;" << std::endl;
 	shaderBuilder << "	vec3 g_fogColor;" << std::endl;
+	shaderBuilder << "	float g_frameScale;" << std::endl;
+	shaderBuilder << "	vec2 g_lodParams;" << std::endl;
+	shaderBuilder << "	highp uvec2 g_ditherMatrix;" << std::endl;
+	if(caps.texReadTexels)
+	{
+		shaderBuilder << "	vec4 g_levelTransforms[" << (GsMipmap::MAX_LEVELS + 1) << "];" << std::endl;
+	}
 	shaderBuilder << "};" << std::endl;
 
-	if(caps.texClampS == TEXTURE_CLAMP_MODE_REGION_REPEAT || caps.texClampT == TEXTURE_CLAMP_MODE_REGION_REPEAT)
+	if(!caps.texReadTexels && (caps.texClampS == TEXTURE_CLAMP_MODE_REGION_REPEAT || caps.texClampT == TEXTURE_CLAMP_MODE_REGION_REPEAT))
 	{
 		shaderBuilder << s_andFunction << std::endl;
 		shaderBuilder << s_orFunction << std::endl;
@@ -228,6 +239,11 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 	}
 	shaderBuilder << "}" << std::endl;
 
+	if(caps.texReadTexels)
+	{
+		shaderBuilder << GenerateTexelFunctions(caps);
+	}
+
 	shaderBuilder << "void main()" << std::endl;
 	shaderBuilder << "{" << std::endl;
 
@@ -247,7 +263,7 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 	shaderBuilder << "	highp vec3 texCoord = v_texCoord;" << std::endl;
 	shaderBuilder << "	texCoord.st /= texCoord.p;" << std::endl;
 
-	if((caps.texClampS != TEXTURE_CLAMP_MODE_STD) || (caps.texClampT != TEXTURE_CLAMP_MODE_STD))
+	if(!caps.texReadTexels && ((caps.texClampS != TEXTURE_CLAMP_MODE_STD) || (caps.texClampT != TEXTURE_CLAMP_MODE_STD)))
 	{
 		shaderBuilder << "	texCoord.st *= g_textureSize.st;" << std::endl;
 		shaderBuilder << GenerateTexCoordClampingSection(static_cast<TEXTURE_CLAMP_MODE>(caps.texClampS), "s");
@@ -256,7 +272,11 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 	}
 
 	shaderBuilder << "	vec4 textureColor = vec4(1, 1, 1, 1);" << std::endl;
-	if(caps.isIndexedTextureSource())
+	if(caps.texReadTexels)
+	{
+		shaderBuilder << GenerateTexelSection(caps);
+	}
+	else if(caps.isIndexedTextureSource())
 	{
 		if(!caps.texBilinearFilter)
 		{
@@ -418,6 +438,11 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 			    static_cast<ALPHABLEND_C>(caps.alphaBlendC), static_cast<ALPHABLEND_ABD>(caps.alphaBlendD));
 		}
 
+		if(caps.hasDithering)
+		{
+			shaderBuilder << GenerateDitherSection(caps);
+		}
+
 		shaderBuilder << "	if(outputColor)" << std::endl;
 		shaderBuilder << "	{" << std::endl;
 		shaderBuilder << "		fragColor.xyz = finalColor;" << std::endl;
@@ -430,6 +455,11 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 	}
 	else
 	{
+		if(caps.hasDithering)
+		{
+			shaderBuilder << GenerateDitherSection(caps);
+		}
+
 		shaderBuilder << "	fragColor.xyz = finalColor;" << std::endl;
 		shaderBuilder << "	fragColor.a = finalAlpha;" << std::endl;
 
@@ -517,6 +547,140 @@ std::string CGSH_OpenGL::GenerateTexCoordClampingSection(TEXTURE_CLAMP_MODE clam
 
 	std::string shaderSource = shaderBuilder.str();
 	return shaderSource;
+}
+
+//Adds the matrix' entry to the color, then drops the bits that 16 bit pixels don't have
+std::string CGSH_OpenGL::GenerateDitherSection(const SHADERCAPS& caps)
+{
+	std::stringstream shaderBuilder;
+
+	shaderBuilder << "	highp ivec2 ditherPos = ivec2(gl_FragCoord.xy / g_frameScale) & 3;" << std::endl;
+	shaderBuilder << "	highp uint ditherRows = (ditherPos.y < 2) ? g_ditherMatrix.x : g_ditherMatrix.y;" << std::endl;
+	shaderBuilder << "	highp uint ditherEntry = (ditherRows >> uint((((ditherPos.y & 1) * 4) + ditherPos.x) * 4)) & 7u;" << std::endl;
+	shaderBuilder << "	highp ivec3 ditheredColor = ivec3(finalColor * 255.0 + 0.5) + int(ditherEntry) - 4;" << std::endl;
+	if(caps.ditherWrapsColor)
+	{
+		shaderBuilder << "	ditheredColor &= 255;" << std::endl;
+	}
+	else
+	{
+		shaderBuilder << "	ditheredColor = clamp(ditheredColor, 0, 255);" << std::endl;
+	}
+	shaderBuilder << "	finalColor = vec3(ditheredColor >> 3) / 31.0;" << std::endl;
+
+	return shaderBuilder.str();
+}
+
+//For shaders that read texels one by one, as the GS does
+std::string CGSH_OpenGL::GenerateTexelFunctions(const SHADERCAPS& caps)
+{
+	std::stringstream shaderBuilder;
+
+	auto wrapAxis = [&](uint32 clampMode, const char* axis) {
+		switch(clampMode)
+		{
+		case TEXTURE_CLAMP_MODE_STD:
+			shaderBuilder << "	texel." << axis << " &= levelSize." << axis << " - 1;" << std::endl;
+			break;
+		case TEXTURE_CLAMP_MODE_CLAMP:
+			shaderBuilder << "	texel." << axis << " = clamp(texel." << axis << ", 0, levelSize." << axis << " - 1);" << std::endl;
+			break;
+		case TEXTURE_CLAMP_MODE_REGION_CLAMP:
+			shaderBuilder << "	texel." << axis << " = min(max(texel." << axis << ", regionMin." << axis << "), regionMax." << axis << ");" << std::endl;
+			break;
+		case TEXTURE_CLAMP_MODE_REGION_REPEAT:
+			shaderBuilder << "	texel." << axis << " = (texel." << axis << " & regionMin." << axis << ") | regionMax." << axis << ";" << std::endl;
+			break;
+		default:
+			assert(false);
+			break;
+		}
+	};
+
+	//From a texel of a level to where its center is in the OpenGL texture
+	shaderBuilder << "highp vec2 getTexelPosition(highp ivec2 texel, highp ivec2 levelSize, int level)" << std::endl;
+	shaderBuilder << "{" << std::endl;
+	shaderBuilder << "	highp ivec2 regionMin = ivec2(g_clampMin) >> level;" << std::endl;
+	shaderBuilder << "	highp ivec2 regionMax = ivec2(g_clampMax) >> level;" << std::endl;
+	wrapAxis(caps.texClampS, "x");
+	wrapAxis(caps.texClampT, "y");
+	shaderBuilder << "	highp vec4 transform = g_levelTransforms[level];" << std::endl;
+	shaderBuilder << "	return ((vec2(texel) + 0.5) / vec2(levelSize)) * transform.xy + transform.zw;" << std::endl;
+	shaderBuilder << "}" << std::endl;
+
+	shaderBuilder << "vec4 getTexelColor(vec4 texel)" << std::endl;
+	shaderBuilder << "{" << std::endl;
+	if(caps.isIndexedTextureSource())
+	{
+		const char* entryCount = (caps.texSourceMode == TEXTURE_SOURCE_MODE_IDX4) ? "16.0" : "256.0";
+		shaderBuilder << "	return expandAlpha(textureLod(g_palette, vec2((texel.r * 255.0 + 0.5) / " << entryCount << ", 0), 0.0));" << std::endl;
+	}
+	else
+	{
+		shaderBuilder << "	return expandAlpha(texel);" << std::endl;
+	}
+	shaderBuilder << "}" << std::endl;
+
+	return shaderBuilder.str();
+}
+
+std::string CGSH_OpenGL::GenerateTexelSection(const SHADERCAPS& caps)
+{
+	std::stringstream shaderBuilder;
+
+	if(caps.texLevelCount != 0)
+	{
+		//The bias keeps rounding errors from going past a level
+		shaderBuilder << "	highp float lod = log2(abs(1.0 / v_texCoord.p)) * g_lodParams.x + g_lodParams.y - 0.03125;" << std::endl;
+		shaderBuilder << "	int level = int(clamp(lod, 0.0, " << caps.texLevelCount << ".0));" << std::endl;
+	}
+	else
+	{
+		shaderBuilder << "	int level = 0;" << std::endl;
+	}
+	shaderBuilder << "	highp ivec2 levelSize = max(ivec2(g_textureSize) >> level, ivec2(1, 1));" << std::endl;
+	shaderBuilder << "	highp vec2 texelPos = texCoord.st * vec2(levelSize);" << std::endl;
+	if(caps.texBilinearFilter)
+	{
+		shaderBuilder << "	texelPos -= vec2(0.5, 0.5);" << std::endl;
+	}
+	shaderBuilder << "	highp vec2 texelBase = floor(texelPos);" << std::endl;
+	shaderBuilder << "	highp vec2 position0 = getTexelPosition(ivec2(texelBase), levelSize, level);" << std::endl;
+	shaderBuilder << "	vec4 tl = vec4(0, 0, 0, 0);" << std::endl;
+	if(caps.texBilinearFilter)
+	{
+		shaderBuilder << "	highp vec2 position1 = getTexelPosition(ivec2(texelBase) + ivec2(1, 1), levelSize, level);" << std::endl;
+		shaderBuilder << "	vec4 tr = vec4(0, 0, 0, 0);" << std::endl;
+		shaderBuilder << "	vec4 bl = vec4(0, 0, 0, 0);" << std::endl;
+		shaderBuilder << "	vec4 br = vec4(0, 0, 0, 0);" << std::endl;
+	}
+	for(uint32 level = 0; level <= caps.texLevelCount; level++)
+	{
+		auto sampler = (level == 0) ? std::string("g_texture") : ("g_textureLevel" + std::to_string(level));
+		shaderBuilder << "	" << ((level == 0) ? "" : "else ") << "if(level == " << level << ")" << std::endl;
+		shaderBuilder << "	{" << std::endl;
+		shaderBuilder << "		tl = textureLod(" << sampler << ", position0, 0.0);" << std::endl;
+		if(caps.texBilinearFilter)
+		{
+			shaderBuilder << "		tr = textureLod(" << sampler << ", vec2(position1.x, position0.y), 0.0);" << std::endl;
+			shaderBuilder << "		bl = textureLod(" << sampler << ", vec2(position0.x, position1.y), 0.0);" << std::endl;
+			shaderBuilder << "		br = textureLod(" << sampler << ", position1, 0.0);" << std::endl;
+		}
+		shaderBuilder << "	}" << std::endl;
+	}
+	if(caps.texBilinearFilter)
+	{
+		shaderBuilder << "	vec2 f = texelPos - texelBase;" << std::endl;
+		shaderBuilder << "	vec4 top = mix(getTexelColor(tl), getTexelColor(tr), f.x);" << std::endl;
+		shaderBuilder << "	vec4 bottom = mix(getTexelColor(bl), getTexelColor(br), f.x);" << std::endl;
+		shaderBuilder << "	textureColor = mix(top, bottom, f.y);" << std::endl;
+	}
+	else
+	{
+		shaderBuilder << "	textureColor = getTexelColor(tl);" << std::endl;
+	}
+
+	return shaderBuilder.str();
 }
 
 std::string CGSH_OpenGL::GenerateAlphaTestSection(ALPHA_TEST_METHOD testMethod, ALPHA_TEST_FAIL_METHOD failMethod)

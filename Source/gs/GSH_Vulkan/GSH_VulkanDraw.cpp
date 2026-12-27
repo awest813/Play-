@@ -408,24 +408,6 @@ void CDraw::ComputeSourceColor(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS&
 
 	if(caps.hasTexture)
 	{
-		auto clampCoordinates =
-		    [&](CInt2Value textureIuv) {
-			    auto clampU = CDrawUtils::ClampTexCoord(b, caps.texClampU, textureIuv->x(), texSize->x(), clampMin->x(), clampMax->x());
-			    auto clampV = CDrawUtils::ClampTexCoord(b, caps.texClampV, textureIuv->y(), texSize->y(), clampMin->y(), clampMax->y());
-			    return NewInt2(clampU, clampV);
-		    };
-
-		auto getTextureColor =
-		    [&](CInt2Value textureIuv, CIntValue texMipLevel, CFloat4Lvalue& textureColor) {
-			    auto mipIuv = textureIuv->xy() / (NewInt2(b, 1, 1) << texMipLevel->xx());
-			    textureColor = CDrawUtils::GetTextureColor(b, caps.textureFormat, caps.clutFormat, mipIuv,
-			                                               textureMemory, clutBuffer, texSwizzleTable, texBufAddress, texBufWidth, texCsa);
-			    if(caps.textureHasAlpha)
-			    {
-				    CDrawUtils::ExpandAlpha(b, caps.textureFormat, caps.clutFormat, caps.textureBlackIsTransparent, textureColor, texA0, texA1);
-			    }
-		    };
-
 		auto textureSt = CFloat2Lvalue(b.CreateVariableFloat("textureSt"));
 		textureSt = inputTexCoord->xy() / inputTexCoord->zz();
 
@@ -465,6 +447,32 @@ void CDraw::ComputeSourceColor(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS&
 #undef ASSIGN_MIP
 		}
 
+		//Every level is a texture of its own: positions, and the regions they're clamped
+		//to, are in its texels
+		auto one = NewInt(b, 1);
+		auto levelWidth = CIntLvalue(b.CreateVariableInt("levelWidth"));
+		auto levelHeight = CIntLvalue(b.CreateVariableInt("levelHeight"));
+		levelWidth = Clamp(texSize->x() >> texMipLevel, one, texSize->x());
+		levelHeight = Clamp(texSize->y() >> texMipLevel, one, texSize->y());
+		auto levelSize = NewFloat2(ToFloat(levelWidth), ToFloat(levelHeight));
+
+		auto clampCoordinates =
+		    [&](CInt2Value textureIuv) {
+			    auto clampU = CDrawUtils::ClampTexCoord(b, caps.texClampU, textureIuv->x(), levelWidth, clampMin->x() >> texMipLevel, clampMax->x() >> texMipLevel);
+			    auto clampV = CDrawUtils::ClampTexCoord(b, caps.texClampV, textureIuv->y(), levelHeight, clampMin->y() >> texMipLevel, clampMax->y() >> texMipLevel);
+			    return NewInt2(clampU, clampV);
+		    };
+
+		auto getTextureColor =
+		    [&](CInt2Value textureIuv, CFloat4Lvalue& textureColor) {
+			    textureColor = CDrawUtils::GetTextureColor(b, caps.textureFormat, caps.clutFormat, textureIuv,
+			                                               textureMemory, clutBuffer, texSwizzleTable, texBufAddress, texBufWidth, texCsa);
+			    if(caps.textureHasAlpha)
+			    {
+				    CDrawUtils::ExpandAlpha(b, caps.textureFormat, caps.clutFormat, caps.textureBlackIsTransparent, textureColor, texA0, texA1);
+			    }
+		    };
+
 		if(caps.textureUseLinearFiltering)
 		{
 			//Linear Sampling
@@ -479,7 +487,7 @@ void CDraw::ComputeSourceColor(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS&
 			auto textureColorC = CFloat4Lvalue(b.CreateVariableFloat("textureColorC"));
 			auto textureColorD = CFloat4Lvalue(b.CreateVariableFloat("textureColorD"));
 
-			textureLinearPos = (textureSt * ToFloat(texSize)) + NewFloat2(b, -0.5f, -0.5f);
+			textureLinearPos = (textureSt * levelSize) + NewFloat2(b, -0.5f, -0.5f);
 			//Check if ST is infinite due to being divided by a Q equal to zero.
 			//Happens in map rendering for Simple 2000 Series Vol. 90 - The OneeChambara 2.
 			textureLinearAb = Mix(Fract(textureLinearPos), NewFloat2(b, 0, 0), IsInf(textureSt));
@@ -491,10 +499,10 @@ void CDraw::ComputeSourceColor(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS&
 			auto textureClampIuv0 = clampCoordinates(textureIuv0);
 			auto textureClampIuv1 = clampCoordinates(textureIuv1);
 
-			getTextureColor(NewInt2(textureClampIuv0->x(), textureClampIuv0->y()), texMipLevel, textureColorA);
-			getTextureColor(NewInt2(textureClampIuv1->x(), textureClampIuv0->y()), texMipLevel, textureColorB);
-			getTextureColor(NewInt2(textureClampIuv0->x(), textureClampIuv1->y()), texMipLevel, textureColorC);
-			getTextureColor(NewInt2(textureClampIuv1->x(), textureClampIuv1->y()), texMipLevel, textureColorD);
+			getTextureColor(NewInt2(textureClampIuv0->x(), textureClampIuv0->y()), textureColorA);
+			getTextureColor(NewInt2(textureClampIuv1->x(), textureClampIuv0->y()), textureColorB);
+			getTextureColor(NewInt2(textureClampIuv0->x(), textureClampIuv1->y()), textureColorC);
+			getTextureColor(NewInt2(textureClampIuv1->x(), textureClampIuv1->y()), textureColorD);
 
 			auto factorA = (NewFloat(b, 1.0f) - textureLinearAb->x()) * (NewFloat(b, 1.0f) - textureLinearAb->y());
 			auto factorB = textureLinearAb->x() * (NewFloat(b, 1.0f) - textureLinearAb->y());
@@ -511,9 +519,9 @@ void CDraw::ComputeSourceColor(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS&
 		{
 			//Point Sampling
 			//------------------------------
-			auto texelPos = ToInt(Floor(textureSt * ToFloat(texSize)));
+			auto texelPos = ToInt(Floor(textureSt * levelSize));
 			auto clampTexPos = clampCoordinates(texelPos);
-			getTextureColor(clampTexPos, texMipLevel, textureColor);
+			getTextureColor(clampTexPos, textureColor);
 		}
 
 		//The GS multiplies whole numbers: (texture * vertex) >> 7. Products are

@@ -193,7 +193,11 @@ CGSH_OpenGL::TEXTURE_INFO CGSH_OpenGL::PrepareTexture(const TEX0& tex0)
 	{
 		return texInfo;
 	}
+	return PrepareCachedTexture(tex0);
+}
 
+CGSH_OpenGL::TEXTURE_INFO CGSH_OpenGL::PrepareCachedTexture(const TEX0& tex0)
+{
 	auto texture = m_textureCache.Search(tex0);
 	if(!texture)
 	{
@@ -218,12 +222,16 @@ CGSH_OpenGL::TEXTURE_INFO CGSH_OpenGL::PrepareTexture(const TEX0& tex0)
 		texture->m_cachedArea.Invalidate(0, RAMSIZE);
 	}
 
+	TEXTURE_INFO texInfo;
 	texInfo.textureHandle = texture->m_textureHandle;
 
 	glBindTexture(GL_TEXTURE_2D, texture->m_textureHandle);
 	auto& cachedArea = texture->m_cachedArea;
 	auto texturePageSize = CGsPixelFormats::GetPsmPageSize(tex0.nPsm);
 	auto areaRect = cachedArea.GetAreaPageRect();
+
+	//Lines of small textures and levels aren't always multiples of 4 bytes
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
 	while(cachedArea.HasDirtyPages())
 	{
@@ -251,6 +259,7 @@ CGSH_OpenGL::TEXTURE_INFO CGSH_OpenGL::PrepareTexture(const TEX0& tex0)
 	}
 
 	cachedArea.ClearDirtyPages();
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 
 	return texInfo;
 }

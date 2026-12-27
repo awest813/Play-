@@ -135,6 +135,7 @@ private:
 		CLUT_CACHE_SIZE = 32,
 	};
 
+	//What the draws' level parameters were last made from
 	struct REG_STATE
 	{
 		bool isValid = false;

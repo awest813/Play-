@@ -81,6 +81,12 @@ Fixed:
 - **GS, both renderers:** bilinear filtering is right at the left and top
   edges of a clamped texture. It mixed in the next texel there. OpenGL
   was also half a texel off with CLUT textures.
+- **GS, both renderers:** mipmaps. OpenGL had none; Vulkan filtered smaller
+  levels wrongly. The addresses `MTBA` gives are right for textures whose
+  width and height differ.
+- **GS, OpenGL:** dithering of draws without blending, bilinear filtering of
+  textures that repeat a region, and readback of a frame buffer that has
+  another right after it in memory (its first lines could be black).
 - **GS, Vulkan:** dithering, and texture colours multiplied as whole numbers.
   Blending over them gave one step too much in 16 bit frame buffers.
 - **GS readback:** `PSMCT16S` and `PSMZ16` are read back. OpenGL reads back
@@ -88,7 +94,7 @@ Fixed:
 
 What their tests still find:
 
-- OpenGL has no mipmaps or dithering (`docs/RENDERERS.md`).
+- OpenGL doesn't dither blended draws (`docs/RENDERERS.md`).
 - One pixel of Doom 3 BFG's PAL text scene, on both renderers. Its texture
   coordinate is 0.996 texels, so Play draws texel 0; the test was made with
   PCSX2 and expects texel 1. Which one a console draws isn't known.

@@ -49,6 +49,7 @@ add_executable(PlayUnitTests
 	EventSchedulerTests.cpp
 	FpuCompareInputsTests.cpp
 	GifTests.cpp
+	GsMipmapTests.cpp
 	GsPixelFormatsTests.cpp
 	GsTextureCacheTests.cpp
 	IomanTests.cpp

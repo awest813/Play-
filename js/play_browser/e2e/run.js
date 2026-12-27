@@ -346,6 +346,7 @@ async function play(page, screenshotPath) {
         await open(page, program);
         await checkRuns(page, `in ${program}`);
     }
+    await checkPixels(page);
     await checkPad(page);
     await checkDiscs(page);
     await open(page, "gs_scenes.elf");
@@ -388,6 +389,33 @@ async function checkDiscs(page) {
     await open(page, makeFile("disc.iso", iso));
     await checkPicture(page, "from a disc again");
     console.log(`  disc: ${await checkRuns(page, "from a disc again")}`);
+}
+
+// gs_edges.elf compares what it drew, pixel by pixel, with what the console
+// draws. The screen is green if all's right, and red if not.
+async function checkPixels(page) {
+    await open(page, "gs_edges.elf");
+    for(let i = 0; i < 80; i++) {
+        const [r, g] = await readCenter(page);
+        check(r < 100, "gs_edges.elf found a wrong pixel");
+        if(g > 100) {
+            console.log("  every pixel of gs_edges.elf is right");
+            return;
+        }
+        await page.waitForTimeout(250);
+    }
+    throw new Error("gs_edges.elf doesn't finish");
+}
+
+async function readCenter(page) {
+    const picture = await page.locator("#outputCanvas").screenshot();
+    return page.evaluate(async (data) => {
+        const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + data)).blob());
+        const canvas = new OffscreenCanvas(1, 1);
+        const context = canvas.getContext("2d");
+        context.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+        return Array.from(context.getImageData(0, 0, 1, 1).data);
+    }, picture.toString("base64"));
 }
 
 // What pad_view.elf shows of the controller: the bits of the pressed buttons,

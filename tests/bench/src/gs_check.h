@@ -2,7 +2,7 @@
    frame buffer, read it back to EE memory and compare it with what the GS
    would have stored. The first wrong pixel is reported on the debug port
    (playbench --console) and the program exits, which is an error for the
-   benchmark tool. */
+   benchmark tool. The screen is green once everything passed, red if not. */
 #pragma once
 
 #include "bench.h"
@@ -12,6 +12,7 @@ typedef unsigned short u16;
 
 #define GS_PRIM 0x00
 #define GS_RGBAQ 0x01
+#define GS_ST 0x02
 #define GS_UV 0x03
 #define GS_XYZ2 0x05
 #define GS_TEX0_1 0x06
@@ -19,6 +20,7 @@ typedef unsigned short u16;
 #define GS_TEX1_1 0x14
 #define GS_XYOFFSET_1 0x18
 #define GS_PRMODECONT 0x1A
+#define GS_MIPTBP1_1 0x34
 #define GS_TEXFLUSH 0x3F
 #define GS_SCISSOR_1 0x40
 #define GS_ALPHA_1 0x42
@@ -35,6 +37,7 @@ typedef unsigned short u16;
 #define GS_FINISH 0x61
 
 #define GIF_REG_AD 0xE
+#define PRIM_TRIANGLE_STRIP 4
 #define PRIM_SPRITE 6
 #define PRIM_TME (1 << 4)
 #define PRIM_ABE (1 << 6)
@@ -46,11 +49,21 @@ typedef unsigned short u16;
 
 #define SIO_TXFIFO 0x1000F180
 
+#define REG64(addr) (*(volatile u64*)(addr))
+#define GS_PMODE 0x12000000
+#define GS_SMODE2 0x12000020
+#define GS_DISPFB1 0x12000070
+#define GS_DISPLAY1 0x12000080
+
 /* The area drawn to and read back */
 #define FB_WIDTH 64
 #define FB_HEIGHT 32
 #define TEX_BLOCK (100 * 32)
 #define CLUT_BLOCK (101 * 32)
+/* What the screen shows */
+#define SCREEN_PAGE 160
+#define SCREEN_WIDTH 640
+#define SCREEN_HEIGHT 448
 
 typedef struct
 {
@@ -206,6 +219,22 @@ static inline u32 pixel16(u32 x, u32 y)
 	return (g_readback[index / 2] >> ((index & 1) * 16)) & 0xFFFF;
 }
 
+static inline void show_result(u32 passed)
+{
+	begin();
+	set_frame(SCREEN_PAGE, PSMCT32);
+	ad(GS_FRAME_1, (u64)SCREEN_PAGE | ((u64)(SCREEN_WIDTH / 64) << 16));
+	ad(GS_SCISSOR_1, ((u64)(SCREEN_WIDTH - 1) << 16) | ((u64)(SCREEN_HEIGHT - 1) << 48));
+	ad(GS_PRIM, PRIM_SPRITE);
+	flat_sprite(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, passed ? rgba(0, 160, 0, 128) : rgba(192, 0, 0, 128));
+	send();
+	/* Read circuit 1, fixed alpha, not interlaced, 4 clocks a pixel */
+	REG64(GS_PMODE) = 1 | (1 << 2) | (1 << 5) | (0xFF << 8);
+	REG64(GS_SMODE2) = 0;
+	REG64(GS_DISPFB1) = (u64)SCREEN_PAGE | ((u64)(SCREEN_WIDTH / 64) << 9);
+	REG64(GS_DISPLAY1) = ((u64)3 << 23) | ((u64)(SCREEN_WIDTH * 4 - 1) << 32) | ((u64)(SCREEN_HEIGHT - 1) << 44);
+}
+
 static inline void check(const char* name, u32 x, u32 y, u32 actual, u32 expected, u32 tolerance)
 {
 	for(u32 shift = 0; shift < 32; shift += 8)
@@ -223,6 +252,7 @@ static inline void check(const char* name, u32 x, u32 y, u32 actual, u32 expecte
 			print(" expected ");
 			print_hex(expected);
 			print("\n");
+			show_result(0);
 			fail();
 		}
 	}

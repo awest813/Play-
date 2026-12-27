@@ -471,6 +471,28 @@ public:
 	};
 	static_assert(sizeof(CLAMP) == sizeof(uint64), "Size of CLAMP struct must be 8 bytes.");
 
+	enum LOD_CALC
+	{
+		LOD_CALC_DYNAMIC = 0,
+		LOD_CALC_STATIC = 1,
+	};
+
+	enum MAG_FILTER
+	{
+		MAG_FILTER_NEAREST = 0,
+		MAG_FILTER_LINEAR = 1
+	};
+
+	enum MIN_FILTER
+	{
+		MIN_FILTER_NEAREST = 0,
+		MIN_FILTER_LINEAR = 1,
+		MIN_FILTER_NEAREST_MIP_NEAREST = 2,
+		MIN_FILTER_NEAREST_MIP_LINEAR = 3,
+		MIN_FILTER_LINEAR_MIP_NEAREST = 4,
+		MIN_FILTER_LINEAR_MIP_LINEAR = 5
+	};
+
 	//Reg 0x14/0x15
 	struct TEX1 : public convertible<uint64>
 	{
@@ -1007,28 +1029,6 @@ protected:
 	{
 		REGISTERWRITEBUFFER_SIZE = 0x140000,
 		REGISTERWRITEBUFFER_SUBMIT_THRESHOLD = 0x100
-	};
-
-	enum LOD_CALC
-	{
-		LOD_CALC_DYNAMIC = 0,
-		LOD_CALC_STATIC = 1,
-	};
-
-	enum MAG_FILTER
-	{
-		MAG_FILTER_NEAREST = 0,
-		MAG_FILTER_LINEAR = 1
-	};
-
-	enum MIN_FILTER
-	{
-		MIN_FILTER_NEAREST = 0,
-		MIN_FILTER_LINEAR = 1,
-		MIN_FILTER_NEAREST_MIP_NEAREST = 2,
-		MIN_FILTER_NEAREST_MIP_LINEAR = 3,
-		MIN_FILTER_LINEAR_MIP_NEAREST = 4,
-		MIN_FILTER_LINEAR_MIP_LINEAR = 5
 	};
 
 	//-----------------------------------

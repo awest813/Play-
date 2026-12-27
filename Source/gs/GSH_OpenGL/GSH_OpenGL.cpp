@@ -33,6 +33,9 @@
 #endif
 #define UNUSED_BUFFER_FRAMES 60
 
+//Units 0 and 1 are the texture (or its base level) and its palette
+#define TEXTURE_LEVELS_UNIT 2
+
 // clang-format off
 const GLenum CGSH_OpenGL::g_nativeClampModes[CGSHandler::CLAMP_MODE_MAX] =
 {
@@ -565,6 +568,15 @@ Framework::OpenGl::ProgramPtr CGSH_OpenGL::GetShaderFromCaps(const SHADERCAPS& s
 			glUniform1i(paletteUniform, 1);
 		}
 
+		for(uint32 level = 1; level <= shaderCaps.texLevelCount; level++)
+		{
+			auto levelUniform = glGetUniformLocation(*shader, ("g_textureLevel" + std::to_string(level)).c_str());
+			if(levelUniform != -1)
+			{
+				glUniform1i(levelUniform, TEXTURE_LEVELS_UNIT + level - 1);
+			}
+		}
+
 		auto vertexParamsUniformBlock = glGetUniformBlockIndex(*shader, "VertexParams");
 		if(vertexParamsUniformBlock != GL_INVALID_INDEX)
 		{
@@ -599,7 +611,12 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 	uint64 tex1Reg = m_nReg[GS_REG_TEX1_1 + context];
 	uint64 texAReg = m_nReg[GS_REG_TEXA];
 	uint64 clampReg = m_nReg[GS_REG_CLAMP_1 + context];
+	uint64 miptbp1Reg = m_nReg[GS_REG_MIPTBP1_1 + context];
+	uint64 miptbp2Reg = m_nReg[GS_REG_MIPTBP2_1 + context];
 	uint64 fogColReg = m_nReg[GS_REG_FOGCOL];
+	uint64 dimxReg = m_nReg[GS_REG_DIMX];
+	uint64 dtheReg = m_nReg[GS_REG_DTHE];
+	uint64 colClampReg = m_nReg[GS_REG_COLCLAMP];
 	uint64 scissorReg = m_nReg[GS_REG_SCISSOR_1 + context];
 
 	//--------------------------------------------------------
@@ -607,9 +624,10 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 	//--------------------------------------------------------
 
 	auto shaderCaps = make_convertible<SHADERCAPS>(0);
-	FillShaderCapsFromTexture(shaderCaps, tex0Reg, tex1Reg, texAReg, clampReg);
+	FillShaderCapsFromTexture(shaderCaps, primReg, tex0Reg, tex1Reg, texAReg, clampReg);
 	FillShaderCapsFromTest(shaderCaps, testReg);
 	FillShaderCapsFromAlpha(shaderCaps, prim.nAlpha != 0, alphaReg);
+	FillShaderCapsFromDithering(shaderCaps, prim.nAlpha != 0, frameReg, dtheReg, colClampReg);
 
 	if(prim.nFog)
 	{
@@ -619,6 +637,8 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 	if(!prim.nTexture)
 	{
 		shaderCaps.texSourceMode = TEXTURE_SOURCE_MODE_NONE;
+		shaderCaps.texReadTexels = 0;
+		shaderCaps.texLevelCount = 0;
 	}
 
 	//--------------------------------------------------------
@@ -638,12 +658,18 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 		   (m_renderState.tex1Reg == tex1Reg) &&
 		   (m_renderState.texAReg == texAReg) &&
 		   (m_renderState.clampReg == clampReg) &&
-		   (m_renderState.fogColReg == fogColReg))
+		   (m_renderState.miptbp1Reg == miptbp1Reg) &&
+		   (m_renderState.miptbp2Reg == miptbp2Reg) &&
+		   (m_renderState.fogColReg == fogColReg) &&
+		   (m_renderState.dimxReg == dimxReg))
 		{
 			// Nothing changed.
 			auto offsetFast = make_convertible<XYOFFSET>(m_nReg[GS_REG_XYOFFSET_1 + context]);
 			m_nPrimOfsX = offsetFast.GetX();
 			m_nPrimOfsY = offsetFast.GetY();
+			//These only matter to the shader caps
+			m_renderState.dtheReg = dtheReg;
+			m_renderState.colClampReg = colClampReg;
 			return;
 		}
 	}
@@ -664,10 +690,12 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 	bool textureEnableChanged = !m_renderState.isValid || (prevPrim.nTexture != prim.nTexture);
 	bool textureChanged = !m_renderState.isValid || !m_renderState.isTextureStateValid ||
 	                      (m_renderState.tex0Reg != tex0Reg) || (m_renderState.tex1Reg != tex1Reg) || (m_renderState.texAReg != texAReg) ||
-	                      (m_renderState.clampReg != clampReg) || textureEnableChanged;
+	                      (m_renderState.clampReg != clampReg) || (m_renderState.miptbp1Reg != miptbp1Reg) ||
+	                      (m_renderState.miptbp2Reg != miptbp2Reg) || textureEnableChanged;
 	bool fogColorChanged = !m_renderState.isValid || (m_renderState.fogColReg != fogColReg);
+	bool ditheringChanged = !m_renderState.isValid || (m_renderState.dimxReg != dimxReg);
 
-	bool needFlush = shaderChanged || primChanged || alphaChanged || testChanged || zbufChanged || framebufferRelatedChanged || textureChanged || fogColorChanged;
+	bool needFlush = shaderChanged || primChanged || alphaChanged || testChanged || zbufChanged || framebufferRelatedChanged || textureChanged || fogColorChanged || ditheringChanged;
 	if(needFlush)
 	{
 		FlushVertexBuffer();
@@ -720,7 +748,7 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 	if(textureChanged)
 	{
 		m_buffersReplaced = false;
-		SetupTexture(primReg, tex0Reg, tex1Reg, texAReg, clampReg);
+		SetupTexture(primReg, tex0Reg, tex1Reg, texAReg, clampReg, miptbp1Reg, miptbp2Reg);
 		if(m_buffersReplaced)
 		{
 			//Likewise, the other way around
@@ -733,6 +761,11 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 	{
 		SetupFogColor(fogColReg);
 		CHECKGLERROR();
+	}
+
+	if(ditheringChanged)
+	{
+		SetupDithering(dimxReg);
 	}
 
 	auto offset = make_convertible<XYOFFSET>(m_nReg[GS_REG_XYOFFSET_1 + context]);
@@ -754,7 +787,12 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 	m_renderState.tex1Reg = tex1Reg;
 	m_renderState.texAReg = texAReg;
 	m_renderState.clampReg = clampReg;
+	m_renderState.miptbp1Reg = miptbp1Reg;
+	m_renderState.miptbp2Reg = miptbp2Reg;
 	m_renderState.fogColReg = fogColReg;
+	m_renderState.dimxReg = dimxReg;
+	m_renderState.dtheReg = dtheReg;
+	m_renderState.colClampReg = colClampReg;
 }
 
 void CGSH_OpenGL::SetupBlendingFunction(uint64 alphaReg)
@@ -1091,6 +1129,7 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	GrowDepthbuffer(depthbuffer, framebuffer->m_height);
 	framebuffer->m_lastUseFrame = m_frameNumber;
 	depthbuffer->m_lastUseFrame = m_frameNumber;
+	MarkFramebufferDrawn(framebuffer, lines);
 
 	CommitFramebufferDirtyPages(framebuffer, scissor.scay0, scissor.scay1);
 
@@ -1145,6 +1184,16 @@ void CGSH_OpenGL::SetupFogColor(uint64 fogColReg)
 	m_validGlState &= ~GLSTATE_FRAGMENT_PARAMS;
 }
 
+void CGSH_OpenGL::SetupDithering(uint64 dimxReg)
+{
+	//Entries go from -4 to 3: shaders take 4 off
+	uint64 matrix = (dimxReg ^ 0x4444444444444444ULL) & 0x7777777777777777ULL;
+	m_fragmentParams.ditherMatrix[0] = static_cast<uint32>(matrix);
+	m_fragmentParams.ditherMatrix[1] = static_cast<uint32>(matrix >> 32);
+	m_fragmentParams.frameScale = static_cast<float>(m_fbScale);
+	m_validGlState &= ~GLSTATE_FRAGMENT_PARAMS;
+}
+
 bool CGSH_OpenGL::CanRegionRepeatClampModeSimplified(uint32 clampMin, uint32 clampMax)
 {
 	for(unsigned int j = 1; j < 0x3FF; j = ((j << 1) | 1))
@@ -1174,14 +1223,30 @@ bool CGSH_OpenGL::RequiresAlphaTestDepthTest_DepthFetch(const TEST& test) const
 	return true;
 }
 
-void CGSH_OpenGL::FillShaderCapsFromTexture(SHADERCAPS& shaderCaps, const uint64& tex0Reg, const uint64& tex1Reg, const uint64& texAReg, const uint64& clampReg)
+GsMipmap::SAMPLING CGSH_OpenGL::GetTextureSampling(const PRMODE& prim, const TEX1& tex1) const
 {
+	auto sampling = GsMipmap::GetSampling(tex1, !prim.nUseUV && (m_primitiveType != PRIM_SPRITE));
+	sampling.linear |= m_forceBilinearTextures;
+	return sampling;
+}
+
+bool CGSH_OpenGL::NeedsTexelReads(const GsMipmap::SAMPLING& sampling, const CLAMP& clamp)
+{
+	//Neighbours of a texel in a repeated region can be anywhere
+	bool hasRegionRepeat = (clamp.nWMS == CLAMP_MODE_REGION_REPEAT) || (clamp.nWMT == CLAMP_MODE_REGION_REPEAT);
+	return sampling.perPixelLevel || (sampling.linear && hasRegionRepeat);
+}
+
+void CGSH_OpenGL::FillShaderCapsFromTexture(SHADERCAPS& shaderCaps, const uint64& primReg, const uint64& tex0Reg, const uint64& tex1Reg, const uint64& texAReg, const uint64& clampReg)
+{
+	auto sampling = GetTextureSampling(make_convertible<PRMODE>(primReg), make_convertible<TEX1>(tex1Reg));
 	auto tex0 = make_convertible<TEX0>(tex0Reg);
 	auto tex1 = make_convertible<TEX1>(tex1Reg);
 	auto texA = make_convertible<TEXA>(texAReg);
-	auto clamp = make_convertible<CLAMP>(clampReg);
+	auto clamp = GsMipmap::GetLevelClamp(make_convertible<CLAMP>(clampReg), sampling.level);
 
 	shaderCaps.texSourceMode = TEXTURE_SOURCE_MODE_STD;
+	shaderCaps.texReadTexels = NeedsTexelReads(sampling, clamp);
 
 	if((clamp.nWMS >= CLAMP_MODE_CLAMP) || (clamp.nWMT >= CLAMP_MODE_CLAMP))
 	{
@@ -1190,25 +1255,22 @@ void CGSH_OpenGL::FillShaderCapsFromTexture(SHADERCAPS& shaderCaps, const uint64
 		clampMode[0] = g_shaderClampModes[clamp.nWMS];
 		clampMode[1] = g_shaderClampModes[clamp.nWMT];
 
-		if(clampMode[0] == TEXTURE_CLAMP_MODE_REGION_REPEAT && CanRegionRepeatClampModeSimplified(clamp.GetMinU(), clamp.GetMaxU())) clampMode[0] = TEXTURE_CLAMP_MODE_REGION_REPEAT_SIMPLE;
-		if(clampMode[1] == TEXTURE_CLAMP_MODE_REGION_REPEAT && CanRegionRepeatClampModeSimplified(clamp.GetMinV(), clamp.GetMaxV())) clampMode[1] = TEXTURE_CLAMP_MODE_REGION_REPEAT_SIMPLE;
+		if(clampMode[0] == TEXTURE_CLAMP_MODE_REGION_REPEAT && !shaderCaps.texReadTexels && CanRegionRepeatClampModeSimplified(clamp.GetMinU(), clamp.GetMaxU())) clampMode[0] = TEXTURE_CLAMP_MODE_REGION_REPEAT_SIMPLE;
+		if(clampMode[1] == TEXTURE_CLAMP_MODE_REGION_REPEAT && !shaderCaps.texReadTexels && CanRegionRepeatClampModeSimplified(clamp.GetMinV(), clamp.GetMaxV())) clampMode[1] = TEXTURE_CLAMP_MODE_REGION_REPEAT_SIMPLE;
 
 		shaderCaps.texClampS = clampMode[0];
 		shaderCaps.texClampT = clampMode[1];
 	}
 
-	if(CGsPixelFormats::IsPsmIDTEX(tex0.nPsm))
+	if(CGsPixelFormats::IsPsmIDTEX(tex0.nPsm) || shaderCaps.texReadTexels)
 	{
-		if((tex1.nMinFilter != MIN_FILTER_NEAREST) || (tex1.nMagFilter != MIN_FILTER_NEAREST))
-		{
-			//We'll need to filter the texture manually
-			shaderCaps.texBilinearFilter = 1;
-		}
+		//We'll need to filter the texture manually
+		shaderCaps.texBilinearFilter = sampling.linear;
+	}
 
-		if(m_forceBilinearTextures)
-		{
-			shaderCaps.texBilinearFilter = 1;
-		}
+	if(sampling.perPixelLevel)
+	{
+		shaderCaps.texLevelCount = std::min<uint32>(tex1.nMaxMip, GsMipmap::MAX_LEVELS);
 	}
 
 	if(tex0.nColorComp == 1)
@@ -1299,11 +1361,26 @@ void CGSH_OpenGL::FillShaderCapsFromAlpha(SHADERCAPS& shaderCaps, bool alphaEnab
 	}
 }
 
-void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, uint64 texAReg, uint64 clampReg)
+void CGSH_OpenGL::FillShaderCapsFromDithering(SHADERCAPS& shaderCaps, bool alphaEnabled, const uint64& frameReg, const uint64& dtheReg, const uint64& colClampReg) const
+{
+	if((dtheReg & 1) == 0) return;
+
+	auto frame = make_convertible<FRAME>(frameReg);
+	if((frame.nPsm != PSMCT16) && (frame.nPsm != PSMCT16S)) return;
+
+	//It comes after blending: when that's not in the shader, blended draws go without
+	if(alphaEnabled && m_alphaBlendingEnabled && !m_hasFramebufferFetchExtension) return;
+
+	shaderCaps.hasDithering = 1;
+	shaderCaps.ditherWrapsColor = (colClampReg & 1) == 0;
+}
+
+void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, uint64 texAReg, uint64 clampReg, uint64 miptbp1Reg, uint64 miptbp2Reg)
 {
 	m_textureFramebuffer.reset();
 	m_renderState.texture0Handle = 0;
 	m_renderState.texture1Handle = 0;
+	m_renderState.levelTex0Reg = tex0Reg;
 	m_renderState.texture0MinFilter = GL_NEAREST;
 	m_renderState.texture0MagFilter = GL_NEAREST;
 	m_renderState.texture0WrapS = GL_CLAMP_TO_EDGE;
@@ -1320,47 +1397,52 @@ void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, u
 	auto tex0 = make_convertible<TEX0>(tex0Reg);
 	auto tex1 = make_convertible<TEX1>(tex1Reg);
 	auto texA = make_convertible<TEXA>(texAReg);
-	auto clamp = make_convertible<CLAMP>(clampReg);
+	auto miptbp1 = make_convertible<MIPTBP1>(miptbp1Reg);
+	auto miptbp2 = make_convertible<MIPTBP2>(miptbp2Reg);
 
+	//Coordinates of vertices are in texels of the base level
 	m_nTexWidth = tex0.GetWidth();
 	m_nTexHeight = tex0.GetHeight();
+
+	auto sampling = GetTextureSampling(prim, tex1);
+	tex0 = GsMipmap::GetLevelTexture(tex0, sampling.level, miptbp1, miptbp2);
+	auto clamp = GsMipmap::GetLevelClamp(make_convertible<CLAMP>(clampReg), sampling.level);
+	m_renderState.levelTex0Reg = tex0;
 
 	auto texInfo = PrepareTexture(tex0);
 	m_renderState.texture0Handle = texInfo.textureHandle;
 	m_renderState.texture0AlphaAsIndex = texInfo.alphaAsIndex;
 
-	//Setup sampling modes
-	switch(tex1.nMagFilter)
+	if(CGsPixelFormats::IsPsmIDTEX(tex0.nPsm))
 	{
-	case MAG_FILTER_NEAREST:
-		m_renderState.texture0MagFilter = GL_NEAREST;
-		break;
-	case MAG_FILTER_LINEAR:
-		m_renderState.texture0MagFilter = GL_LINEAR;
-		break;
+		m_renderState.texture1Handle = PreparePalette(tex0);
 	}
 
-	switch(tex1.nMinFilter)
+	m_fragmentParams.textureSize[0] = static_cast<float>(tex0.GetWidth());
+	m_fragmentParams.textureSize[1] = static_cast<float>(tex0.GetHeight());
+	m_fragmentParams.texelSize[0] = 1.0f / static_cast<float>(tex0.GetWidth());
+	m_fragmentParams.texelSize[1] = 1.0f / static_cast<float>(tex0.GetHeight());
+	m_fragmentParams.texA0 = static_cast<float>(texA.nTA0) / 255.f;
+	m_fragmentParams.texA1 = static_cast<float>(texA.nTA1) / 255.f;
+	m_validGlState &= ~GLSTATE_FRAGMENT_PARAMS;
+
+	if(NeedsTexelReads(sampling, clamp))
 	{
-	case MIN_FILTER_NEAREST:
-	case MIN_FILTER_NEAREST_MIP_NEAREST:
-	case MIN_FILTER_NEAREST_MIP_LINEAR:
-		m_renderState.texture0MinFilter = GL_NEAREST;
-		break;
-	case MIN_FILTER_LINEAR:
-	case MIN_FILTER_LINEAR_MIP_NEAREST:
-	case MIN_FILTER_LINEAR_MIP_LINEAR:
-		m_renderState.texture0MinFilter = GL_LINEAR;
-		break;
-	default:
-		assert(0);
-		break;
+		//The shader clamps and filters, in the level it picks if there are more than one
+		m_fragmentParams.clampMin[0] = static_cast<float>(clamp.GetMinU());
+		m_fragmentParams.clampMin[1] = static_cast<float>(clamp.GetMinV());
+		m_fragmentParams.clampMax[0] = static_cast<float>(clamp.GetMaxU());
+		m_fragmentParams.clampMax[1] = static_cast<float>(clamp.GetMaxV());
+		uint32 levelCount = sampling.perPixelLevel ? std::min<uint32>(tex1.nMaxMip, GsMipmap::MAX_LEVELS) : 0;
+		SetupTexelReads(tex0, tex1, texInfo, levelCount, miptbp1, miptbp2);
+		return;
 	}
 
-	if(m_forceBilinearTextures)
+	//Indexed textures are filtered manually
+	if(sampling.linear && !CGsPixelFormats::IsPsmIDTEX(tex0.nPsm))
 	{
-		m_renderState.texture0MagFilter = GL_LINEAR;
 		m_renderState.texture0MinFilter = GL_LINEAR;
+		m_renderState.texture0MagFilter = GL_LINEAR;
 	}
 
 	float clampMin[2] = {0, 0};
@@ -1405,19 +1487,6 @@ void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, u
 		}
 	}
 
-	if(CGsPixelFormats::IsPsmIDTEX(tex0.nPsm) &&
-	   (m_renderState.texture0MinFilter != GL_NEAREST || m_renderState.texture0MagFilter != GL_NEAREST))
-	{
-		//We'll need to filter the texture manually
-		m_renderState.texture0MinFilter = GL_NEAREST;
-		m_renderState.texture0MagFilter = GL_NEAREST;
-	}
-
-	if(CGsPixelFormats::IsPsmIDTEX(tex0.nPsm))
-	{
-		m_renderState.texture1Handle = PreparePalette(tex0);
-	}
-
 	memset(m_vertexParams.texMatrix, 0, sizeof(m_vertexParams.texMatrix));
 	m_vertexParams.texMatrix[0 + (0 * 4)] = texInfo.scaleRatioX;
 	m_vertexParams.texMatrix[1 + (1 * 4)] = texInfo.scaleRatioY;
@@ -1426,17 +1495,51 @@ void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, u
 	m_vertexParams.texMatrix[3 + (3 * 4)] = 1;
 	m_validGlState &= ~GLSTATE_VERTEX_PARAMS;
 
-	m_fragmentParams.textureSize[0] = static_cast<float>(tex0.GetWidth());
-	m_fragmentParams.textureSize[1] = static_cast<float>(tex0.GetHeight());
-	m_fragmentParams.texelSize[0] = 1.0f / static_cast<float>(tex0.GetWidth());
-	m_fragmentParams.texelSize[1] = 1.0f / static_cast<float>(tex0.GetHeight());
 	m_fragmentParams.clampMin[0] = clampMin[0];
 	m_fragmentParams.clampMin[1] = clampMin[1];
 	m_fragmentParams.clampMax[0] = clampMax[0];
 	m_fragmentParams.clampMax[1] = clampMax[1];
-	m_fragmentParams.texA0 = static_cast<float>(texA.nTA0) / 255.f;
-	m_fragmentParams.texA1 = static_cast<float>(texA.nTA1) / 255.f;
-	m_validGlState &= ~GLSTATE_FRAGMENT_PARAMS;
+}
+
+void CGSH_OpenGL::SetupTexelReads(const TEX0& tex0, const TEX1& tex1, const TEXTURE_INFO& baseInfo, uint32 levelCount, const MIPTBP1& miptbp1, const MIPTBP2& miptbp2)
+{
+	auto setTransform = [this](uint32 level, const TEXTURE_INFO& texInfo) {
+		auto transform = m_fragmentParams.levelTransforms[level];
+		transform[0] = texInfo.scaleRatioX;
+		transform[1] = texInfo.scaleRatioY;
+		transform[2] = texInfo.offsetX;
+		transform[3] = 0;
+	};
+
+	setTransform(0, baseInfo);
+	auto baseFramebuffer = m_textureFramebuffer;
+	for(uint32 level = 1; level <= levelCount; level++)
+	{
+		auto levelTex0 = GsMipmap::GetLevelTexture(tex0, level, miptbp1, miptbp2);
+		auto texInfo = SearchTextureFramebuffer(levelTex0);
+		//One that's in the frame buffer that's drawn to can't be read from there
+		if((texInfo.textureHandle == 0) || (m_textureFramebuffer->m_framebuffer == m_renderState.framebufferHandle))
+		{
+			texInfo = PrepareCachedTexture(levelTex0);
+		}
+		m_renderState.textureLevelHandles[level - 1] = texInfo.textureHandle;
+		m_renderState.textureLevelAlphaAsIndex[level - 1] = texInfo.alphaAsIndex;
+		setTransform(level, texInfo);
+	}
+	m_textureFramebuffer = baseFramebuffer;
+
+	m_fragmentParams.lodScale = static_cast<float>(1 << tex1.nLODL);
+	m_fragmentParams.lodK = tex1.GetK();
+
+	m_renderState.texture0WrapS = GL_CLAMP_TO_EDGE;
+	m_renderState.texture0WrapT = GL_CLAMP_TO_EDGE;
+
+	memset(m_vertexParams.texMatrix, 0, sizeof(m_vertexParams.texMatrix));
+	for(uint32 i = 0; i < 4; i++)
+	{
+		m_vertexParams.texMatrix[i + (i * 4)] = 1;
+	}
+	m_validGlState &= ~GLSTATE_VERTEX_PARAMS;
 }
 
 CGSH_OpenGL::FramebufferPtr CGSH_OpenGL::FindFramebuffer(const FRAME& frame) const
@@ -1881,6 +1984,17 @@ void CGSH_OpenGL::DoRenderPass()
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, m_renderState.texture0WrapT);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, m_renderState.texture0AlphaAsIndex ? GL_ALPHA : GL_RED);
 
+		for(uint32 i = 0; i < m_renderState.shaderCaps.texLevelCount; i++)
+		{
+			glActiveTexture(GL_TEXTURE0 + TEXTURE_LEVELS_UNIT + i);
+			glBindTexture(GL_TEXTURE_2D, m_renderState.textureLevelHandles[i]);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, m_renderState.textureLevelAlphaAsIndex[i] ? GL_ALPHA : GL_RED);
+		}
+
 		//The palette, whose parameters are set when it's made. Without one,
 		//shaders don't read it. This leaves unit 1 active: textures bound to
 		//be made or updated must not replace texture 0.
@@ -1965,7 +2079,7 @@ void CGSH_OpenGL::CopyFeedbackTexture(const FramebufferPtr& framebuffer)
 
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer->m_framebuffer);
 	//Only the lines this draw reads: games do this for each of many small draws
-	auto tex0 = make_convertible<TEX0>(m_renderState.tex0Reg);
+	auto tex0 = make_convertible<TEX0>(m_renderState.levelTex0Reg);
 	uint32 lines = std::min<uint32>(GetTextureLineCount(tex0, make_convertible<CLAMP>(m_renderState.clampReg)), framebuffer->m_height);
 	glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, lines * m_fbScale);
 	CHECKGLERROR();
@@ -2082,6 +2196,13 @@ void CGSH_OpenGL::ProcessPrim(uint64 value)
 	if(newPrimitiveType != m_primitiveType)
 	{
 		FlushVertexBuffer();
+		auto tex1 = make_convertible<TEX1>(m_renderState.tex1Reg);
+		if((tex1.nMaxMip != 0) && (tex1.nLODMethod == LOD_CALC_DYNAMIC) &&
+		   ((newPrimitiveType == PRIM_SPRITE) != (m_primitiveType == PRIM_SPRITE)))
+		{
+			//Sprites don't pick texture levels like the others
+			m_renderState.isTextureStateValid = false;
+		}
 	}
 	m_primitiveType = newPrimitiveType;
 	switch(m_primitiveType)
@@ -2166,6 +2287,8 @@ void CGSH_OpenGL::VertexKick(uint8 nRegister, uint64 nValue)
 				uint64 tex1Reg = m_nReg[GS_REG_TEX1_1 + ctx];
 				uint64 texAReg = m_nReg[GS_REG_TEXA];
 				uint64 clampReg = m_nReg[GS_REG_CLAMP_1 + ctx];
+				uint64 miptbp1Reg = m_nReg[GS_REG_MIPTBP1_1 + ctx];
+				uint64 miptbp2Reg = m_nReg[GS_REG_MIPTBP2_1 + ctx];
 				uint64 fogColReg = m_nReg[GS_REG_FOGCOL];
 				uint64 scissorReg = m_nReg[GS_REG_SCISSOR_1 + ctx];
 				if(m_renderState.primReg == primReg &&
@@ -2177,7 +2300,12 @@ void CGSH_OpenGL::VertexKick(uint8 nRegister, uint64 nValue)
 				   m_renderState.tex1Reg == tex1Reg &&
 				   m_renderState.texAReg == texAReg &&
 				   m_renderState.clampReg == clampReg &&
+				   m_renderState.miptbp1Reg == miptbp1Reg &&
+				   m_renderState.miptbp2Reg == miptbp2Reg &&
 				   m_renderState.fogColReg == fogColReg &&
+				   m_renderState.dimxReg == m_nReg[GS_REG_DIMX] &&
+				   m_renderState.dtheReg == m_nReg[GS_REG_DTHE] &&
+				   m_renderState.colClampReg == m_nReg[GS_REG_COLCLAMP] &&
 				   m_renderState.scissorReg == scissorReg)
 				{
 					needCtx = false; // fully same state; skip call
@@ -2266,7 +2394,7 @@ void CGSH_OpenGL::ProcessLocalToHostTransfer()
 	uint32 transferEnd = transferBase + transferSize;
 
 	//What games draw is only in frame buffers: put what they're about to read in the GS' memory.
-	//The last one used is the one whose memory it is, where some overlap.
+	//The last one drawn to is the one whose memory it is, where some overlap.
 	std::vector<FramebufferPtr> framebuffers;
 	for(const auto& framebuffer : m_framebuffers)
 	{
@@ -2278,7 +2406,7 @@ void CGSH_OpenGL::ProcessLocalToHostTransfer()
 	}
 	if(framebuffers.empty()) return;
 	std::stable_sort(std::begin(framebuffers), std::end(framebuffers),
-	                 [](const auto& framebuffer1, const auto& framebuffer2) { return framebuffer1->m_lastUseFrame < framebuffer2->m_lastUseFrame; });
+	                 [](const auto& framebuffer1, const auto& framebuffer2) { return framebuffer1->m_drawOrder < framebuffer2->m_drawOrder; });
 
 	FlushVertexBuffer();
 	m_renderState.isValid = false;
@@ -2380,6 +2508,7 @@ void CGSH_OpenGL::ProcessLocalToLocalTransfer()
 
 		glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 		dstFramebuffer->m_resolveNeeded = true;
+		MarkFramebufferDrawn(dstFramebuffer, trxPos.nDSAY + trxReg.nRRH);
 	}
 	else if(foundSrc && !foundDest)
 	{
@@ -2498,15 +2627,10 @@ Framework::CBitmap CGSH_OpenGL::GetTexture(uint64 tex0Reg, uint32 maxMip, uint64
 Framework::CBitmap CGSH_OpenGL::GetTextureImpl(uint64 tex0Reg, uint32 maxMip, uint64 miptbp1Reg, uint64 miptbp2Reg, uint32 mipLevel)
 {
 #ifndef GLES_COMPATIBILITY
-	if(mipLevel != 0)
-	{
-		//Not supported
-		return Framework::CBitmap();
-	}
-
-	auto tex0 = make_convertible<TEX0>(tex0Reg);
-	auto width = std::max<uint32>(tex0.GetWidth() >> mipLevel, 1);
-	auto height = std::max<uint32>(tex0.GetHeight() >> mipLevel, 1);
+	auto tex0 = GsMipmap::GetLevelTexture(make_convertible<TEX0>(tex0Reg), std::min<uint32>(mipLevel, maxMip),
+	                                      make_convertible<MIPTBP1>(miptbp1Reg), make_convertible<MIPTBP2>(miptbp2Reg));
+	auto width = tex0.GetWidth();
+	auto height = tex0.GetHeight();
 
 	FRAME frame = {};
 	frame.nPtr = tex0.GetBufPtr() / 8192;
@@ -2713,6 +2837,8 @@ void CGSH_OpenGL::GrowFramebuffer(const FramebufferPtr& framebuffer, uint32 line
 	newFramebuffer.m_cachedArea = framebuffer->m_cachedArea;
 	newFramebuffer.m_cachedArea.Grow(height);
 	newFramebuffer.m_lastUseFrame = framebuffer->m_lastUseFrame;
+	newFramebuffer.m_drawnHeight = framebuffer->m_drawnHeight;
+	newFramebuffer.m_drawOrder = framebuffer->m_drawOrder;
 	newFramebuffer.m_resolveNeeded = true;
 	(*framebuffer) = std::move(newFramebuffer);
 
@@ -2781,7 +2907,7 @@ uint32 CGSH_OpenGL::GetTextureLineCount(const TEX0& tex0, const CLAMP& clamp) co
 void CGSH_OpenGL::GrowTextureFramebuffer()
 {
 	if(!m_textureFramebuffer) return;
-	auto tex0 = make_convertible<TEX0>(m_renderState.tex0Reg);
+	auto tex0 = make_convertible<TEX0>(m_renderState.levelTex0Reg);
 	if(tex0.GetHeight() <= m_textureFramebuffer->m_height) return;
 	uint32 lines = GetTextureLineCount(tex0, make_convertible<CLAMP>(m_renderState.clampReg));
 	if(GetBufferHeight(lines) <= m_textureFramebuffer->m_height) return;
@@ -2792,7 +2918,8 @@ void CGSH_OpenGL::GrowTextureFramebuffer()
 	if(!m_buffersReplaced) return;
 	//It can be the one that's drawn to as well
 	SetupFramebuffer(m_renderState.frameReg, m_renderState.zbufReg, m_renderState.scissorReg, m_renderState.testReg);
-	SetupTexture(m_renderState.primReg, m_renderState.tex0Reg, m_renderState.tex1Reg, m_renderState.texAReg, m_renderState.clampReg);
+	SetupTexture(m_renderState.primReg, m_renderState.tex0Reg, m_renderState.tex1Reg, m_renderState.texAReg, m_renderState.clampReg,
+	             m_renderState.miptbp1Reg, m_renderState.miptbp2Reg);
 }
 
 void CGSH_OpenGL::TrimBuffers()
@@ -2828,12 +2955,18 @@ void CGSH_OpenGL::TrimBuffers()
 	}
 }
 
+void CGSH_OpenGL::MarkFramebufferDrawn(const FramebufferPtr& framebuffer, uint32 lines)
+{
+	framebuffer->m_drawnHeight = std::max<uint32>(framebuffer->m_drawnHeight, lines);
+	framebuffer->m_drawOrder = ++m_framebufferDrawCount;
+}
+
 void CGSH_OpenGL::WriteBackFramebuffers()
 {
-	//The last one used is the one whose memory it is, where some overlap
+	//The last one drawn to is the one whose memory it is, where some overlap
 	auto framebuffers = m_framebuffers;
 	std::stable_sort(std::begin(framebuffers), std::end(framebuffers),
-	                 [](const auto& framebuffer1, const auto& framebuffer2) { return framebuffer1->m_lastUseFrame < framebuffer2->m_lastUseFrame; });
+	                 [](const auto& framebuffer1, const auto& framebuffer2) { return framebuffer1->m_drawOrder < framebuffer2->m_drawOrder; });
 	for(const auto& framebuffer : framebuffers)
 	{
 		WriteBackFramebuffer(framebuffer);
@@ -2842,7 +2975,7 @@ void CGSH_OpenGL::WriteBackFramebuffers()
 
 void CGSH_OpenGL::WriteBackFramebuffer(const FramebufferPtr& framebuffer, uint32 minY, uint32 maxY)
 {
-	maxY = std::min<uint32>(maxY, framebuffer->m_height);
+	maxY = std::min<uint32>(maxY, std::min<uint32>(framebuffer->m_height, framebuffer->m_drawnHeight));
 	if(minY >= maxY) return;
 
 	//The picture is only in the frame buffer: a game that draws with it again

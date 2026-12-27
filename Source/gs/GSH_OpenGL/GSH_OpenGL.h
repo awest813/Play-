@@ -7,6 +7,7 @@
 #include "../../core/Settings.h"
 #include "../GsDebuggerInterface.h"
 #include "../GsCachedArea.h"
+#include "../GsMipmap.h"
 #include "../GsTextureCache.h"
 #include "opengl/OpenGlDef.h"
 #include "opengl/Program.h"
@@ -103,6 +104,16 @@ private:
 		unsigned int alphaTestDepthTest_DepthFetch : 1;
 		unsigned int alphaTestDepthTestEqual_DepthFetch : 1;
 
+		//The shader reads and filters texels one by one: OpenGL's samplers can't do
+		//what's needed
+		unsigned int texReadTexels : 1;
+		//Levels above the base one, when each pixel picks its own (otherwise 0)
+		unsigned int texLevelCount : 3;
+
+		//16 bit frame buffers only
+		unsigned int hasDithering : 1;
+		unsigned int ditherWrapsColor : 1;
+
 		bool isIndexedTextureSource() const
 		{
 			return texSourceMode == TEXTURE_SOURCE_MODE_IDX4 || texSourceMode == TEXTURE_SOURCE_MODE_IDX8;
@@ -127,10 +138,18 @@ private:
 		uint64 tex1Reg;
 		uint64 texAReg;
 		uint64 clampReg;
+		uint64 miptbp1Reg;
+		uint64 miptbp2Reg;
 		uint64 fogColReg;
+		uint64 dimxReg;
+		uint64 dtheReg;
+		uint64 colClampReg;
 
 		//Intermediate State
 		SHADERCAPS shaderCaps;
+
+		//The level of the texture that's read, as a texture (the base one if pixels pick theirs)
+		uint64 levelTex0Reg;
 
 		//OpenGL state
 		GLuint shaderHandle;
@@ -142,6 +161,8 @@ private:
 		GLint texture0WrapT;
 		bool texture0AlphaAsIndex;
 		GLuint texture1Handle;
+		GLuint textureLevelHandles[GsMipmap::MAX_LEVELS];
+		bool textureLevelAlphaAsIndex[GsMipmap::MAX_LEVELS];
 		GLsizei viewportWidth;
 		GLsizei viewportHeight;
 		GLint scissorX;
@@ -176,9 +197,17 @@ private:
 		uint32 alphaRef;
 		float alphaFix;
 		float fogColor[3];
-		float padding2;
+		//OpenGL pixels in a GS pixel, across or down
+		float frameScale;
+		//For shaders that read texels one by one
+		float lodScale;
+		float lodK;
+		//4 bits an entry, first row first, each 4 more than it is
+		uint32 ditherMatrix[2];
+		//By level: scale, then offset, from the level to the OpenGL texture it's in
+		float levelTransforms[GsMipmap::MAX_LEVELS + 1][4];
 	};
-	static_assert(sizeof(FRAGMENTPARAMS) == 0x40, "Size of FRAGMENTPARAMS must be 64 bytes.");
+	static_assert(sizeof(FRAGMENTPARAMS) == 0xC0, "Size of FRAGMENTPARAMS must be 192 bytes.");
 
 	enum
 	{
@@ -252,6 +281,11 @@ private:
 
 		CGsCachedArea m_cachedArea;
 		uint32 m_lastUseFrame = 0;
+
+		//Lines that could have been drawn to: memory below them can be another buffer's
+		uint32 m_drawnHeight = 0;
+		//When it was last drawn to, compared to others
+		uint64 m_drawOrder = 0;
 	};
 	typedef std::shared_ptr<CFramebuffer> FramebufferPtr;
 	typedef std::vector<FramebufferPtr> FramebufferList;
@@ -322,6 +356,7 @@ private:
 	virtual void PresentBackbuffer() = 0;
 	void MakeLinearZOrtho(float*, float, float, float, float);
 	TEXTURE_INFO PrepareTexture(const TEX0&);
+	TEXTURE_INFO PrepareCachedTexture(const TEX0&);
 	TEXTURE_INFO SearchTextureFramebuffer(const TEX0&);
 	GLuint PreparePalette(const TEX0&);
 
@@ -333,6 +368,9 @@ private:
 	Framework::OpenGl::CShader GenerateVertexShader(const SHADERCAPS&);
 	Framework::OpenGl::CShader GenerateFragmentShader(const SHADERCAPS&);
 	std::string GenerateTexCoordClampingSection(TEXTURE_CLAMP_MODE, const char*);
+	std::string GenerateDitherSection(const SHADERCAPS&);
+	std::string GenerateTexelFunctions(const SHADERCAPS&);
+	std::string GenerateTexelSection(const SHADERCAPS&);
 	std::string GenerateAlphaTestSection(ALPHA_TEST_METHOD, ALPHA_TEST_FAIL_METHOD);
 	std::string GenerateAlphaBlendSection(ALPHABLEND_ABD, ALPHABLEND_ABD, ALPHABLEND_C, ALPHABLEND_ABD);
 
@@ -376,14 +414,19 @@ private:
 	void SetupFramebuffer(uint64, uint64, uint64, uint64);
 	void SetupBlendingFunction(uint64);
 	void SetupFogColor(uint64);
+	void SetupDithering(uint64);
 
 	static bool CanRegionRepeatClampModeSimplified(uint32, uint32);
 	bool RequiresAlphaTestDepthTest_DepthFetch(const TEST&) const;
-	void FillShaderCapsFromTexture(SHADERCAPS&, const uint64&, const uint64&, const uint64&, const uint64&);
+	GsMipmap::SAMPLING GetTextureSampling(const PRMODE&, const TEX1&) const;
+	static bool NeedsTexelReads(const GsMipmap::SAMPLING&, const CLAMP&);
+	void FillShaderCapsFromTexture(SHADERCAPS&, const uint64&, const uint64&, const uint64&, const uint64&, const uint64&);
 	void FillShaderCapsFromTest(SHADERCAPS&, const uint64&);
 	void FillShaderCapsFromAlpha(SHADERCAPS&, bool, const uint64&);
+	void FillShaderCapsFromDithering(SHADERCAPS&, bool, const uint64&, const uint64&, const uint64&) const;
 
-	void SetupTexture(uint64, uint64, uint64, uint64, uint64);
+	void SetupTexture(uint64, uint64, uint64, uint64, uint64, uint64, uint64);
+	void SetupTexelReads(const TEX0&, const TEX1&, const TEXTURE_INFO&, uint32, const MIPTBP1&, const MIPTBP2&);
 	static uint32 GetFramebufferBitDepth(uint32);
 	static TEXTUREFORMAT_INFO GetTextureFormatInfo(uint32);
 
@@ -399,6 +442,7 @@ private:
 	void GrowTextureFramebuffer();
 	uint32 GetTextureLineCount(const TEX0&, const CLAMP&) const;
 	void TrimBuffers();
+	void MarkFramebufferDrawn(const FramebufferPtr&, uint32 lines);
 	void WriteBackFramebuffers();
 	void WriteBackFramebuffer(const FramebufferPtr&, uint32 minY = 0, uint32 maxY = UINT32_MAX);
 	void LimitScale(uint32 width);
@@ -478,6 +522,7 @@ private:
 	TextureCache m_textureCache;
 	PaletteList m_paletteCache;
 	FramebufferList m_framebuffers;
+	uint64 m_framebufferDrawCount = 0;
 	DepthbufferList m_depthbuffers;
 
 	Framework::OpenGl::CBuffer m_primBuffer;

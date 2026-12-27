@@ -317,6 +317,7 @@ set(COMMON_SRC_FILES
 	gs/GSH_Null.h
 	gs/GSHandler.cpp
 	gs/GSHandler.h
+	gs/GsMipmap.h
 	gs/GsPixelFormats.cpp
 	gs/GsPixelFormats.h
 	gs/GsSpriteRegion.h

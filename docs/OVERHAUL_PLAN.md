@@ -203,14 +203,14 @@ The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in:
 - **Vulkan has feature parity:** it now upscales (5.3) and presents with the shared viewport and post-processing (5.5), so it does everything OpenGL did.
 - **Output matches between back ends:** GS memory hashes can't be compared, because OpenGL keeps what it draws in its own frame buffers and doesn't write it back. The displayed picture is compared instead.
   - The new `RendererConformance` test draws `gs_scenes` with both renderers and requires every pixel to match within 3 a channel.
-  - The exceptions are areas where OpenGL can't do what the GS does (blending without colour clamping, `FBMSK` bits within a channel, mipmaps, line ends) and one where the GS gives no single answer (a sprite textured from the area it draws to). `docs/RENDERERS.md` lists them.
+  - The exceptions are areas where OpenGL can't do what the GS does (blending without colour clamping, `FBMSK` bits within a channel, line ends) and one where the GS gives no single answer (a sprite textured from the area it draws to). `docs/RENDERERS.md` lists them.
 - **OpenGL bugs fixed by the comparison:**
   - It sampled every primitive half a pixel off the GS's sample point.
   - It ignored a change to just the alpha test's fail method (a 64 bit shader key compared as 32 bits).
   - Local copies between frame buffers it knew ignored the copy's position and size.
   - Undoing any of these fails the test.
 - **Tests:** all 31 ctest targets pass and AutoTest matches every golden.
-- **Moved on:** mipmapping in OpenGL, with the other gaps in `docs/RENDERERS.md`.
+- **Mipmapping in OpenGL:** done since, fixed and per-pixel levels. The other gaps are in `docs/RENDERERS.md`.
 
 ### Phase 6: Audio and input (3–5 weeks)
 
@@ -264,7 +264,7 @@ The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in:
 - **Resolution:** an automatic setting that follows the window, on both renderers, and every step from 1x to 6x. 1x stays the default.
 - **Memory:** `docs/PERFORMANCE.md` has the numbers: about half or less of what it was, and about 30% less for the web page. OpenGL's buffers have the size that's used, within a budget.
 - **Loading:** compressed discs are read ahead on a thread of their own, as are all discs on the web.
-- **Not done:** mipmaps on OpenGL. iOS still has OpenAL.
+- **Not done:** iOS still has OpenAL.
 - **Two PS2 ports as test programs:** Quake II and Doom 3 BFG, by glampert. `docs/ACCURACY.md` lists what they found and what's left.
 
 ---

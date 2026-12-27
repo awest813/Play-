@@ -44,8 +44,6 @@ KNOWN_GAPS = [
 	# frame buffer, drawn over its middle, is still checked.
 	("frame buffer mask within a channel",
 	 [(340, 250, 470, 270), (340, 300, 470, 330), (340, 270, 400, 300), (440, 270, 470, 300)], None),
-	# OpenGL has no mipmapping: it always samples the base level
-	("mipmaps and fixed LOD", [(270, 345, 470, 448)], None),
 ]
 
 

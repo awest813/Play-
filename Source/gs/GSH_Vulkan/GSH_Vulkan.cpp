@@ -2,6 +2,8 @@
 #include "GSH_Vulkan.h"
 #include <algorithm>
 #include <cstring>
+#include <tuple>
+#include "../GsMipmap.h"
 #include "../GsPixelFormats.h"
 #include "../GsTransferRange.h"
 #include "Log.h"
@@ -1034,28 +1036,6 @@ void CGSH_Vulkan::VertexKick(uint8 registerId, uint64 data)
 	}
 }
 
-static std::pair<uint32, uint32> GetMipLevelInfo(uint32 level, const CGSHandler::MIPTBP1& miptbp1, const CGSHandler::MIPTBP2& miptbp2)
-{
-	switch(level)
-	{
-	default:
-		assert(false);
-		return std::pair<uint32, uint32>(0, 0);
-	case 1:
-		return std::pair<uint32, uint32>(miptbp1.GetTbp1(), miptbp1.GetTbw1());
-	case 2:
-		return std::pair<uint32, uint32>(miptbp1.GetTbp2(), miptbp1.GetTbw2());
-	case 3:
-		return std::pair<uint32, uint32>(miptbp1.GetTbp3(), miptbp1.GetTbw3());
-	case 4:
-		return std::pair<uint32, uint32>(miptbp2.GetTbp4(), miptbp2.GetTbw4());
-	case 5:
-		return std::pair<uint32, uint32>(miptbp2.GetTbp5(), miptbp2.GetTbw5());
-	case 6:
-		return std::pair<uint32, uint32>(miptbp2.GetTbp6(), miptbp2.GetTbw6());
-	}
-}
-
 void CGSH_Vulkan::SetRenderingContext(uint64 primReg)
 {
 	auto prim = make_convertible<PRMODE>(primReg);
@@ -1131,62 +1111,14 @@ void CGSH_Vulkan::SetRenderingContext(uint64 primReg)
 
 	if(prim.nTexture)
 	{
-		bool minLinear = false;
-		bool magLinear = false;
-
-		switch(tex1.nMinFilter)
+		auto sampling = GsMipmap::GetSampling(tex1, !prim.nUseUV && (m_primitiveType != PRIM_SPRITE));
+		texMipLevel = sampling.level;
+		if(texMipLevel != 0)
 		{
-		case MIN_FILTER_NEAREST:
-		case MIN_FILTER_NEAREST_MIP_NEAREST:
-		case MIN_FILTER_NEAREST_MIP_LINEAR:
-			minLinear = false;
-			break;
-		case MIN_FILTER_LINEAR:
-		case MIN_FILTER_LINEAR_MIP_NEAREST:
-		case MIN_FILTER_LINEAR_MIP_LINEAR:
-			minLinear = true;
-			break;
+			std::tie(texBufPtr, texBufWidth) = GsMipmap::GetLevelBuffer(texMipLevel, miptbp1, miptbp2);
 		}
-
-		switch(tex1.nMagFilter)
-		{
-		case MAG_FILTER_NEAREST:
-			magLinear = false;
-			break;
-		case MAG_FILTER_LINEAR:
-			magLinear = true;
-			break;
-		}
-
-		//Ignore min filter if we don't have mipmap levels.
-		if(tex1.nMaxMip == 0)
-		{
-			minLinear = magLinear;
-		}
-		else
-		{
-			bool hasMip = (tex1.nMinFilter >= MIN_FILTER_NEAREST_MIP_NEAREST);
-			if(hasMip)
-			{
-				if(tex1.nLODMethod == LOD_CALC_STATIC)
-				{
-					int k = static_cast<int>(tex1.GetK());
-					texMipLevel = std::clamp<int>(k, 0, tex1.nMaxMip);
-					if(texMipLevel != 0)
-					{
-						auto mipLevelInfo = GetMipLevelInfo(texMipLevel, miptbp1, miptbp2);
-						texBufPtr = mipLevelInfo.first;
-						texBufWidth = mipLevelInfo.second;
-					}
-				}
-				else
-				{
-					pipelineCaps.textureUseDynamicMipLOD = true;
-				}
-			}
-		}
-
-		pipelineCaps.textureUseLinearFiltering = (minLinear && magLinear);
+		pipelineCaps.textureUseDynamicMipLOD = sampling.perPixelLevel;
+		pipelineCaps.textureUseLinearFiltering = sampling.linear;
 	}
 
 	if(prim.nAlpha)
@@ -1306,15 +1238,21 @@ void CGSH_Vulkan::SetRenderingContext(uint64 primReg)
 	     (m_regState.miptbp2 != miptbp2)))
 	{
 		CDraw::MipBufs mipBufs;
-		for(int i = 1; i <= tex1.nMaxMip; i++)
+		uint32 levelCount = std::min<uint32>(tex1.nMaxMip, GsMipmap::MAX_LEVELS);
+		for(uint32 i = 1; i <= levelCount; i++)
 		{
-			mipBufs[i - 1] = GetMipLevelInfo(i, miptbp1, miptbp2);
+			mipBufs[i - 1] = GsMipmap::GetLevelBuffer(i, miptbp1, miptbp2);
 		}
-		for(int i = tex1.nMaxMip + 1; i <= 6; i++)
+		for(uint32 i = levelCount + 1; i <= GsMipmap::MAX_LEVELS; i++)
 		{
 			mipBufs[i - 1] = std::pair<uint32, uint32>(0, 0);
 		}
-		ForEachDraw([&](auto& draw) { draw.SetMipParams(mipBufs, tex1.nMaxMip, tex1.GetK(), tex1.nLODL); });
+		ForEachDraw([&](auto& draw) { draw.SetMipParams(mipBufs, levelCount, tex1.GetK(), tex1.nLODL); });
+
+		m_regState.isValid = true;
+		m_regState.tex1 = tex1;
+		m_regState.miptbp1 = miptbp1;
+		m_regState.miptbp2 = miptbp2;
 	}
 	ForEachDraw([&](auto& draw) { draw.SetTextureAlphaParams(texA.nTA0, texA.nTA1); });
 	ForEachDraw([&](auto& draw) { draw.SetTextureClampParams(
@@ -1341,11 +1279,6 @@ void CGSH_Vulkan::SetRenderingContext(uint64 primReg)
 
 	m_texWidth = tex0.GetWidth();
 	m_texHeight = tex0.GetHeight();
-
-	m_regState.isValid = true;
-	m_regState.tex1 = tex1;
-	m_regState.miptbp1 = miptbp1;
-	m_regState.miptbp2 = miptbp2;
 }
 
 void CGSH_Vulkan::Prim_Point()
@@ -2288,7 +2221,7 @@ Framework::CBitmap CGSH_Vulkan::GetTextureImpl(uint64 tex0Reg, uint32 maxMip, ui
 		    case 4:
 		    case 5:
 		    case 6:
-			    return GetMipLevelInfo(mipLevel, miptbp1, miptbp2);
+			    return GsMipmap::GetLevelBuffer(mipLevel, miptbp1, miptbp2);
 		    }
 	    }();
 	assert((tbw & 0x3F) == 0);
