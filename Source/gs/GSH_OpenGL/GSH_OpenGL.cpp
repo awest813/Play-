@@ -21,7 +21,17 @@
 #endif
 
 #define NUM_SAMPLES 8
+//The most lines a frame buffer can have. Drawing coordinates always cover them all.
 #define FRAMEBUFFER_HEIGHT 1024
+#define FRAMEBUFFER_MIN_HEIGHT 256
+
+//Past this size, buffers that weren't used for a while are let go
+#ifdef GLES_COMPATIBILITY
+#define MAX_BUFFERS_SIZE (256ULL * 1024 * 1024)
+#else
+#define MAX_BUFFERS_SIZE (768ULL * 1024 * 1024)
+#endif
+#define UNUSED_BUFFER_FRAMES 60
 
 // clang-format off
 const GLenum CGSH_OpenGL::g_nativeClampModes[CGSHandler::CLAMP_MODE_MAX] =
@@ -121,6 +131,7 @@ void CGSH_OpenGL::ResetImpl()
 	PalCache_Flush();
 	m_framebuffers.clear();
 	m_lastDisplayedFramebuffer.reset();
+	m_textureFramebuffer.reset();
 	m_depthbuffers.clear();
 	m_vertexBuffer.clear();
 	m_renderState.isValid = false;
@@ -137,6 +148,13 @@ void CGSH_OpenGL::MarkNewFrame()
 	FlushVertexBuffer();
 	m_renderState.isValid = false;
 	m_validGlState = 0;
+	m_textureFramebuffer.reset();
+	m_frameNumber++;
+	m_textureCache.MarkNewFrame();
+	if((m_frameNumber % UNUSED_BUFFER_FRAMES) == 0)
+	{
+		TrimBuffers();
+	}
 	CGSHandler::MarkNewFrame();
 }
 
@@ -167,9 +185,7 @@ void CGSH_OpenGL::FlipImpl(const DISPLAY_INFO& dispInfo)
 
 		if(!framebuffer && (dispLayer.bufWidth != 0))
 		{
-			framebuffer = FramebufferPtr(new CFramebuffer(dispLayer.bufPtr, dispLayer.bufWidth, FRAMEBUFFER_HEIGHT, dispLayer.psm, m_fbScale, m_multisampleEnabled));
-			m_framebuffers.push_back(framebuffer);
-			PopulateFramebuffer(framebuffer);
+			framebuffer = CreateFramebuffer(dispLayer.bufPtr, dispLayer.bufWidth, dispLayer.psm, dispLayer.height);
 		}
 	}
 
@@ -179,6 +195,8 @@ void CGSH_OpenGL::FlipImpl(const DISPLAY_INFO& dispInfo)
 
 	if(framebuffer)
 	{
+		framebuffer->m_lastUseFrame = m_frameNumber;
+		GrowFramebuffer(framebuffer, dispLayer.height);
 		CommitFramebufferDirtyPages(framebuffer, 0, dispLayer.height);
 		if(m_multisampleEnabled)
 		{
@@ -257,6 +275,7 @@ void CGSH_OpenGL::FlipImpl(const DISPLAY_INFO& dispInfo)
 	}
 
 	PresentBackbuffer();
+	if(HasResolutionFactorChanged()) ReloadPreferences();
 	CGSHandler::FlipImpl(dispInfo);
 }
 
@@ -276,17 +295,29 @@ void CGSH_OpenGL::RegisterPreferences()
 
 void CGSH_OpenGL::NotifyPreferencesChangedImpl()
 {
+	ReloadPreferences();
+	CGSHandler::NotifyPreferencesChangedImpl();
+}
+
+void CGSH_OpenGL::ReloadPreferences()
+{
+	//Games don't always draw everything again
+	FlushVertexBuffer();
+	m_renderState.isValid = false;
+	WriteBackFramebuffers();
+	m_textureFramebuffer.reset();
+	m_lastDisplayedFramebuffer.reset();
 	LoadPreferences();
 	m_textureCache.Flush();
 	PalCache_Flush();
 	m_framebuffers.clear();
 	m_depthbuffers.clear();
-	CGSHandler::NotifyPreferencesChangedImpl();
 }
 
 void CGSH_OpenGL::LoadPreferences()
 {
-	m_fbScale = Play::Settings::Get(Play::Settings::RESOLUTION_FACTOR);
+	m_fbScale = UseResolutionFactor();
+	LimitScale(0);
 	m_forceBilinearTextures = Play::Settings::Get(Play::Settings::FORCE_BILINEAR_TEXTURES);
 }
 
@@ -297,6 +328,12 @@ void CGSH_OpenGL::InitializeRC()
 	glClearDepthf(0.0f);
 
 	CheckExtensions();
+	{
+		GLint maxTextureSize = 0;
+		glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTextureSize);
+		m_maxTextureSize = maxTextureSize;
+		LimitScale(0);
+	}
 	SetupTextureUpdaters();
 
 	m_presentVertexBuffer = GeneratePresentVertexBuffer();
@@ -673,13 +710,22 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 
 	if(framebufferRelatedChanged)
 	{
+		m_buffersReplaced = false;
 		SetupFramebuffer(frameReg, zbufReg, scissorReg, testReg);
+		//The texture can be of the frame buffer that was just replaced
+		textureChanged |= m_buffersReplaced;
 		CHECKGLERROR();
 	}
 
 	if(textureChanged)
 	{
+		m_buffersReplaced = false;
 		SetupTexture(primReg, tex0Reg, tex1Reg, texAReg, clampReg);
+		if(m_buffersReplaced)
+		{
+			//Likewise, the other way around
+			SetupFramebuffer(frameReg, zbufReg, scissorReg, testReg);
+		}
 		CHECKGLERROR();
 	}
 
@@ -1024,24 +1070,32 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	}
 
 	//Look for a framebuffer that matches the specified information
+	uint32 lines = scissor.scay1 + 1;
 	auto framebuffer = FindFramebuffer(frame);
 	if(!framebuffer)
 	{
-		framebuffer = FramebufferPtr(new CFramebuffer(frame.GetBasePtr(), frame.GetWidth(), FRAMEBUFFER_HEIGHT, frame.nPsm, m_fbScale, m_multisampleEnabled));
-		m_framebuffers.push_back(framebuffer);
-		PopulateFramebuffer(framebuffer);
+		framebuffer = CreateFramebuffer(frame.GetBasePtr(), frame.GetWidth(), frame.nPsm, lines);
 	}
-
-	CommitFramebufferDirtyPages(framebuffer, scissor.scay0, scissor.scay1);
 
 	auto depthbuffer = FindDepthbuffer(zbuf, frame);
 	if(!depthbuffer)
 	{
-		depthbuffer = DepthbufferPtr(new CDepthbuffer(zbuf.GetBasePtr(), frame.GetWidth(), FRAMEBUFFER_HEIGHT, zbuf.nPsm, m_fbScale, m_multisampleEnabled));
+		depthbuffer = std::make_shared<CDepthbuffer>(zbuf.GetBasePtr(), frame.GetWidth(), std::max(GetBufferHeight(lines), framebuffer->m_height),
+		                                             static_cast<uint32>(zbuf.nPsm), m_fbScale, m_multisampleEnabled);
 		m_depthbuffers.push_back(depthbuffer);
+		m_validGlState &= ~(GLSTATE_SCISSOR | GLSTATE_DEPTHMASK);
 	}
 
+	//Both need the same size
+	GrowFramebuffer(framebuffer, std::max(lines, depthbuffer->m_height));
+	GrowDepthbuffer(depthbuffer, framebuffer->m_height);
+	framebuffer->m_lastUseFrame = m_frameNumber;
+	depthbuffer->m_lastUseFrame = m_frameNumber;
+
+	CommitFramebufferDirtyPages(framebuffer, scissor.scay0, scissor.scay1);
+
 	assert(framebuffer->m_width == depthbuffer->m_width);
+	assert(framebuffer->m_height == depthbuffer->m_height);
 
 	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer->m_framebuffer);
 
@@ -1064,11 +1118,11 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	}
 
 	m_renderState.viewportWidth = framebuffer->m_width;
-	m_renderState.viewportHeight = framebuffer->m_height;
+	m_renderState.viewportHeight = FRAMEBUFFER_HEIGHT;
 	m_validGlState &= ~GLSTATE_VIEWPORT;
 
 	float projWidth = static_cast<float>(framebuffer->m_width);
-	float projHeight = static_cast<float>(framebuffer->m_height);
+	float projHeight = static_cast<float>(FRAMEBUFFER_HEIGHT);
 
 	//The GS samples coverage and attributes at a pixel's integer position, OpenGL at its
 	//center: shift everything by half a pixel, as the Vulkan renderer does.
@@ -1247,6 +1301,7 @@ void CGSH_OpenGL::FillShaderCapsFromAlpha(SHADERCAPS& shaderCaps, bool alphaEnab
 
 void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, uint64 texAReg, uint64 clampReg)
 {
+	m_textureFramebuffer.reset();
 	m_renderState.texture0Handle = 0;
 	m_renderState.texture1Handle = 0;
 	m_renderState.texture0MinFilter = GL_NEAREST;
@@ -1725,6 +1780,8 @@ void CGSH_OpenGL::FlushVertexBuffer()
 
 	assert(m_renderState.isValid == true);
 
+	GrowTextureFramebuffer();
+
 	auto shader = GetShaderFromCaps(m_renderState.shaderCaps);
 	if(*shader != m_renderState.shaderHandle)
 	{
@@ -1824,12 +1881,14 @@ void CGSH_OpenGL::DoRenderPass()
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, m_renderState.texture0WrapT);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, m_renderState.texture0AlphaAsIndex ? GL_ALPHA : GL_RED);
 
+		//The palette, whose parameters are set when it's made. Without one,
+		//shaders don't read it. This leaves unit 1 active: textures bound to
+		//be made or updated must not replace texture 0.
 		glActiveTexture(GL_TEXTURE1);
-		glBindTexture(GL_TEXTURE_2D, m_renderState.texture1Handle);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		if(m_renderState.texture1Handle != 0)
+		{
+			glBindTexture(GL_TEXTURE_2D, m_renderState.texture1Handle);
+		}
 
 		if(texture0Handle == m_renderState.texture0Handle)
 		{
@@ -1843,13 +1902,20 @@ void CGSH_OpenGL::DoRenderPass()
 		m_validGlState |= GLSTATE_FRAMEBUFFER;
 	}
 
-	glBindBufferBase(GL_UNIFORM_BUFFER, 0, m_vertexParamsBuffer);
-	glBindBufferBase(GL_UNIFORM_BUFFER, 1, m_fragmentParamsBuffer);
+	if((m_validGlState & GLSTATE_UNIFORM_BUFFERS) == 0)
+	{
+		glBindBufferBase(GL_UNIFORM_BUFFER, 0, m_vertexParamsBuffer);
+		glBindBufferBase(GL_UNIFORM_BUFFER, 1, m_fragmentParamsBuffer);
+		m_validGlState |= GLSTATE_UNIFORM_BUFFERS;
+	}
 
-	glBindBuffer(GL_ARRAY_BUFFER, m_primBuffer);
+	if((m_validGlState & GLSTATE_VERTEX_ARRAY) == 0)
+	{
+		glBindBuffer(GL_ARRAY_BUFFER, m_primBuffer);
+		glBindVertexArray(m_primVertexArray);
+		m_validGlState |= GLSTATE_VERTEX_ARRAY;
+	}
 	glBufferData(GL_ARRAY_BUFFER, sizeof(PRIM_VERTEX) * m_vertexBuffer.size(), m_vertexBuffer.data(), GL_STREAM_DRAW);
-
-	glBindVertexArray(m_primVertexArray);
 
 	GLenum primitiveMode = GL_NONE;
 	switch(m_primitiveType)
@@ -1898,7 +1964,10 @@ void CGSH_OpenGL::CopyFeedbackTexture(const FramebufferPtr& framebuffer)
 	}
 
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer->m_framebuffer);
-	glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+	//Only the lines this draw reads: games do this for each of many small draws
+	auto tex0 = make_convertible<TEX0>(m_renderState.tex0Reg);
+	uint32 lines = std::min<uint32>(GetTextureLineCount(tex0, make_convertible<CLAMP>(m_renderState.clampReg)), framebuffer->m_height);
+	glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, lines * m_fbScale);
 	CHECKGLERROR();
 }
 #endif
@@ -1947,7 +2016,7 @@ void CGSH_OpenGL::CopyToFb(
     int32 dstX0, int32 dstY0, int32 dstX1, int32 dstY1)
 {
 	m_validGlState &= ~(GLSTATE_BLEND | GLSTATE_COLORMASK | GLSTATE_SCISSOR | GLSTATE_PROGRAM);
-	m_validGlState &= ~(GLSTATE_VIEWPORT | GLSTATE_DEPTHTEST | GLSTATE_DEPTHMASK);
+	m_validGlState &= ~(GLSTATE_VIEWPORT | GLSTATE_DEPTHTEST | GLSTATE_DEPTHMASK | GLSTATE_VERTEX_ARRAY);
 
 	assert(srcX1 >= srcX0);
 	assert(srcY1 >= srcY0);
@@ -2269,6 +2338,10 @@ void CGSH_OpenGL::ProcessLocalToLocalTransfer()
 		int32 dstY = trxPos.nDSAY * m_fbScale;
 		int32 width = trxReg.nRRW * m_fbScale;
 		int32 height = trxReg.nRRH * m_fbScale;
+		srcFramebuffer->m_lastUseFrame = m_frameNumber;
+		dstFramebuffer->m_lastUseFrame = m_frameNumber;
+		GrowFramebuffer(srcFramebuffer, trxPos.nSSAY + trxReg.nRRH);
+		GrowFramebuffer(dstFramebuffer, trxPos.nDSAY + trxReg.nRRH);
 		bool sameFramebuffer = (srcFramebuffer == dstFramebuffer);
 
 		//Transfers aren't drawing: the scissor area doesn't apply to them, but it does to blits
@@ -2322,6 +2395,8 @@ void CGSH_OpenGL::ProcessLocalToLocalTransfer()
 		auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
 		auto trxReg = make_convertible<TRXREG>(m_nReg[GS_REG_TRXREG]);
 		auto imgbuffer = Framework::CBitmap(trxReg.nRRW * m_fbScale, trxReg.nRRH * m_fbScale, 32);
+		(*srcFramebufferIterator)->m_lastUseFrame = m_frameNumber;
+		GrowFramebuffer(*srcFramebufferIterator, trxPos.nSSAY + trxReg.nRRH);
 
 		glBindFramebuffer(GL_FRAMEBUFFER, (*srcFramebufferIterator)->m_framebuffer);
 		glReadPixels(trxPos.nSSAX * m_fbScale, trxPos.nSSAY * m_fbScale, trxReg.nRRW * m_fbScale, trxReg.nRRH * m_fbScale, GL_RGBA, GL_UNSIGNED_BYTE, imgbuffer.GetPixels());
@@ -2585,6 +2660,256 @@ CGSH_OpenGL::CFramebuffer::CFramebuffer(uint32 basePtr, uint32 width, uint32 hei
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+uint64 CGSH_OpenGL::CFramebuffer::GetMemorySize(uint32 scale) const
+{
+	return static_cast<uint64>(m_width) * m_height * scale * scale * 4;
+}
+
+uint32 CGSH_OpenGL::GetBufferHeight(uint32 lines)
+{
+	//Powers of two: the coordinates of textures of a frame buffer stay exact
+	uint32 height = FRAMEBUFFER_MIN_HEIGHT;
+	while((height < lines) && (height < FRAMEBUFFER_HEIGHT))
+	{
+		height *= 2;
+	}
+	return height;
+}
+
+void CGSH_OpenGL::LimitScale(uint32 width)
+{
+	if(m_maxTextureSize == 0) return;
+	uint32 maxScale = std::max<uint32>(m_maxTextureSize / std::max<uint32>(width, FRAMEBUFFER_HEIGHT), 1);
+	if(m_fbScale <= maxScale) return;
+	m_fbScale = maxScale;
+	//The other buffers have the old scale
+	m_framebuffers.clear();
+	m_lastDisplayedFramebuffer.reset();
+	m_textureFramebuffer.reset();
+	m_depthbuffers.clear();
+	m_buffersReplaced = true;
+}
+
+CGSH_OpenGL::FramebufferPtr CGSH_OpenGL::CreateFramebuffer(uint32 basePtr, uint32 width, uint32 psm, uint32 lines)
+{
+	LimitScale(width);
+	auto framebuffer = std::make_shared<CFramebuffer>(basePtr, width, GetBufferHeight(lines), psm, m_fbScale, m_multisampleEnabled);
+	framebuffer->m_lastUseFrame = m_frameNumber;
+	m_framebuffers.push_back(framebuffer);
+	PopulateFramebuffer(framebuffer);
+	return framebuffer;
+}
+
+void CGSH_OpenGL::GrowFramebuffer(const FramebufferPtr& framebuffer, uint32 lines)
+{
+	uint32 height = GetBufferHeight(lines);
+	if(height <= framebuffer->m_height) return;
+
+	CFramebuffer newFramebuffer(framebuffer->m_basePtr, framebuffer->m_width, height, framebuffer->m_psm, m_fbScale, m_multisampleEnabled);
+	uint32 copyWidth = framebuffer->m_width * m_fbScale;
+	uint32 copyHeight = framebuffer->m_height * m_fbScale;
+
+	glDisable(GL_SCISSOR_TEST);
+	glBindFramebuffer(GL_FRAMEBUFFER, newFramebuffer.m_framebuffer);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer->m_framebuffer);
+	glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, 0, copyWidth, copyHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	CHECKGLERROR();
+
+	newFramebuffer.m_cachedArea = framebuffer->m_cachedArea;
+	newFramebuffer.m_cachedArea.Grow(height);
+	newFramebuffer.m_lastUseFrame = framebuffer->m_lastUseFrame;
+	newFramebuffer.m_resolveNeeded = true;
+	(*framebuffer) = std::move(newFramebuffer);
+
+	m_validGlState &= ~(GLSTATE_SCISSOR | GLSTATE_FRAMEBUFFER | GLSTATE_TEXTURE);
+	m_buffersReplaced = true;
+
+	//The lines that are new have what the GS' memory has
+	CommitFramebufferDirtyPages(framebuffer, 0, height);
+}
+
+void CGSH_OpenGL::GrowDepthbuffer(const DepthbufferPtr& depthbuffer, uint32 lines)
+{
+	uint32 height = GetBufferHeight(lines);
+	if(height <= depthbuffer->m_height) return;
+
+	CDepthbuffer newDepthbuffer(depthbuffer->m_basePtr, depthbuffer->m_width, height, depthbuffer->m_psm, m_fbScale, m_multisampleEnabled);
+	newDepthbuffer.m_lastUseFrame = depthbuffer->m_lastUseFrame;
+	uint32 copyWidth = depthbuffer->m_width * m_fbScale;
+	uint32 copyHeight = depthbuffer->m_height * m_fbScale;
+
+	{
+		auto srcFramebuffer = Framework::OpenGl::CFramebuffer::Create();
+		auto dstFramebuffer = Framework::OpenGl::CFramebuffer::Create();
+		const GLenum noDrawBuffer = GL_NONE;
+		for(auto [framebuffer, renderbuffer] : {std::pair<GLuint, GLuint>(srcFramebuffer, depthbuffer->m_depthBuffer),
+		                                        std::pair<GLuint, GLuint>(dstFramebuffer, newDepthbuffer.m_depthBuffer)})
+		{
+			glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, renderbuffer);
+			glDrawBuffers(1, &noDrawBuffer);
+			glReadBuffer(GL_NONE);
+			assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+		}
+		glDisable(GL_SCISSOR_TEST);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, srcFramebuffer);
+		glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, 0, copyWidth, copyHeight, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		CHECKGLERROR();
+	}
+
+	(*depthbuffer) = std::move(newDepthbuffer);
+	m_validGlState &= ~(GLSTATE_SCISSOR | GLSTATE_FRAMEBUFFER | GLSTATE_DEPTHMASK);
+}
+
+uint32 CGSH_OpenGL::GetTextureLineCount(const TEX0& tex0, const CLAMP& clamp) const
+{
+	//How far down the texture the pending vertices get
+	uint32 texHeight = tex0.GetHeight();
+	if(clamp.nWMT >= CLAMP_MODE_REGION_CLAMP) return texHeight;
+	float maxT = 0;
+	for(const auto& vertex : m_vertexBuffer)
+	{
+		float t = vertex.t / vertex.q;
+		if(!(t >= 0) || !(t <= 1))
+		{
+			//Clamped before the first line, or after the last
+			if((clamp.nWMT == CLAMP_MODE_CLAMP) && (t < 0)) continue;
+			return texHeight;
+		}
+		maxT = std::max(maxT, t);
+	}
+	//One more is for filtering
+	return std::min<uint32>(static_cast<uint32>(std::ceil(maxT * static_cast<float>(texHeight))) + 1, texHeight);
+}
+
+void CGSH_OpenGL::GrowTextureFramebuffer()
+{
+	if(!m_textureFramebuffer) return;
+	auto tex0 = make_convertible<TEX0>(m_renderState.tex0Reg);
+	if(tex0.GetHeight() <= m_textureFramebuffer->m_height) return;
+	uint32 lines = GetTextureLineCount(tex0, make_convertible<CLAMP>(m_renderState.clampReg));
+	if(GetBufferHeight(lines) <= m_textureFramebuffer->m_height) return;
+
+	m_buffersReplaced = false;
+	auto framebuffer = m_textureFramebuffer;
+	GrowFramebuffer(framebuffer, lines);
+	if(!m_buffersReplaced) return;
+	//It can be the one that's drawn to as well
+	SetupFramebuffer(m_renderState.frameReg, m_renderState.zbufReg, m_renderState.scissorReg, m_renderState.testReg);
+	SetupTexture(m_renderState.primReg, m_renderState.tex0Reg, m_renderState.tex1Reg, m_renderState.texAReg, m_renderState.clampReg);
+}
+
+void CGSH_OpenGL::TrimBuffers()
+{
+	auto isUnused = [this](const auto& buffer) { return (m_frameNumber - buffer->m_lastUseFrame) >= UNUSED_BUFFER_FRAMES; };
+
+	//Nothing is left of these: something else was written to their memory
+	std::erase_if(m_framebuffers, [&](const FramebufferPtr& framebuffer) {
+		return isUnused(framebuffer) && (framebuffer != m_lastDisplayedFramebuffer) && framebuffer->m_cachedArea.AreAllPagesDirty();
+	});
+
+	uint64 size = 0;
+	for(const auto& framebuffer : m_framebuffers)
+		size += framebuffer->GetMemorySize(m_fbScale);
+	for(const auto& depthbuffer : m_depthbuffers)
+		size += depthbuffer->GetMemorySize(m_fbScale);
+
+	auto isOlder = [](const auto& buffer1, const auto& buffer2) { return buffer1->m_lastUseFrame < buffer2->m_lastUseFrame; };
+	while((size > MAX_BUFFERS_SIZE) && !m_depthbuffers.empty())
+	{
+		auto oldest = std::min_element(std::begin(m_depthbuffers), std::end(m_depthbuffers), isOlder);
+		if(!isUnused(*oldest)) break;
+		size -= (*oldest)->GetMemorySize(m_fbScale);
+		m_depthbuffers.erase(oldest);
+	}
+	while((size > MAX_BUFFERS_SIZE) && !m_framebuffers.empty())
+	{
+		auto oldest = std::min_element(std::begin(m_framebuffers), std::end(m_framebuffers), isOlder);
+		if(!isUnused(*oldest) || (*oldest == m_lastDisplayedFramebuffer)) break;
+		size -= (*oldest)->GetMemorySize(m_fbScale);
+		WriteBackFramebuffer(*oldest);
+		m_framebuffers.erase(oldest);
+	}
+}
+
+void CGSH_OpenGL::WriteBackFramebuffers()
+{
+	//The last one used is the one whose memory it is, where some overlap
+	auto framebuffers = m_framebuffers;
+	std::stable_sort(std::begin(framebuffers), std::end(framebuffers),
+	                 [](const auto& framebuffer1, const auto& framebuffer2) { return framebuffer1->m_lastUseFrame < framebuffer2->m_lastUseFrame; });
+	for(const auto& framebuffer : framebuffers)
+	{
+		WriteBackFramebuffer(framebuffer);
+	}
+}
+
+void CGSH_OpenGL::WriteBackFramebuffer(const FramebufferPtr& framebuffer)
+{
+	//The picture is only in the frame buffer: a game that draws with it again
+	//gets it back from the GS' memory, at the console's resolution
+	if(m_multisampleEnabled) ResolveFramebufferMultisample(framebuffer, m_fbScale);
+	auto copyTexture = Framework::OpenGl::CTexture::Create();
+	auto copyFramebuffer = Framework::OpenGl::CFramebuffer::Create();
+	uint32 width = framebuffer->m_width;
+	uint32 height = framebuffer->m_height;
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, copyTexture);
+	glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
+	glBindFramebuffer(GL_FRAMEBUFFER, copyFramebuffer);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, copyTexture, 0);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, m_multisampleEnabled ? framebuffer->m_resolveFramebuffer : framebuffer->m_framebuffer);
+	glDisable(GL_SCISSOR_TEST);
+	glBlitFramebuffer(0, 0, width * m_fbScale, height * m_fbScale, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	glBindFramebuffer(GL_FRAMEBUFFER, copyFramebuffer);
+	std::vector<uint32> pixels(width * height);
+	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+	glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	CHECKGLERROR();
+	m_validGlState &= ~(GLSTATE_SCISSOR | GLSTATE_FRAMEBUFFER | GLSTATE_TEXTURE);
+
+	auto pageSize = CGsPixelFormats::GetPsmPageSize(framebuffer->m_psm);
+	uint32 pagesPerRow = framebuffer->m_cachedArea.GetAreaPageRect().width;
+	auto writePixels = [&](auto indexor, auto writePixel) {
+		for(uint32 y = 0; y < height; y++)
+		{
+			for(uint32 x = 0; x < width; x++)
+			{
+				//Dirty pages have something newer in memory
+				uint32 page = (x / pageSize.first) + ((y / pageSize.second) * pagesPerRow);
+				if((page >= CGsCachedArea::MAX_DIRTYPAGES) || framebuffer->m_cachedArea.IsPageDirty(page)) continue;
+				writePixel(*indexor.GetPixelAddress(x, y), pixels[x + (y * width)]);
+			}
+		}
+	};
+	auto writePixel16 = [](uint16& dst, uint32 src) {
+		dst = static_cast<uint16>(((src >> 3) & 0x1F) | (((src >> 11) & 0x1F) << 5) | (((src >> 19) & 0x1F) << 10) | ((src >> 31) << 15));
+	};
+	uint32 bufWidth = width / 64;
+	switch(framebuffer->m_psm)
+	{
+	case PSMCT32:
+		writePixels(CGsPixelFormats::CPixelIndexorPSMCT32(m_pRAM, framebuffer->m_basePtr, bufWidth), [](uint32& dst, uint32 src) { dst = src; });
+		break;
+	case PSMCT24:
+		writePixels(CGsPixelFormats::CPixelIndexorPSMCT32(m_pRAM, framebuffer->m_basePtr, bufWidth),
+		            [](uint32& dst, uint32 src) { dst = (dst & 0xFF000000) | (src & 0x00FFFFFF); });
+		break;
+	case PSMCT16:
+		writePixels(CGsPixelFormats::CPixelIndexorPSMCT16(m_pRAM, framebuffer->m_basePtr, bufWidth), writePixel16);
+		break;
+	case PSMCT16S:
+		writePixels(CGsPixelFormats::CPixelIndexorPSMCT16S(m_pRAM, framebuffer->m_basePtr, bufWidth), writePixel16);
+		break;
+	default:
+		return;
+	}
+	m_textureCache.InvalidateRange(framebuffer->m_basePtr, framebuffer->m_cachedArea.GetSize());
+}
+
 void CGSH_OpenGL::PopulateFramebuffer(const FramebufferPtr& framebuffer)
 {
 	auto texFormat = GetTextureFormatInfo(framebuffer->m_psm);
@@ -2735,5 +3060,25 @@ CGSH_OpenGL::CDepthbuffer::CDepthbuffer(uint32 basePtr, uint32 width, uint32 hei
 	{
 		glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT32F, m_width * scale, m_height * scale);
 	}
+
+	//Its contents are undefined until then
+	{
+		auto framebuffer = Framework::OpenGl::CFramebuffer::Create();
+		const GLenum noDrawBuffer = GL_NONE;
+		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_depthBuffer);
+		glDrawBuffers(1, &noDrawBuffer);
+		glReadBuffer(GL_NONE);
+		glDisable(GL_SCISSOR_TEST);
+		glDepthMask(GL_TRUE);
+		glClearDepthf(0);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	}
 	CHECKGLERROR();
+}
+
+uint64 CGSH_OpenGL::CDepthbuffer::GetMemorySize(uint32 scale) const
+{
+	return static_cast<uint64>(m_width) * m_height * scale * scale * 4;
 }

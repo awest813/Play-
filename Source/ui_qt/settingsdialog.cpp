@@ -77,7 +77,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
 		auto form = AddPage(page);
 		if(page == Settings::PAGE::VIDEO) AddRendererRows(form);
 		if(page == Settings::PAGE::AUDIO) AddPreferenceCheckBox(form, PREFERENCE_AUDIO_ENABLEOUTPUT, tr("Enable audio output"));
-		for(auto description : Settings::GetPageSettings(page, Settings::PLATFORMS::DESKTOP))
+		for(auto description : Settings::GetPageSettings(page, Settings::PLATFORM_DESKTOP))
 		{
 			AddSetting(form, *description);
 		}

@@ -65,8 +65,15 @@ functions that the page puts on the module.
   start it again in the same page. `watchForCrashes` notices, and the page offers
   to reload. Nothing in the page may wait for an answer that would then never
   come.
-- **Sound:** browsers keep it off until the page is clicked, and phones stop it
-  for a call. `resumeSound` turns it on again at each click and key.
+- **Sound:** the emulator's sound goes through the same queue as on a computer
+  (`CAudioQueue`: latency and time-stretching settings). A thread
+  (`SH_WebAudio.cpp`) moves it to a ring buffer in shared memory, and an
+  AudioWorklet (`public/SoundOutput.worklet.js`) plays that on the browser's own
+  sound thread. So the page's thread has no part in it, and can be busy without
+  being heard. The ring holds 17 ms, and more after a gap.
+- Browsers keep a page silent until it's clicked, and phones stop its sound for
+  a call. `resumeSound` turns it on again at each click and key. Meanwhile, what
+  the game plays is dropped.
 
 ## How the recompiler works here
 

@@ -40,6 +40,7 @@ endif()
 add_library(CodeGen 
 	src/AArch32Assembler.cpp
 	src/AArch64Assembler.cpp
+	src/CodeMemoryPool.cpp
 	src/CoffObjectFile.cpp
 	src/Jitter_CodeGen_AArch32.cpp
 	src/Jitter_CodeGen_AArch32_64.cpp
@@ -89,6 +90,7 @@ add_library(CodeGen
 	include/AArch32Assembler.h
 	include/AArch64Assembler.h
 	include/ArrayStack.h
+	include/CodeMemoryPool.h
 	include/CoffDefs.h
 	include/CoffObjectFile.h
 	include/Jitter_CodeGen_AArch32.h

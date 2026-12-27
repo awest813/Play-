@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include "AppConfig.h"
 #include "Log.h"
 #include "../states/MemoryStateFile.h"
@@ -75,7 +76,8 @@ CGSHandler::CGSHandler(GS_THREAD gsThread)
 	m_pCLUT = new uint16[CLUTENTRYCOUNT];
 	for(int i = 0; i < MAX_INFLIGHT_FRAMES; i++)
 	{
-		m_writeBuffers[i] = new RegisterWrite[REGISTERWRITEBUFFER_SIZE];
+		//Not initialized, to not take memory for the part frames don't get to
+		m_writeBuffers[i] = std::allocator<RegisterWrite>().allocate(REGISTERWRITEBUFFER_SIZE);
 	}
 
 	for(int i = 0; i < PSM_MAX; i++)
@@ -123,7 +125,7 @@ CGSHandler::~CGSHandler()
 	delete[] m_pCLUT;
 	for(int i = 0; i < MAX_INFLIGHT_FRAMES; i++)
 	{
-		delete[] m_writeBuffers[i];
+		std::allocator<RegisterWrite>().deallocate(m_writeBuffers[i], REGISTERWRITEBUFFER_SIZE);
 	}
 }
 
@@ -212,6 +214,46 @@ CGSHandler::PRESENTATION_VIEWPORT CGSHandler::GetPresentationViewport() const
 	}
 	return ComputePresentationViewport(m_presentationParams, sourceHeight, displayAspect,
 	                                   Play::Settings::Get(Play::Settings::INTEGER_SCALING));
+}
+
+uint32 CGSHandler::GetResolutionFactor() const
+{
+	int32 factor = Play::Settings::Get(Play::Settings::RESOLUTION_FACTOR);
+	if(factor != Play::Settings::RESOLUTION_FACTOR_AUTO) return std::max<int32>(factor, 1);
+	return ComputeResolutionFactor(std::max<int32>(GetPresentationViewport().height, 0), GetCrtHeight());
+}
+
+uint32 CGSHandler::ComputeResolutionFactor(uint32 viewportHeight, uint32 sourceHeight)
+{
+	static const uint32 maxFactor = 8;
+	if(sourceHeight == 0) return 1;
+	//Up to a quarter too few lines can't be told apart, and cost a lot less
+	uint32 factor = (viewportHeight + (sourceHeight * 3 / 4)) / sourceHeight;
+	return std::clamp<uint32>(factor, 1, maxFactor);
+}
+
+uint32 CGSHandler::UseResolutionFactor()
+{
+	m_usedResolutionFactor = GetResolutionFactor();
+	return m_usedResolutionFactor;
+}
+
+bool CGSHandler::HasResolutionFactorChanged()
+{
+	//Buffers are made again, so this waits for a window being resized
+	static const uint32 settleFlips = 15;
+	uint32 factor = GetResolutionFactor();
+	if(factor == m_usedResolutionFactor)
+	{
+		m_changedResolutionFactorFlips = 0;
+		return false;
+	}
+	if(factor != m_changedResolutionFactor)
+	{
+		m_changedResolutionFactor = factor;
+		m_changedResolutionFactorFlips = 0;
+	}
+	return ++m_changedResolutionFactorFlips >= settleFlips;
 }
 
 CGSHandler::PRESENTATION_VIEWPORT CGSHandler::ComputePresentationViewport(const PRESENTATION_PARAMS& params, uint32 sourceHeight,
@@ -1007,197 +1049,104 @@ bool CGSHandler::TransferWriteHandlerInvalid(const void* pData, uint32 nLength)
 	return false;
 }
 
+template <typename Storage, typename Visitor>
+void CGSHandler::VisitTransferPixels(uint8* ram, uint32 bufPtr, uint32 bufWidth, uint32 startX, uint32 startY, uint32 count, Visitor&& visitor)
+{
+	static const uint32 coordLimit = 2048;
+	auto trxReg = make_convertible<TRXREG>(m_nReg[GS_REG_TRXREG]);
+	uint32 width = trxReg.nRRW;
+
+	CGsPixelFormats::CPixelIndexor<Storage> indexor(ram, bufPtr, bufWidth);
+
+	uint32 index = 0;
+	while(index < count)
+	{
+		uint32 x = (m_trxCtx.nRRX + startX) % coordLimit;
+		uint32 y = (m_trxCtx.nRRY + startY) % coordLimit;
+		uint32 lineCount = std::min<uint32>(count - index, coordLimit - x);
+		if(m_trxCtx.nRRX < width) lineCount = std::min<uint32>(lineCount, width - m_trxCtx.nRRX);
+		indexor.VisitLine(x, y, lineCount, [&](auto&& pixel, uint32 lineIndex) { visitor(pixel, index + lineIndex); });
+
+		index += lineCount;
+		m_trxCtx.nRRX += lineCount;
+		if(m_trxCtx.nRRX == width)
+		{
+			m_trxCtx.nRRX = 0;
+			m_trxCtx.nRRY++;
+		}
+	}
+}
+
+template <typename Storage, typename Visitor>
+void CGSHandler::VisitTransferWritePixels(uint32 count, Visitor&& visitor)
+{
+	auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
+	auto trxBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
+	VisitTransferPixels<Storage>(m_pRAM, trxBuf.GetDstPtr(), trxBuf.nDstWidth, trxPos.nDSAX, trxPos.nDSAY, count, std::forward<Visitor>(visitor));
+}
+
+template <typename Storage, typename Visitor>
+void CGSHandler::VisitTransferReadPixels(uint32 count, Visitor&& visitor)
+{
+	auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
+	auto trxBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
+	VisitTransferPixels<Storage>(GetRam(), trxBuf.GetSrcPtr(), trxBuf.nSrcWidth, trxPos.nSSAX, trxPos.nSSAY, count, std::forward<Visitor>(visitor));
+}
+
 template <typename Storage>
 bool CGSHandler::TransferWriteHandlerGeneric(const void* pData, uint32 nLength)
 {
-	bool nDirty = false;
-	auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
-	auto trxReg = make_convertible<TRXREG>(m_nReg[GS_REG_TRXREG]);
-	auto trxBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
-
-	nLength /= sizeof(typename Storage::Unit);
-
-	CGsPixelFormats::CPixelIndexor<Storage> Indexor(m_pRAM, trxBuf.GetDstPtr(), trxBuf.nDstWidth);
-
-	auto pSrc = reinterpret_cast<const typename Storage::Unit*>(pData);
-
-	for(unsigned int i = 0; i < nLength; i++)
-	{
-		uint32 nX = (m_trxCtx.nRRX + trxPos.nDSAX) % 2048;
-		uint32 nY = (m_trxCtx.nRRY + trxPos.nDSAY) % 2048;
-
-		auto pPixel = Indexor.GetPixelAddress(nX, nY);
-
-		if((*pPixel) != pSrc[i])
-		{
-			(*pPixel) = pSrc[i];
-			nDirty = true;
-		}
-
-		m_trxCtx.nRRX++;
-		if(m_trxCtx.nRRX == trxReg.nRRW)
-		{
-			m_trxCtx.nRRX = 0;
-			m_trxCtx.nRRY++;
-		}
-	}
-
-	return nDirty;
+	typedef typename Storage::Unit Unit;
+	auto src = reinterpret_cast<const Unit*>(pData);
+	Unit changes = 0;
+	VisitTransferWritePixels<Storage>(nLength / sizeof(Unit), [&](Unit& pixel, uint32 i) {
+		changes |= pixel ^ src[i];
+		pixel = src[i];
+	});
+	return changes != 0;
 }
 
+//PSMCT24, PSMT4H and PSMT8H don't say whether anything has changed:
+//games use them on buffers they draw to, whose pixels aren't in our memory
 bool CGSHandler::TransferWriteHandlerPSMCT24(const void* pData, uint32 nLength)
 {
-	auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
-	auto trxReg = make_convertible<TRXREG>(m_nReg[GS_REG_TRXREG]);
-	auto trxBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
-
-	CGsPixelFormats::CPixelIndexorPSMCT32 Indexor(m_pRAM, trxBuf.GetDstPtr(), trxBuf.nDstWidth);
-
-	auto pSrc = reinterpret_cast<const uint8*>(pData);
-
-	for(unsigned int i = 0; i < nLength; i += 3)
-	{
-		uint32 nX = (m_trxCtx.nRRX + trxPos.nDSAX) % 2048;
-		uint32 nY = (m_trxCtx.nRRY + trxPos.nDSAY) % 2048;
-
-		uint32* pDstPixel = Indexor.GetPixelAddress(nX, nY);
-		uint32 nSrcPixel = *reinterpret_cast<const uint32*>(&pSrc[i]) & 0x00FFFFFF;
-		(*pDstPixel) &= 0xFF000000;
-		(*pDstPixel) |= nSrcPixel;
-
-		m_trxCtx.nRRX++;
-		if(m_trxCtx.nRRX == trxReg.nRRW)
-		{
-			m_trxCtx.nRRX = 0;
-			m_trxCtx.nRRY++;
-		}
-	}
-
+	auto src = reinterpret_cast<const uint8*>(pData);
+	VisitTransferWritePixels<CGsPixelFormats::STORAGEPSMCT32>((nLength + 2) / 3, [&](uint32& pixel, uint32 i) {
+		uint32 srcPixel = src[i * 3] | (src[i * 3 + 1] << 8) | (src[i * 3 + 2] << 16);
+		pixel = (pixel & 0xFF000000) | srcPixel;
+	});
 	return true;
 }
 
 bool CGSHandler::TransferWriteHandlerPSMT4(const void* pData, uint32 nLength)
 {
-	bool dirty = false;
-	auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
-	auto trxReg = make_convertible<TRXREG>(m_nReg[GS_REG_TRXREG]);
-	auto trxBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
-
-	CGsPixelFormats::CPixelIndexorPSMT4 Indexor(m_pRAM, trxBuf.GetDstPtr(), trxBuf.nDstWidth);
-
-	auto pSrc = reinterpret_cast<const uint8*>(pData);
-
-	for(unsigned int i = 0; i < nLength; i++)
-	{
-		uint8 nPixel[2];
-
-		nPixel[0] = (pSrc[i] >> 0) & 0x0F;
-		nPixel[1] = (pSrc[i] >> 4) & 0x0F;
-
-		for(unsigned int j = 0; j < 2; j++)
-		{
-			uint32 nX = (m_trxCtx.nRRX + trxPos.nDSAX) % 2048;
-			uint32 nY = (m_trxCtx.nRRY + trxPos.nDSAY) % 2048;
-
-			uint8 currentPixel = Indexor.GetPixel(nX, nY);
-			if(currentPixel != nPixel[j])
-			{
-				Indexor.SetPixel(nX, nY, nPixel[j]);
-				dirty = true;
-			}
-
-			m_trxCtx.nRRX++;
-			if(m_trxCtx.nRRX == trxReg.nRRW)
-			{
-				m_trxCtx.nRRX = 0;
-				m_trxCtx.nRRY++;
-			}
-		}
-	}
-
-	return dirty;
+	auto src = reinterpret_cast<const uint8*>(pData);
+	uint32 changes = 0;
+	VisitTransferWritePixels<CGsPixelFormats::STORAGEPSMT4>(nLength * 2, [&](CGsPixelFormats::NIBBLE pixel, uint32 i) {
+		uint8 srcPixel = (src[i / 2] >> ((i & 1) * 4)) & 0x0F;
+		changes |= pixel ^ srcPixel;
+		pixel = srcPixel;
+	});
+	return changes != 0;
 }
 
 template <uint32 nShift, uint32 nMask>
 bool CGSHandler::TransferWriteHandlerPSMT4H(const void* pData, uint32 nLength)
 {
-	auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
-	auto trxReg = make_convertible<TRXREG>(m_nReg[GS_REG_TRXREG]);
-	auto trxBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
-
-	CGsPixelFormats::CPixelIndexorPSMCT32 Indexor(m_pRAM, trxBuf.GetDstPtr(), trxBuf.nDstWidth);
-
-	auto pSrc = reinterpret_cast<const uint8*>(pData);
-
-	for(unsigned int i = 0; i < nLength; i++)
-	{
-		//Pixel 1
-		uint32 nX = (m_trxCtx.nRRX + trxPos.nDSAX) % 2048;
-		uint32 nY = (m_trxCtx.nRRY + trxPos.nDSAY) % 2048;
-
-		uint8 nSrcPixel = pSrc[i] & 0x0F;
-
-		uint32* pDstPixel = Indexor.GetPixelAddress(nX, nY);
-		(*pDstPixel) &= ~nMask;
-		(*pDstPixel) |= (nSrcPixel << nShift);
-
-		m_trxCtx.nRRX++;
-		if(m_trxCtx.nRRX == trxReg.nRRW)
-		{
-			m_trxCtx.nRRX = 0;
-			m_trxCtx.nRRY++;
-		}
-
-		//Pixel 2
-		nX = (m_trxCtx.nRRX + trxPos.nDSAX) % 2048;
-		nY = (m_trxCtx.nRRY + trxPos.nDSAY) % 2048;
-
-		nSrcPixel = (pSrc[i] & 0xF0);
-
-		pDstPixel = Indexor.GetPixelAddress(nX, nY);
-		(*pDstPixel) &= ~nMask;
-		(*pDstPixel) |= (nSrcPixel << (nShift - 4));
-
-		m_trxCtx.nRRX++;
-		if(m_trxCtx.nRRX == trxReg.nRRW)
-		{
-			m_trxCtx.nRRX = 0;
-			m_trxCtx.nRRY++;
-		}
-	}
-
+	auto src = reinterpret_cast<const uint8*>(pData);
+	VisitTransferWritePixels<CGsPixelFormats::STORAGEPSMCT32>(nLength * 2, [&](uint32& pixel, uint32 i) {
+		uint32 srcPixel = (src[i / 2] >> ((i & 1) * 4)) & 0x0F;
+		pixel = (pixel & ~nMask) | (srcPixel << nShift);
+	});
 	return true;
 }
 
 bool CGSHandler::TransferWriteHandlerPSMT8H(const void* pData, uint32 nLength)
 {
-	auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
-	auto trxReg = make_convertible<TRXREG>(m_nReg[GS_REG_TRXREG]);
-	auto trxBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
-
-	CGsPixelFormats::CPixelIndexorPSMCT32 Indexor(m_pRAM, trxBuf.GetDstPtr(), trxBuf.nDstWidth);
-
-	auto pSrc = reinterpret_cast<const uint8*>(pData);
-
-	for(unsigned int i = 0; i < nLength; i++)
-	{
-		uint32 nX = (m_trxCtx.nRRX + trxPos.nDSAX) % 2048;
-		uint32 nY = (m_trxCtx.nRRY + trxPos.nDSAY) % 2048;
-
-		uint8 nSrcPixel = pSrc[i];
-
-		uint32* pDstPixel = Indexor.GetPixelAddress(nX, nY);
-		(*pDstPixel) &= ~0xFF000000;
-		(*pDstPixel) |= (nSrcPixel << 24);
-
-		m_trxCtx.nRRX++;
-		if(m_trxCtx.nRRX == trxReg.nRRW)
-		{
-			m_trxCtx.nRRX = 0;
-			m_trxCtx.nRRY++;
-		}
-	}
-
+	auto src = reinterpret_cast<const uint8*>(pData);
+	VisitTransferWritePixels<CGsPixelFormats::STORAGEPSMCT32>(nLength, [&](uint32& pixel, uint32 i) {
+		pixel = (pixel & 0x00FFFFFF) | (static_cast<uint32>(src[i]) << 24);
+	});
 	return true;
 }
 
@@ -1209,27 +1158,9 @@ void CGSHandler::TransferReadHandlerInvalid(void*, uint32)
 template <typename Storage>
 void CGSHandler::TransferReadHandlerGeneric(void* buffer, uint32 length)
 {
-	auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
-	auto trxReg = make_convertible<TRXREG>(m_nReg[GS_REG_TRXREG]);
-	auto trxBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
-
-	uint32 typedLength = length / sizeof(typename Storage::Unit);
-	auto typedBuffer = reinterpret_cast<typename Storage::Unit*>(buffer);
-
-	CGsPixelFormats::CPixelIndexor<Storage> indexor(GetRam(), trxBuf.GetSrcPtr(), trxBuf.nSrcWidth);
-	for(uint32 i = 0; i < typedLength; i++)
-	{
-		uint32 x = (m_trxCtx.nRRX + trxPos.nSSAX) % 2048;
-		uint32 y = (m_trxCtx.nRRY + trxPos.nSSAY) % 2048;
-		auto pixel = indexor.GetPixel(x, y);
-		typedBuffer[i] = pixel;
-		m_trxCtx.nRRX++;
-		if(m_trxCtx.nRRX == trxReg.nRRW)
-		{
-			m_trxCtx.nRRX = 0;
-			m_trxCtx.nRRY++;
-		}
-	}
+	typedef typename Storage::Unit Unit;
+	auto dst = reinterpret_cast<Unit*>(buffer);
+	VisitTransferReadPixels<Storage>(length / sizeof(Unit), [&](Unit& pixel, uint32 i) { dst[i] = pixel; });
 }
 
 template <typename Storage>

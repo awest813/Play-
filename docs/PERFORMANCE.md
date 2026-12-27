@@ -129,6 +129,40 @@ in turns on the same shared machine. The native column is `playbench` there.
   only done where exact additions are asked for. Scalar truncation costs about
   5% on `ee_fpu`.
 
+## Memory and loading
+
+Measured on the reference machine's kind, with a software GPU, so a frame
+buffer counts as the process's own memory. `gs_scenes`:
+
+| | Before | After |
+|---|---:|---:|
+| Process, no rendering | 183 MB | 32 MB |
+| Process, OpenGL at 1x | 304 MB | 147 MB |
+| Process, OpenGL at 4x | 425 MB | 197 MB |
+| Process, OpenGL at 16x | 2,366 MB | 999 MB |
+| Web page and its graphics process at 1x | 447 MB | 317 MB |
+| Web page and its graphics process at 4x | 582 MB | 370 MB |
+| Instructions to start up and run `gs_scenes` | 954M | 810M |
+| Instructions to start up and run `card_save` | 529M | 379M |
+
+- Recompiled code shares 1 MB blocks (`CCodeMemoryPool`) rather than taking a
+  page or more for each function, and tables the machine doesn't touch take no
+  memory.
+- OpenGL's frame buffers have the size that's used
+  ([RENDERERS.md](RENDERERS.md)).
+- Reading and writing pixels of GS memory (transfers, texture updates) goes a
+  line at a time, 2 to 2.9 times as fast as pixel by pixel.
+
+Reading 12 MB in order from a compressed disc, 128 KB each frame: how long the
+game waits in total.
+
+| | Before | After |
+|---|---:|---:|
+| CHD | 465 to 483 ms | 10 to 11 ms |
+| CSO | 85 ms | 6 ms |
+
+It's the same work, done ahead on another thread: reading flat out isn't faster.
+
 ## Real games
 
 Commercial games can't be part of the public suite. To measure one, keep its

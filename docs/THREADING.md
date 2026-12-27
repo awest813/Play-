@@ -11,6 +11,7 @@ core (`Play::CCore`, `Source/core/Core.h`), from overhaul plan step 1.3.
 | Emulation thread | `CPS2VM` | EE, IOP, SPU, timing; every command |
 | GS thread | the video handler | rendering; see "Where the GS runs" |
 | Audio thread | the audio handler | some backends only |
+| Read-ahead thread | `CReadAheadStream` | compressed discs (and all discs on the web): reads and decompresses the next blocks once a game reads in order |
 
 ## Commands
 

@@ -54,7 +54,7 @@ beforeEach(() => {
     pauseGame: jest.fn(() => PlayModule.onRunningStateChange(0)),
     resumeGame: jest.fn(() => PlayModule.onRunningStateChange(1)),
     setPictureSize: jest.fn(),
-    setVolume: jest.fn(),
+    soundOutput: { setVolume: jest.fn() },
     setPadInput: jest.fn(),
     getSettings: jest.fn(() => JSON.stringify(SETTINGS)),
     setSetting: jest.fn(),
@@ -508,11 +508,11 @@ test('shows the settings that matter here and changes them', async () => {
 
 test('changes the volume and keeps it', async () => {
   await setupGame();
-  expect(PlayModule.setVolume).toHaveBeenLastCalledWith(1);
+  expect(PlayModule.soundOutput.setVolume).toHaveBeenLastCalledWith(1);
   fireEvent.change(screen.getByLabelText('Volume'), { target: { value: '50' } });
-  expect(PlayModule.setVolume).toHaveBeenLastCalledWith(0.25);
+  expect(PlayModule.soundOutput.setVolume).toHaveBeenLastCalledWith(0.25);
   userEvent.click(button('Turn the sound off'));
-  await waitFor(() => expect(PlayModule.setVolume).toHaveBeenLastCalledWith(0));
+  await waitFor(() => expect(PlayModule.soundOutput.setVolume).toHaveBeenLastCalledWith(0));
   expect(JSON.parse(window.localStorage.getItem('play.preferences') || '')).toMatchObject({ volume: 0.5, muted: true });
 });
 

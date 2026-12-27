@@ -163,7 +163,10 @@ CGSH_OpenGL::TEXTURE_INFO CGSH_OpenGL::SearchTextureFramebuffer(const TEX0& tex0
 
 	if(framebuffer)
 	{
-		CommitFramebufferDirtyPages(framebuffer, 0, tex0.GetHeight());
+		framebuffer->m_lastUseFrame = m_frameNumber;
+		//Draws that get to lines it doesn't have make it grow (see GrowTextureFramebuffer)
+		m_textureFramebuffer = framebuffer;
+		CommitFramebufferDirtyPages(framebuffer, 0, std::min(tex0.GetHeight(), framebuffer->m_height));
 		if(m_multisampleEnabled)
 		{
 			ResolveFramebufferMultisample(framebuffer, m_fbScale);
@@ -208,10 +211,10 @@ CGSH_OpenGL::TEXTURE_INFO CGSH_OpenGL::PrepareTexture(const TEX0& tex0)
 			glBindTexture(GL_TEXTURE_2D, textureHandle);
 			glTexStorage2D(GL_TEXTURE_2D, 1, texFormat.internalFormat, texWidth, texHeight);
 			CHECKGLERROR();
-			m_textureCache.Insert(tex0, std::move(textureHandle));
+			uint64 bytesPerPixel = CGsPixelFormats::IsPsmIDTEX(tex0.nPsm) ? 1 : ((texFormat.internalFormat == GL_RGB5_A1) ? 2 : 4);
+			texture = m_textureCache.Insert(tex0, std::move(textureHandle), texWidth * texHeight * bytesPerPixel);
 		}
 
-		texture = m_textureCache.Search(tex0);
 		texture->m_cachedArea.Invalidate(0, RAMSIZE);
 	}
 
@@ -273,6 +276,10 @@ GLuint CGSH_OpenGL::PreparePalette(const TEX0& tex0)
 	glGenTextures(1, &textureHandle);
 	glBindTexture(GL_TEXTURE_2D, textureHandle);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, entryCount, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, convertedClut.data());
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
 	PalCache_Insert(tex0, convertedClut.data(), textureHandle);
 
@@ -311,11 +318,7 @@ void CGSH_OpenGL::TexUpdater_Psm32(uint32 bufPtr, uint32 bufWidth, unsigned int 
 	uint32* dst = reinterpret_cast<uint32*>(m_pCvtBuffer);
 	for(unsigned int y = 0; y < texHeight; y++)
 	{
-		for(unsigned int x = 0; x < texWidth; x++)
-		{
-			dst[x] = indexor.GetPixel(texX + x, texY + y);
-		}
-
+		indexor.VisitLine(texX, texY + y, texWidth, [&](uint32 pixel, uint32 x) { dst[x] = pixel; });
 		dst += texWidth;
 	}
 
@@ -331,17 +334,13 @@ void CGSH_OpenGL::TexUpdater_Psm16(uint32 bufPtr, uint32 bufWidth, unsigned int 
 	auto dst = reinterpret_cast<uint16*>(m_pCvtBuffer);
 	for(unsigned int y = 0; y < texHeight; y++)
 	{
-		for(unsigned int x = 0; x < texWidth; x++)
-		{
-			auto pixel = indexor.GetPixel(texX + x, texY + y);
-			auto cvtPixel =
+		indexor.VisitLine(texX, texY + y, texWidth, [&](uint16 pixel, uint32 x) {
+			dst[x] =
 			    (((pixel & 0x001F) >> 0) << 11) | //R
 			    (((pixel & 0x03E0) >> 5) << 6) |  //G
 			    (((pixel & 0x7C00) >> 10) << 1) | //B
 			    (pixel >> 15);                    //A
-			dst[x] = cvtPixel;
-		}
-
+		});
 		dst += texWidth;
 	}
 
@@ -643,12 +642,7 @@ void CGSH_OpenGL::TexUpdater_Psm48(uint32 bufPtr, uint32 bufWidth, unsigned int 
 	uint8* dst = m_pCvtBuffer;
 	for(unsigned int y = 0; y < texHeight; y++)
 	{
-		for(unsigned int x = 0; x < texWidth; x++)
-		{
-			uint8 pixel = indexor.GetPixel(texX + x, texY + y);
-			dst[x] = pixel;
-		}
-
+		indexor.VisitLine(texX, texY + y, texWidth, [&](uint8 pixel, uint32 x) { dst[x] = pixel; });
 		dst += texWidth;
 	}
 
@@ -664,13 +658,7 @@ void CGSH_OpenGL::TexUpdater_Psm48H(uint32 bufPtr, uint32 bufWidth, unsigned int
 	uint8* dst = m_pCvtBuffer;
 	for(unsigned int y = 0; y < texHeight; y++)
 	{
-		for(unsigned int x = 0; x < texWidth; x++)
-		{
-			uint32 pixel = indexor.GetPixel(texX + x, texY + y);
-			pixel = (pixel >> shiftAmount) & mask;
-			dst[x] = static_cast<uint8>(pixel);
-		}
-
+		indexor.VisitLine(texX, texY + y, texWidth, [&](uint32 pixel, uint32 x) { dst[x] = static_cast<uint8>((pixel >> shiftAmount) & mask); });
 		dst += texWidth;
 	}
 
@@ -722,14 +710,14 @@ GLuint CGSH_OpenGL::PalCache_Search(const TEX0& tex0)
 	for(auto paletteIterator(m_paletteCache.begin());
 	    paletteIterator != m_paletteCache.end(); paletteIterator++)
 	{
-		auto palette = *paletteIterator;
+		const auto& palette = *paletteIterator;
 		if(!palette->m_live) continue;
 		if(CGsPixelFormats::IsPsmIDTEX4(tex0.nPsm) != palette->m_isIDTEX4) continue;
 		if(tex0.nCPSM != palette->m_cpsm) continue;
 		if(tex0.nCSA != palette->m_csa) continue;
-		m_paletteCache.erase(paletteIterator);
-		m_paletteCache.push_front(palette);
-		return palette->m_texture;
+		auto texture = palette->m_texture;
+		m_paletteCache.splice(m_paletteCache.begin(), m_paletteCache, paletteIterator);
+		return texture;
 	}
 
 	return 0;
@@ -740,7 +728,7 @@ GLuint CGSH_OpenGL::PalCache_Search(unsigned int entryCount, const uint32* conte
 	for(auto paletteIterator(m_paletteCache.begin());
 	    paletteIterator != m_paletteCache.end(); paletteIterator++)
 	{
-		auto palette = *paletteIterator;
+		const auto& palette = *paletteIterator;
 
 		if(palette->m_texture == 0) continue;
 
@@ -751,9 +739,9 @@ GLuint CGSH_OpenGL::PalCache_Search(unsigned int entryCount, const uint32* conte
 
 		palette->m_live = true;
 
-		m_paletteCache.erase(paletteIterator);
-		m_paletteCache.push_front(palette);
-		return palette->m_texture;
+		auto texture = palette->m_texture;
+		m_paletteCache.splice(m_paletteCache.begin(), m_paletteCache, paletteIterator);
+		return texture;
 	}
 
 	return 0;

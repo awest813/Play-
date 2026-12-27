@@ -498,7 +498,7 @@ function App() {
 
   useEffect(() => {
     if(state.moduleReady) {
-      PlayModule.setVolume(preferences.muted ? 0 : preferences.volume * preferences.volume);
+      PlayModule.soundOutput.setVolume(preferences.muted ? 0 : preferences.volume * preferences.volume);
     }
   }, [state.moduleReady, preferences.muted, preferences.volume]);
 

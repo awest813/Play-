@@ -9,6 +9,8 @@ typedef uint32 uint32_le;
 typedef uint64 uint64_le;
 
 static const uint32 CSO_READ_BUFFER_SIZE = 256 * 1024;
+//How much of the file is read at once, unless a frame needs more
+static const uint32 CSO_READ_AHEAD_SIZE = 64 * 1024;
 //Limits on header fields, far above what CSO writers produce, so that a corrupt
 //header can't make us allocate or shift by absurd amounts.
 static const uint32 CSO_MAX_FRAME_SIZE = 16 * 1024 * 1024;
@@ -35,6 +37,19 @@ CCsoImageStream::CCsoImageStream(std::unique_ptr<CStream> baseStream)
 
 	ReadFileHeader();
 	InitializeBuffers();
+
+	auto zlibStream = std::make_unique<z_stream>();
+	memset(zlibStream.get(), 0, sizeof(z_stream));
+	if(inflateInit2(zlibStream.get(), -15) != Z_OK)
+	{
+		throw std::runtime_error("Unable to initialize zlib for CSO decompression.");
+	}
+	m_zlibStream = std::move(zlibStream);
+}
+
+CCsoImageStream::~CCsoImageStream()
+{
+	if(m_zlibStream) inflateEnd(m_zlibStream.get());
 }
 
 void CCsoImageStream::ReadFileHeader()
@@ -206,8 +221,9 @@ uint32 CCsoImageStream::ReadFromNextFrame(uint8* dest, uint64 maxBytes)
 		{
 			// This might be less bytes than frameRawSize in case of padding on the last frame.
 			// This is because the index positions must be aligned.
-			const uint64 readRawBytes = ReadBaseAt(frameRawPos, m_readBuffer.data(), frameRawSize);
-			DecompressFrame(frame, readRawBytes);
+			uint64 readRawBytes = frameRawSize;
+			auto rawFrame = GetRawFrame(frameRawPos, readRawBytes);
+			DecompressFrame(frame, rawFrame, readRawBytes);
 		}
 
 		// Now we just copy the offset data from the cache.
@@ -217,32 +233,44 @@ uint32 CCsoImageStream::ReadFromNextFrame(uint8* dest, uint64 maxBytes)
 	return bytes;
 }
 
-void CCsoImageStream::DecompressFrame(uint32 frame, uint64 readBufferSize)
+void CCsoImageStream::DecompressFrame(uint32 frame, const uint8* data, uint64 dataSize)
 {
-	z_stream z;
-	z.zalloc = Z_NULL;
-	z.zfree = Z_NULL;
-	z.opaque = Z_NULL;
-	if(inflateInit2(&z, -15) != Z_OK)
+	auto& z = *m_zlibStream;
+	if(inflateReset(&z) != Z_OK)
 	{
-		throw std::runtime_error("Unable to initialize zlib for CSO decompression.");
+		throw std::runtime_error("Unable to reset zlib for CSO decompression.");
 	}
 
-	z.next_in = m_readBuffer.data();
-	z.avail_in = static_cast<uint32>(readBufferSize);
+	//If this fails, the buffer has neither frame
+	m_zlibBufferFrame = ~0U;
+
+	z.next_in = data;
+	z.avail_in = static_cast<uint32>(dataSize);
 	z.next_out = m_zlibBuffer.data();
 	z.avail_out = m_frameSize;
 
 	int status = inflate(&z, Z_FINISH);
 	if(status != Z_STREAM_END || z.total_out != m_frameSize)
 	{
-		inflateEnd(&z);
 		throw std::runtime_error("Unable to decompress CSO frame using zlib.");
 	}
-	inflateEnd(&z);
 
 	// Our buffer now contains this frame.
 	m_zlibBufferFrame = frame;
+}
+
+const uint8* CCsoImageStream::GetRawFrame(uint64 pos, uint64& bytes)
+{
+	assert(bytes <= m_readBuffer.size());
+	if((pos < m_readBufferPos) || ((pos + bytes) > (m_readBufferPos + m_readBufferSize)))
+	{
+		uint64 readSize = std::min<uint64>(std::max<uint64>(bytes, CSO_READ_AHEAD_SIZE), m_readBuffer.size());
+		m_readBufferSize = 0;
+		m_readBufferPos = pos;
+		m_readBufferSize = ReadBaseAt(pos, m_readBuffer.data(), readSize);
+		bytes = std::min<uint64>(bytes, m_readBufferSize);
+	}
+	return m_readBuffer.data() + (pos - m_readBufferPos);
 }
 
 uint64 CCsoImageStream::ReadBaseAt(uint64 pos, uint8* dest, uint64 bytes)

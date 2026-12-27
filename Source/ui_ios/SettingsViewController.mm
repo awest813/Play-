@@ -69,7 +69,7 @@ static const int32 MAX_SLIDER_RANGE = 1000;
 		default:
 			break;
 		}
-		for(auto setting : Settings::GetPageSettings(page, Settings::PLATFORMS::NOT_DESKTOP))
+		for(auto setting : Settings::GetPageSettings(page, Settings::PLATFORM_IOS))
 		{
 			//Apps can't choose directories freely here
 			if(setting->type == Settings::TYPE::PATH) continue;

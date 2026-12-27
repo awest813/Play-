@@ -1,4 +1,6 @@
+#include <new>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "MIPS.h"
 #include "COP_SCU.h"
@@ -12,6 +14,17 @@ const char* CMIPS::m_sGPRName[] =
     "T8", "T9", "K0", "K1", "GP", "SP", "FP", "RA"
 };
 // clang-format on
+
+static constexpr uint32 PAGE_COUNT = 0x100000000ULL / MIPS_PAGE_SIZE;
+
+//A table covers the whole address space, but few of its entries are ever set.
+//calloc gives memory the system only provides once it's written to.
+static void** AllocatePageTable()
+{
+	auto table = reinterpret_cast<void**>(calloc(PAGE_COUNT, sizeof(void*)));
+	if(!table) throw std::bad_alloc();
+	return table;
+}
 
 CMIPS::CMIPS(MEMORYMAP_ENDIANNESS endianness, bool usePageTable)
 {
@@ -28,12 +41,7 @@ CMIPS::CMIPS(MEMORYMAP_ENDIANNESS endianness, bool usePageTable)
 
 	if(usePageTable)
 	{
-		const uint32 pageCount = 0x100000000ULL / MIPS_PAGE_SIZE;
-		m_pageLookup = new void*[pageCount];
-		for(uint32 i = 0; i < pageCount; i++)
-		{
-			m_pageLookup[i] = nullptr;
-		}
+		m_pageLookup = AllocatePageTable();
 		m_pageWriteLookup = m_pageLookup;
 	}
 
@@ -51,9 +59,9 @@ CMIPS::~CMIPS()
 	delete m_analysis;
 	if(m_pageWriteLookup != m_pageLookup)
 	{
-		delete[] m_pageWriteLookup;
+		free(m_pageWriteLookup);
 	}
-	delete[] m_pageLookup;
+	free(m_pageLookup);
 }
 
 void CMIPS::Reset()
@@ -171,7 +179,9 @@ void CMIPS::EnableSeparatePageWriteLookup()
 {
 	assert(m_pageLookup);
 	if(m_pageWriteLookup != m_pageLookup) return;
-	const uint32 pageCount = 0x100000000ULL / MIPS_PAGE_SIZE;
-	m_pageWriteLookup = new void*[pageCount];
-	memcpy(m_pageWriteLookup, m_pageLookup, pageCount * sizeof(void*));
+	m_pageWriteLookup = AllocatePageTable();
+	for(uint32 i = 0; i < PAGE_COUNT; i++)
+	{
+		if(m_pageLookup[i]) m_pageWriteLookup[i] = m_pageLookup[i];
+	}
 }

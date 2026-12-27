@@ -91,3 +91,18 @@ TEST_CASE("No picture yet: the whole window")
 {
 	CheckViewport(Compute(800, 600, FIT, 0, TV, false), 0, 0, 800, 600);
 }
+
+TEST_CASE("The automatic resolution has about a line for each line of the window")
+{
+	CHECK(CGSHandler::ComputeResolutionFactor(0, 448) == 1);
+	CHECK(CGSHandler::ComputeResolutionFactor(448, 448) == 1);
+	//A little larger than the picture
+	CHECK(CGSHandler::ComputeResolutionFactor(480, 448) == 1);
+	CHECK(CGSHandler::ComputeResolutionFactor(720, 448) == 2);
+	CHECK(CGSHandler::ComputeResolutionFactor(1080, 448) == 3);
+	CHECK(CGSHandler::ComputeResolutionFactor(1080, 512) == 2);
+	CHECK(CGSHandler::ComputeResolutionFactor(1440, 448) == 3);
+	CHECK(CGSHandler::ComputeResolutionFactor(2160, 448) == 5);
+	CHECK(CGSHandler::ComputeResolutionFactor(20000, 448) == 8);
+	CHECK(CGSHandler::ComputeResolutionFactor(1080, 0) == 1);
+}

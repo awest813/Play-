@@ -18,7 +18,7 @@ list(APPEND PSF_UI_JS_PROJECT_LIBS PsfCore)
 
 if(NOT TARGET sh_openal)
 	add_subdirectory(
-		${CMAKE_CURRENT_SOURCE_DIR}/../SH_OpenAL
+		${CMAKE_CURRENT_SOURCE_DIR}/../../../../Source/sound/SH_OpenAL
 		${CMAKE_CURRENT_BINARY_DIR}/SH_OpenAL
 	)
 endif()

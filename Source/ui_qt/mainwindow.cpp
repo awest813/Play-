@@ -64,6 +64,11 @@
 #include "Library/LibraryTheme.h"
 #include "Library/LibraryView.h"
 
+static QString GetResolutionFactorText(int factor)
+{
+	return (factor == Play::Settings::RESOLUTION_FACTOR_AUTO) ? QString("Auto") : QString("%1x").arg(factor);
+}
+
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
@@ -409,23 +414,23 @@ void MainWindow::CreateStatusBar()
 	m_scaleFactorLabel = new QLabel();
 	m_scaleFactorLabel->setAlignment(Qt::AlignHCenter);
 	m_scaleFactorLabel->setMinimumSize(m_scaleFactorLabel->sizeHint());
-	m_scaleFactorLabel->setText(QString("%1x").arg(factor));
+	m_scaleFactorLabel->setText(GetResolutionFactorText(factor));
 	m_scaleFactorLabel->setContextMenuPolicy(Qt::CustomContextMenu);
 
 	connect(m_scaleFactorLabel, &QLabel::customContextMenuRequested, [&](const QPoint& pos) {
 		QMenu contextMenu(this);
 
 		int factor = CAppConfig::GetInstance().GetPreferenceInteger(PREF_CGSH_OPENGL_RESOLUTION_FACTOR);
-		for(int index = 0; index < 5; ++index)
+		for(const auto& choice : Play::Settings::Find(PREF_CGSH_OPENGL_RESOLUTION_FACTOR)->choices)
 		{
-			int value = 1 << index;
-			QAction* action = contextMenu.addAction(QString("%1x").arg(value));
+			int value = choice.value;
+			QAction* action = contextMenu.addAction(QString(choice.label));
 			action->setCheckable(true);
 			action->setChecked(factor == value);
 
-			connect(action, &QAction::triggered, [this, index, value, factor]() mutable {
+			connect(action, &QAction::triggered, [this, value, factor]() mutable {
 				CAppConfig::GetInstance().SetPreferenceInteger(PREF_CGSH_OPENGL_RESOLUTION_FACTOR, value);
-				m_scaleFactorLabel->setText(QString("%1x").arg(value));
+				m_scaleFactorLabel->setText(GetResolutionFactorText(value));
 
 				if(m_core && factor != value)
 				{
@@ -1031,7 +1036,7 @@ void MainWindow::UpdateGSHandlerLabel()
 	}
 
 	int factor = CAppConfig::GetInstance().GetPreferenceInteger(PREF_CGSH_OPENGL_RESOLUTION_FACTOR);
-	m_scaleFactorLabel->setText(QString("%1x").arg(factor));
+	m_scaleFactorLabel->setText(GetResolutionFactorText(factor));
 }
 
 void MainWindow::SetupLibrary()

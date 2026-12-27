@@ -27,7 +27,7 @@ TEST_CASE("The settings dialog has a control for every setting of its platform")
 	for(const auto& description : Settings::GetAll())
 	{
 		CAPTURE(description.key);
-		bool expected = (description.page != Settings::PAGE::NONE) && (description.platforms != Settings::PLATFORMS::NOT_DESKTOP);
+		bool expected = (description.page != Settings::PAGE::NONE) && ((description.platforms & Settings::PLATFORM_DESKTOP) != 0);
 		CHECK((dialog.findChild<QWidget*>(description.key) != nullptr) == expected);
 	}
 	CHECK(dialog.findChild<QCheckBox*>(PREFERENCE_AUDIO_ENABLEOUTPUT) != nullptr);
@@ -67,12 +67,12 @@ TEST_CASE("Opening the settings dialog leaves a value it can't show alone")
 {
 	ResetPreferences();
 	//Not among the choices, and out of range
-	Settings::Set(Settings::RESOLUTION_FACTOR, 3);
+	Settings::Set(Settings::RESOLUTION_FACTOR, 7);
 	Settings::Set(Settings::SCANLINES, 1000);
 	{
 		SettingsDialog dialog;
 	}
-	CHECK(Settings::Get(Settings::RESOLUTION_FACTOR) == 3);
+	CHECK(Settings::Get(Settings::RESOLUTION_FACTOR) == 7);
 	CHECK(Settings::Get(Settings::SCANLINES) == 1000);
 }
 

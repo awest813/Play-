@@ -22,7 +22,7 @@ TEST_CASE("The mobile settings schema has every setting a phone can show")
 			CAPTURE(key);
 			auto description = Settings::Find(key.c_str());
 			REQUIRE(description);
-			CHECK(description->platforms != Settings::PLATFORMS::DESKTOP);
+			CHECK((description->platforms & GetMobileSettingsPlatform()) != 0);
 			CHECK(setting.at("label") == description->label);
 			if(setting.at("type") == "boolean")
 			{
@@ -40,7 +40,7 @@ TEST_CASE("The mobile settings schema has every setting a phone can show")
 	for(const auto& description : Settings::GetAll())
 	{
 		if((description.page == Settings::PAGE::NONE) || (description.type == Settings::TYPE::PATH)) continue;
-		if(description.platforms != Settings::PLATFORMS::DESKTOP) expected++;
+		if((description.platforms & GetMobileSettingsPlatform()) != 0) expected++;
 	}
 	CHECK(count == expected);
 }
@@ -49,7 +49,9 @@ TEST_CASE("An integer setting takes the nearest value it can have")
 {
 	auto resolution = Settings::Find(Settings::RESOLUTION_FACTOR.key);
 	CHECK(Settings::GetNearestValue(*resolution, 4) == 4);
-	CHECK(Settings::GetNearestValue(*resolution, 0) == 1);
+	CHECK(Settings::GetNearestValue(*resolution, 0) == Settings::RESOLUTION_FACTOR_AUTO);
+	CHECK(Settings::GetNearestValue(*resolution, -5) == Settings::RESOLUTION_FACTOR_AUTO);
+	CHECK(Settings::GetNearestValue(*resolution, 7) == 6);
 	CHECK(Settings::GetNearestValue(*resolution, 100) == 16);
 	auto blockCount = Settings::Find(Settings::SPU_BLOCK_COUNT.key);
 	CHECK(Settings::GetNearestValue(*blockCount, 104) == 100);

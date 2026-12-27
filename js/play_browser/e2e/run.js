@@ -170,6 +170,29 @@ async function checkRuns(page, when) {
     return stats;
 }
 
+// The emulator keeps enough sound ready for the browser: the page's sound goes
+// on without gaps, even when its thread is busy.
+async function checkSound(page) {
+    const readSound = () => page.evaluate(() => {
+        const { context, options } = window.sound;
+        const [writePosition, readPosition, underruns] = new Int32Array(options.memory, options.ringAddress, 3);
+        return { state: context.state, writePosition, readPosition, underruns, time: context.currentTime };
+    });
+    const before = await readSound();
+    check(before.state === "running", `the sound is ${before.state}`);
+    await page.evaluate(() => {
+        for(const start = performance.now(); performance.now() - start < 500;);
+    });
+    await page.waitForTimeout(1500);
+    const after = await readSound();
+    const frames = after.readPosition - before.readPosition;
+    const gaps = after.underruns - before.underruns;
+    console.log(`  sound: ${frames} samples in ${(after.time - before.time).toFixed(2)} s, ${after.writePosition - after.readPosition} ready, ${gaps} gaps`);
+    check(frames > 44100, "the sound doesn't play");
+    // A busy computer can cause a few
+    check(gaps < 10, "the sound has gaps");
+}
+
 // The canvas has as many pixels as the screen shows it with.
 async function checkSize(page, when) {
     let sizes;
@@ -294,6 +317,7 @@ async function play(page, screenshotPath) {
         await page.screenshot({ path: screenshotPath });
     }
 
+    await checkSound(page);
     await checkSizes(page);
     await checkPause(page);
     await checkSaves(page);
@@ -513,6 +537,15 @@ async function main() {
             page.on("crash", () => errors.push("the page crashed"));
             page.on("console", (message) => {
                 if(message.type() === "error") errors.push(`console: ${message.text()}`);
+            });
+            await page.addInitScript(() => {
+                const Node = window.AudioWorkletNode;
+                window.AudioWorkletNode = class extends Node {
+                    constructor(context, name, options) {
+                        super(context, name, options);
+                        window.sound = { context, options: options.processorOptions };
+                    }
+                };
             });
             await page.goto(`http://127.0.0.1:${server.address().port}/`);
             await play(page, round === 0 ? screenshotPath : "");

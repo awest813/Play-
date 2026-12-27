@@ -2,7 +2,10 @@
 #include "SH_OpenSL.h"
 
 CSH_OpenSL::CSH_OpenSL()
+    : m_queue(SAMPLE_RATE)
 {
+	SetOptions(OPTIONS());
+
 	SLresult result = SL_RESULT_SUCCESS;
 
 	result = slCreateEngine(&m_engineObject, 0, nullptr, 0, nullptr, nullptr);
@@ -20,7 +23,7 @@ CSH_OpenSL::CSH_OpenSL()
 
 CSH_OpenSL::~CSH_OpenSL()
 {
-	Reset();
+	//Waits for the callback to be done
 	(*m_playerObject)->Destroy(m_playerObject);
 	(*m_outputMixObject)->Destroy(m_outputMixObject);
 	(*m_engineObject)->Destroy(m_engineObject);
@@ -94,6 +97,12 @@ void CSH_OpenSL::CreateAudioPlayer()
 	result = (*m_playerQueue)->RegisterCallback(m_playerQueue, &CSH_OpenSL::QueueCallback, this);
 	assert(result == SL_RESULT_SUCCESS);
 
+	//From here on, each buffer that ends gets filled again
+	for(uint32 i = 0; i < BUFFER_COUNT; i++)
+	{
+		QueueCallbackImpl();
+	}
+
 	result = (*m_playerPlay)->SetPlayState(m_playerPlay, SL_PLAYSTATE_PLAYING);
 	assert(result == SL_RESULT_SUCCESS);
 }
@@ -105,41 +114,40 @@ void CSH_OpenSL::QueueCallback(SLAndroidSimpleBufferQueueItf, void* context)
 
 void CSH_OpenSL::QueueCallbackImpl()
 {
-	assert(m_bufferCount != BUFFER_COUNT);
-	m_bufferCount++;
+	auto buffer = m_buffers[m_nextBuffer];
+	m_nextBuffer = (m_nextBuffer + 1) % BUFFER_COUNT;
+	m_queue.Read(buffer, BUFFER_FRAMES);
+	[[maybe_unused]] SLresult result = (*m_playerQueue)->Enqueue(m_playerQueue, buffer, sizeof(m_buffers[0]));
+	assert(result == SL_RESULT_SUCCESS);
 }
 
 void CSH_OpenSL::Reset()
 {
-	assert(m_playerQueue != nullptr);
-
-	SLresult result = SL_RESULT_SUCCESS;
-
-	result = (*m_playerQueue)->Clear(m_playerQueue);
-	assert(result == SL_RESULT_SUCCESS);
-
-	m_bufferCount = BUFFER_COUNT;
+	m_queue.Reset();
 }
 
-void CSH_OpenSL::Write(int16* buffer, unsigned int sampleCount, unsigned int)
+void CSH_OpenSL::Write(int16* samples, unsigned int sampleCount, unsigned int sampleRate)
 {
-	if(m_bufferCount == 0) return;
-
-	assert(m_playerQueue != nullptr);
-
-	SLresult result = SL_RESULT_SUCCESS;
-
-	result = (*m_playerQueue)->Enqueue(m_playerQueue, buffer, sampleCount * sizeof(int16));
-	assert(result == SL_RESULT_SUCCESS);
-
-	m_bufferCount--;
+	assert(sampleRate == SAMPLE_RATE);
+	m_queue.Write(samples, sampleCount / CAudioQueue::CHANNELS);
 }
 
 bool CSH_OpenSL::HasFreeBuffers()
 {
-	return false;
+	return m_queue.GetQueuedFrames() < m_queue.GetTargetFrames();
 }
 
 void CSH_OpenSL::RecycleBuffers()
 {
+}
+
+void CSH_OpenSL::SetOptions(const OPTIONS& options)
+{
+	m_queue.SetLatency(options.latencyMs);
+	m_queue.SetTimeStretch(options.timeStretch);
+}
+
+uint32 CSH_OpenSL::GetWriteMs() const
+{
+	return 5;
 }

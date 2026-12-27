@@ -1,5 +1,6 @@
 import Play from "./Play";
 import DiscImageDevice from "./DiscImageDevice";
+import SoundOutput from "./SoundOutput";
 import { browserProblem } from "./BrowserSupport";
 import { handOverOldFiles, hasFileStorage, readOldFiles, removeOldFiles } from "./PersistentFiles";
 
@@ -37,21 +38,13 @@ export function watchForCrashes(onCrash: () => void) {
     });
 }
 
-function audioContext(): AudioContext | undefined {
-    return PlayModule?.AL?.currentCtx?.audioCtx;
-}
-
-// Browsers keep a page silent until it's clicked, and phones also stop its
-// sound for a call. Has to be called from a click or a key.
+// Has to be called from a click or a key.
 export function resumeSound() {
-    const context = audioContext();
-    if(context && context.state !== "running" && context.state !== "closed") {
-        context.resume().catch(() => {});
-    }
+    PlayModule?.soundOutput?.resume();
 }
 
-export function isSoundBlocked() {
-    return audioContext()?.state === "suspended";
+export function isSoundBlocked(): boolean {
+    return PlayModule?.soundOutput?.isBlocked() ?? false;
 }
 
 // Resolves to whether saves are kept when the page closes.
@@ -69,6 +62,7 @@ export let initPlayModule = async function(): Promise<boolean> {
     }
     PlayModule.FS.mkdir("/work");
     PlayModule.discImageDevice = new DiscImageDevice(PlayModule);
+    PlayModule.soundOutput = new SoundOutput(PlayModule, module_overrides.locateFile("SoundOutput.worklet.js"));
     const dataPath = PlayModule.persistentDataPath();
     const hasStorage = await hasFileStorage();
     let hasOldFiles = false;

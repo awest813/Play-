@@ -43,11 +43,14 @@ add_executable(PlayUnitTests
 	ArcadeDefinitionTests.cpp
 	AudioQueueTests.cpp
 	CdvdDriveModelTests.cpp
+	CodeMemoryPoolTests.cpp
 	ConsoleHardwareTests.cpp
 	CoreTests.cpp
 	EventSchedulerTests.cpp
 	FpuCompareInputsTests.cpp
 	GifTests.cpp
+	GsPixelFormatsTests.cpp
+	GsTextureCacheTests.cpp
 	IopKernelTests.cpp
 	IopStorageTests.cpp
 	IpuTests.cpp
@@ -59,6 +62,7 @@ add_executable(PlayUnitTests
 	OpticalMediaTests.cpp
 	PadViewTests.cpp
 	RawMemoryCardTests.cpp
+	ReadAheadStreamTests.cpp
 	BiosImageTests.cpp
 	LleBiosTests.cpp
 	SettingsTests.cpp

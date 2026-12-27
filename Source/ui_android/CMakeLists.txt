@@ -57,6 +57,14 @@ set(ANDROID_SRC_FILES
 	StatsInterop.cpp
 )
 
+if(NOT TARGET audio_queue)
+	add_subdirectory(
+		${CMAKE_CURRENT_SOURCE_DIR}/../sound/AudioQueue
+		${CMAKE_CURRENT_BINARY_DIR}/AudioQueue
+	)
+endif()
+list(APPEND UI_ANDROID_PROJECT_LIBS audio_queue)
+
 list(APPEND UI_ANDROID_PROJECT_LIBS android log OpenSLES)
 
 add_library(Play SHARED ${ANDROID_SRC_FILES})

@@ -18,9 +18,9 @@ those keys edit the same global values.
 | Setting | Key | Default | Scope |
 |---|---|---|---|
 | `LIMIT_FRAMERATE` | `ps2.limitframerate` | true | game |
-| `SPU_BLOCK_COUNT` | `audio.spublockcount` | 100: audio updates handed over at once, about 1 ms each (all platforms but desktop) | game |
-| `AUDIO_LATENCY` | `audio.latency` | 80: milliseconds of audio kept queued, from 40 to 500 (desktop). Lower reacts faster, higher avoids gaps on slow machines | game |
-| `AUDIO_TIME_STRETCH` | `audio.timestretch` | true: below or above full speed, play audio slower or faster at the same pitch; false: leave gaps or skip audio (desktop) | game |
+| `SPU_BLOCK_COUNT` | `audio.spublockcount` | 100: audio updates handed over at once, about 1 ms each (iOS and libretro) | game |
+| `AUDIO_LATENCY` | `audio.latency` | 80: milliseconds of audio kept queued, from 40 to 500 (desktop, Android and the web). Lower reacts faster, higher avoids gaps on slow machines | game |
+| `AUDIO_TIME_STRETCH` | `audio.timestretch` | true: below or above full speed, play audio slower or faster at the same pitch; false: leave gaps or skip audio (desktop, Android and the web) | game |
 | `SYSTEM_LANGUAGE` | `system.language` | 0 (Japanese) | game |
 | `EXACT_EVENT_TIMING` | `ps2.timing.exactevents` | true | game |
 | `REALISTIC_DISC_TIMING` | `ps2.cdvd.realistictiming` | false | game |
@@ -35,7 +35,7 @@ those keys edit the same global values.
 | `PRESENTATION_BILINEAR` | `renderer.presentation.bilinear` | true: smooth the picture when scaling it to the window; false: sharp pixels | game |
 | `DEINTERLACE` | `renderer.postprocess.deinterlace` | 0: off; 1: blend each line with the lines above and below it, which hides the combing between the fields of an interlaced picture | game |
 | `SCANLINES` | `renderer.postprocess.scanlines` | 0: off; up to 100: how much darker the edges of the picture's lines are | game |
-| `RESOLUTION_FACTOR` | `renderer.opengl.resfactor` | 1 | game |
+| `RESOLUTION_FACTOR` | `renderer.opengl.resfactor` | 1: how many times the console's resolution; 0: auto, the smallest that fills the window | game |
 | `FORCE_BILINEAR_TEXTURES` | `renderer.opengl.forcebilineartextures` | false | game |
 | `VULKAN_BASIC_FEATURES` | `renderer.vulkan.basicfeatures` | false | global |
 | `PIPELINE_CACHE` | `renderer.pipelinecache` | true: keep compiled pipelines in the cache directory, and prepare the ones a game used when it starts (Vulkan) | global |
@@ -77,6 +77,11 @@ renderers upscale differently:
   elsewhere and then copied or textured into it: those keep the console's
   resolution. Lines stay one pixel wide. Vulkan's factor is also limited by
   the device's largest viewport (8x on most GPUs).
+
+Auto goes up to 8x. It takes the smallest factor whose picture has about as many
+lines as the window shows it with, and waits for the window to keep its size for
+15 frames, since a change means drawing everything again. libretro has no auto:
+the core has to say how big its pictures are before a game starts.
 
 A path's default is relative to the app's base path. `RegisterAll()` touches
 no files; `PrepareDirectories()`, which the machine calls when it is
@@ -130,7 +135,7 @@ details, open the tracker at the game's serial number.
 
 Each setting carries what a screen needs to show it: a label, a longer help
 text, the page it belongs on (`GetPages()` lists them in order), the platforms
-it matters on, and for an integer either a list of choices
+it matters on (`PLATFORM`, one bit each), and for an integer either a list of choices
 (`SYSTEM_LANGUAGE`, `RESOLUTION_FACTOR`) or a range and a step
 (`SPU_BLOCK_COUNT`). `Find(key)` and the key-based functions
 (`GetGlobalBoolean`, `SetGlobalPath` and so on) let a screen work from

@@ -377,7 +377,7 @@ void CGSH_Vulkan::UpdateDrawScale()
 {
 	//Upscaling: buffers that get displayed are drawn again at a multiple of
 	//the resolution, by a follower of the native resolution draw.
-	uint32 scale = std::max<int32>(Play::Settings::Get(Play::Settings::RESOLUTION_FACTOR), 1);
+	uint32 scale = UseResolutionFactor();
 	scale = std::min(scale, CDrawScaled::GetMaxScale(m_context->maxDrawDimension));
 	uint32 currentScale = m_drawScaled ? m_drawScaled->GetScale() : 1;
 	if(scale == currentScale) return;
@@ -523,6 +523,7 @@ void CGSH_Vulkan::FlipImpl(const DISPLAY_INFO& dispInfo)
 	}
 
 	PresentBackbuffer();
+	if(HasResolutionFactorChanged()) UpdateDrawScale();
 	CGSHandler::FlipImpl(dispInfo);
 }
 

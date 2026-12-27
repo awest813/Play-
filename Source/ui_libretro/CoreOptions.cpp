@@ -55,7 +55,7 @@ namespace
 		}
 #endif
 		return (setting.page == Settings::PAGE::NONE) || (setting.page == Settings::PAGE::STORAGE) || (setting.page == Settings::PAGE::ARCADE) ||
-		       (setting.type == Settings::TYPE::PATH) || (setting.platforms == Settings::PLATFORMS::DESKTOP);
+		       (setting.type == Settings::TYPE::PATH) || ((setting.platforms & Settings::PLATFORM_LIBRETRO) == 0);
 	}
 
 	//play_ and the setting's key, except for options that had a name before
@@ -97,6 +97,8 @@ namespace
 			{
 				//Frontends reserve memory for the largest picture
 				if(isResolution && (choice.value > 8)) continue;
+				//and it's the core that sizes the window
+				if(isResolution && (choice.value == Settings::RESOLUTION_FACTOR_AUTO)) continue;
 				option.values.push_back({std::to_string(choice.value) + (isResolution ? "x" : ""), choice.label, choice.value});
 			}
 		}

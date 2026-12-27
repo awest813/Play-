@@ -11,7 +11,7 @@
 #include "states/StateInfo.h"
 #include "StdStreamUtils.h"
 #include "GSH_OpenGLJs.h"
-#include "sound/SH_OpenAL/SH_OpenALProxy.h"
+#include "SH_WebAudio.h"
 #include "input/PH_GenericInput.h"
 #include "InputProviderEmscripten.h"
 #include "ui_shared/SettingsSchema.h"
@@ -29,7 +29,6 @@ Play::CCore* g_core = nullptr;
 CGSHandler::NewFrameEvent::Connection g_gsNewFrameConnection;
 Play::CCore::Event::Connection g_runningStateConnection;
 std::shared_ptr<CInputProviderEmscripten> g_inputProvider;
-CSH_OpenAL* g_soundHandler = nullptr;
 
 //Whether the files are kept when the page closes
 static bool g_storagePersistent = false;
@@ -218,15 +217,14 @@ static bool StoreOldFiles(const fs::path& dataPath)
 
 static void StartHandlersFromPage()
 {
-	// This runs from the page event loop, after initVm has returned. OpenAL
-	// and the GS context both need that loop, so neither is created inside
-	// the synchronous init call.
-	g_soundHandler = new CSH_OpenAL();
+	// This runs from the page event loop, after initVm has returned. The GS
+	// context needs that loop, so it isn't created inside the synchronous
+	// init call.
 	//The video handler makes its WebGL context on the emulation thread.
 	Play::CCore::HANDLER_FACTORIES factories;
 	factories.video = CGSH_OpenGLJs::GetFactoryFunction();
 	factories.input = CPH_GenericInput::GetFactoryFunction();
-	factories.audio = CSH_OpenALProxy::GetFactoryFunction(g_soundHandler);
+	factories.audio = &CSH_WebAudio::HandlerFactory;
 	g_core->SetHandlersAsync(factories, []() {
 		ConfigureVmDevices();
 		CAppConfig::GetInstance().Save();
@@ -296,12 +294,6 @@ void setPictureSize(int width, int height)
 	gsHandler->SetPresentationParams(presentationParams);
 	//Resizing a canvas clears it.
 	gsHandler->Flip(CGSHandler::FLIP_FLAG_FORCE);
-}
-
-//From 0 to 1. OpenAL lives on the page's thread.
-void setVolume(float volume)
-{
-	alListenerf(AL_GAIN, volume);
 }
 
 void setPadInput(int button, int value)
@@ -466,7 +458,6 @@ EMSCRIPTEN_BINDINGS(Play)
 	function("pauseGame", &pauseGame);
 	function("resumeGame", &resumeGame);
 	function("setPictureSize", &setPictureSize);
-	function("setVolume", &setVolume);
 	function("setPadInput", &setPadInput);
 	function("getSettings", &getSettings);
 	function("setSetting", &setSetting);

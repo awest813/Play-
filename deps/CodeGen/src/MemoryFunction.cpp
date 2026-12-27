@@ -3,7 +3,6 @@
 #include <assert.h>
 #include <algorithm>
 #include <cstdint>
-#include "AlignedAlloc.h"
 #include "MemoryFunction.h"
 
 // clang-format off
@@ -91,6 +90,42 @@ EM_JS(emscripten::EM_VAL, WasmCreateModule, (uintptr_t code, uintptr_t size),
 #error "No API to use for CMemoryFunction"
 #endif
 
+#if defined(MEMFUNC_USE_WIN32) || defined(MEMFUNC_USE_MMAP)
+#define MEMFUNC_USE_POOL
+#include <new>
+#include "CodeMemoryPool.h"
+
+static void* MapCodeMemory(size_t size)
+{
+#if defined(MEMFUNC_USE_WIN32)
+	return VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+#else
+	int additionalMapFlags = 0;
+	#ifdef MEMFUNC_MMAP_ADDITIONAL_FLAGS
+		additionalMapFlags = MEMFUNC_MMAP_ADDITIONAL_FLAGS;
+	#endif
+	void* result = mmap(nullptr, size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | additionalMapFlags, -1, 0);
+	return (result != MAP_FAILED) ? result : nullptr;
+#endif
+}
+
+static void UnmapCodeMemory(void* memory, size_t size)
+{
+#if defined(MEMFUNC_USE_WIN32)
+	VirtualFree(memory, 0, MEM_RELEASE);
+#else
+	munmap(memory, size);
+#endif
+}
+
+static CCodeMemoryPool& GetCodeMemoryPool()
+{
+	//Never destroyed: static functions can outlive any other static object
+	static auto pool = new CCodeMemoryPool(&MapCodeMemory, &UnmapCodeMemory);
+	return *pool;
+}
+#endif
+
 CMemoryFunction::CMemoryFunction()
 : m_code(nullptr)
 , m_size(0)
@@ -101,14 +136,20 @@ CMemoryFunction::CMemoryFunction()
 CMemoryFunction::CMemoryFunction(const void* code, size_t size)
 : m_code(nullptr)
 {
-#if defined(MEMFUNC_USE_WIN32)
+#if defined(MEMFUNC_USE_POOL)
 	m_size = size;
-	m_code = framework_aligned_alloc(size, BLOCK_ALIGN);
+	m_code = GetCodeMemoryPool().Allocate(size);
+	if(m_code == nullptr)
+	{
+		throw std::bad_alloc();
+	}
+#ifdef MEMFUNC_MMAP_REQUIRES_JIT_WRITE_PROTECT
+	pthread_jit_write_protect_np(false);
+#endif
 	memcpy(m_code, code, size);
-	
-	DWORD oldProtect = 0;
-	BOOL result = VirtualProtect(m_code, size, PAGE_EXECUTE_READWRITE, &oldProtect);
-	assert(result == TRUE);
+#ifdef MEMFUNC_MMAP_REQUIRES_JIT_WRITE_PROTECT
+	pthread_jit_write_protect_np(true);
+#endif
 #elif defined(MEMFUNC_USE_MACHVM)
 	vm_size_t page_size = 0;
 	host_page_size(mach_task_self(), &page_size);
@@ -124,21 +165,6 @@ CMemoryFunction::CMemoryFunction(const void* code, size_t size)
 	kern_return_t result = vm_protect(mach_task_self(), reinterpret_cast<vm_address_t>(m_code), size, 0, protection);
 	assert(result == 0);
 	m_size = allocSize;
-#elif defined(MEMFUNC_USE_MMAP)
-	uint32 additionalMapFlags = 0;
-	#ifdef MEMFUNC_MMAP_ADDITIONAL_FLAGS
-		additionalMapFlags = MEMFUNC_MMAP_ADDITIONAL_FLAGS;
-	#endif
-	m_size = size;
-	m_code = mmap(nullptr, size, PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | additionalMapFlags, -1, 0);
-	assert(m_code != MAP_FAILED);
-#ifdef MEMFUNC_MMAP_REQUIRES_JIT_WRITE_PROTECT
-	pthread_jit_write_protect_np(false);
-#endif
-	memcpy(m_code, code, size);
-#ifdef MEMFUNC_MMAP_REQUIRES_JIT_WRITE_PROTECT
-	pthread_jit_write_protect_np(true);
-#endif
 #elif defined(MEMFUNC_USE_WASM)
 	m_wasmModule = WasmCreateModule(reinterpret_cast<uintptr_t>(code), size);
 	m_size = size;
@@ -170,12 +196,10 @@ void CMemoryFunction::Reset()
 {
 	if(m_code != nullptr)
 	{
-#if defined(MEMFUNC_USE_WIN32)
-		framework_aligned_free(m_code);
+#if defined(MEMFUNC_USE_POOL)
+		GetCodeMemoryPool().Free(m_code, m_size);
 #elif defined(MEMFUNC_USE_MACHVM)
 		vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(m_code), m_size);
-#elif defined(MEMFUNC_USE_MMAP)
-		munmap(m_code, m_size);
 #elif defined(MEMFUNC_USE_WASM)
 		//On another thread, these numbers belong to something else. The function
 		//can't be freed from here: its owner should do that before it ends.

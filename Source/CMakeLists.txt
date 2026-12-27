@@ -547,6 +547,8 @@ set(COMMON_SRC_FILES
 	MIPSTags.h
 	OpticalMedia.cpp
 	OpticalMedia.h
+	ReadAheadStream.cpp
+	ReadAheadStream.h
 	OsStructManager.h
 	OsStructQueue.h
 	OsVariableWrapper.h

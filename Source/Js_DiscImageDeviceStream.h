@@ -20,10 +20,19 @@ private:
 	static constexpr uint32 CACHE_BYTES = 256 * 1024;
 	static constexpr uint32 MAX_READ_BYTES = 4 * 1024 * 1024;
 
+	// Shared with DiscImageDevice.signal. done is the futex word.
+	struct DISC_READ_SLOT
+	{
+		int32 done = 0;
+		int32 error = 0;
+		int32 bytesRead = 0;
+	};
+
 	uint32 ReadFromDevice(void*, uint32, uint64);
 	bool CacheCovers(uint64) const;
 	bool FillCache(uint64);
 
+	DISC_READ_SLOT m_readSlot;
 	uint64 m_position = 0;
 	uint64 m_cacheOrigin = 0;
 	uint32 m_cacheSize = 0;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <type_traits>
 #include "Types.h"
 #include "GSHandler.h"
 
@@ -298,6 +299,32 @@ public:
 	static bool IsPsmUpperByte(unsigned int);
 	static bool IsPsm24Bits(unsigned int);
 
+	//A PSMT4 pixel, half of a byte
+	class NIBBLE
+	{
+	public:
+		NIBBLE(uint8* byte, uint32 shift)
+		    : m_byte(byte)
+		    , m_shift(shift)
+		{
+		}
+
+		operator uint8() const
+		{
+			return (*m_byte >> m_shift) & 0x0F;
+		}
+
+		NIBBLE& operator=(uint8 value)
+		{
+			*m_byte = (*m_byte & ~(0x0F << m_shift)) | (value << m_shift);
+			return *this;
+		}
+
+	private:
+		uint8* m_byte;
+		uint32 m_shift;
+	};
+
 	template <typename Storage>
 	class CPixelIndexor
 	{
@@ -330,6 +357,54 @@ public:
 			uint32 pageOffset = m_pageOffsets[nY][nX];
 			auto pixelAddr = m_pMemory + ((m_nPointer + (pageNum * PAGESIZE) + pageOffset) & (CGSHandler::RAMSIZE - 1));
 			return reinterpret_cast<typename Storage::Unit*>(pixelAddr);
+		}
+
+		//Calls visitor(pixel, index) for each pixel of a part of a line. Much
+		//faster than GetPixelAddress, which looks for the page every time.
+		//PSMT4 gets a NIBBLE.
+		template <typename Visitor>
+		void VisitLine(unsigned int nX, unsigned int nY, uint32 count, Visitor&& visitor)
+		{
+			constexpr bool isNibble = std::is_same_v<Storage, STORAGEPSMT4>;
+			constexpr uint32 unitsPerByte = isNibble ? 2 : 1;
+
+			//Not read again for each pixel, which may be what the visitor writes to
+			uint8* const memory = m_pMemory;
+			const uint32* const lineOffsets = m_pageOffsets[nY % Storage::PAGEHEIGHT];
+			uint32 pageNum = (nX / Storage::PAGEWIDTH) + (nY / Storage::PAGEHEIGHT) * (m_nWidth * 64) / Storage::PAGEWIDTH;
+			uint32 pageX = nX % Storage::PAGEWIDTH;
+			uint32 index = 0;
+			while(index < count)
+			{
+				uint32 pageAddress = (m_nPointer + (pageNum * PAGESIZE)) & (CGSHandler::RAMSIZE - 1);
+				uint32 runCount = std::min<uint32>(count - index, Storage::PAGEWIDTH - pageX);
+				auto visitRun = [&](auto wrap) {
+					const uint32* const runOffsets = lineOffsets + pageX;
+					for(uint32 i = 0; i < runCount; i++)
+					{
+						uint32 address = wrap((pageAddress * unitsPerByte) + runOffsets[i]);
+						if constexpr(isNibble)
+						{
+							visitor(NIBBLE(memory + (address / 2), (address & 1) * 4), index + i);
+						}
+						else
+						{
+							visitor(*reinterpret_cast<typename Storage::Unit*>(memory + address), index + i);
+						}
+					}
+				};
+				if((pageAddress + PAGESIZE) <= CGSHandler::RAMSIZE)
+				{
+					visitRun([](uint32 address) { return address; });
+				}
+				else
+				{
+					visitRun([](uint32 address) { return address & ((CGSHandler::RAMSIZE * unitsPerByte) - 1); });
+				}
+				index += runCount;
+				pageX = 0;
+				pageNum++;
+			}
 		}
 
 		static uint32* GetPageOffsets()

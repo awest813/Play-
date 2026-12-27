@@ -28,6 +28,37 @@ using namespace Ee;
 
 #define FAKE_IOP_RAM_SIZE (0x1000)
 
+//The EE's RAM has room for the biggest machine Play emulates, twice what a
+//console has. These leave memory that already has the right contents alone: what
+//was never written to doesn't take any of the host's.
+static const uint32 RAM_COPY_SIZE = 0x10000;
+
+static void ClearRam(uint8* ram, uint32 size)
+{
+	static const uint8 zeros[RAM_COPY_SIZE] = {};
+	assert((size % RAM_COPY_SIZE) == 0);
+	for(uint32 offset = 0; offset < size; offset += RAM_COPY_SIZE)
+	{
+		if(memcmp(ram + offset, zeros, RAM_COPY_SIZE) == 0) continue;
+		memset(ram + offset, 0, RAM_COPY_SIZE);
+	}
+}
+
+static void ReadRam(Framework::CStream& stream, uint8* ram, uint32 size)
+{
+	auto buffer = std::make_unique<uint8[]>(RAM_COPY_SIZE);
+	assert((size % RAM_COPY_SIZE) == 0);
+	for(uint32 offset = 0; offset < size; offset += RAM_COPY_SIZE)
+	{
+		auto readSize = static_cast<uint32>(stream.Read(buffer.get(), RAM_COPY_SIZE));
+		if(memcmp(ram + offset, buffer.get(), readSize) != 0)
+		{
+			memcpy(ram + offset, buffer.get(), readSize);
+		}
+		if(readSize != RAM_COPY_SIZE) break;
+	}
+}
+
 CSubSystem::CSubSystem(uint8* iopRam, CIopBios& iopBios)
     : m_ram(reinterpret_cast<uint8*>(framework_aligned_alloc(PS2::EE_RAM_SIZE, framework_getpagesize())))
     , m_bios(new uint8[PS2::EE_BIOS_SIZE])
@@ -256,7 +287,7 @@ void CSubSystem::Reset(uint32 ramSize)
 	m_kernel->Release();
 	m_EE.m_executor->Reset();
 
-	memset(m_ram, 0, PS2::EE_RAM_SIZE);
+	ClearRam(m_ram, PS2::EE_RAM_SIZE);
 	memset(m_spr, 0, PS2::EE_SPR_SIZE);
 	memset(m_bios, 0, PS2::EE_BIOS_SIZE);
 	memset(m_fakeIopRam, 0, FAKE_IOP_RAM_SIZE);
@@ -458,7 +489,7 @@ void CSubSystem::LoadState(Framework::CZipArchiveReader& archive)
 	archive.BeginReadFile(STATE_EE)->Read(&m_EE.m_State, sizeof(MIPSSTATE));
 	archive.BeginReadFile(STATE_VU0)->Read(&m_VU0.m_State, sizeof(MIPSSTATE));
 	archive.BeginReadFile(STATE_VU1)->Read(&m_VU1.m_State, sizeof(MIPSSTATE));
-	archive.BeginReadFile(STATE_RAM)->Read(m_ram, PS2::EE_RAM_SIZE);
+	ReadRam(*archive.BeginReadFile(STATE_RAM), m_ram, PS2::EE_RAM_SIZE);
 	archive.BeginReadFile(STATE_SPR)->Read(m_spr, PS2::EE_SPR_SIZE);
 	archive.BeginReadFile(STATE_VUMEM0)->Read(m_vuMem0, PS2::VUMEM0SIZE);
 	archive.BeginReadFile(STATE_MICROMEM0)->Read(m_microMem0, PS2::MICROMEM0SIZE);

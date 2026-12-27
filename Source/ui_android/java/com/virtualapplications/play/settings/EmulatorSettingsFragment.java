@@ -43,7 +43,6 @@ public class EmulatorSettingsFragment extends PreferenceFragmentCompat
 		TRANSLATIONS.put("renderer.opengl.forcebilineartextures", new int[] {
 				R.string.pref_emu_video_force_bilinear_title, R.string.pref_emu_video_force_bilinear_summary});
 		TRANSLATIONS.put("renderer.presentationmode", new int[] {R.string.pref_emu_video_presentation_mode_title, 0});
-		TRANSLATIONS.put("audio.spublockcount", new int[] {R.string.pref_emu_audio_spublockcount_title, 0});
 	}
 
 	@Override

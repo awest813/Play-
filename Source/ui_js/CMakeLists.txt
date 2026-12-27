@@ -32,13 +32,13 @@ if(NOT TARGET gsh_opengl)
 endif()
 list(APPEND UI_JS_PROJECT_LIBS gsh_opengl)
 
-if(NOT TARGET sh_openal)
+if(NOT TARGET audio_queue)
 	add_subdirectory(
-		${CMAKE_CURRENT_SOURCE_DIR}/../sound/SH_OpenAL
-		${CMAKE_CURRENT_BINARY_DIR}/SH_OpenAL
+		${CMAKE_CURRENT_SOURCE_DIR}/../sound/AudioQueue
+		${CMAKE_CURRENT_BINARY_DIR}/AudioQueue
 	)
 endif()
-list(APPEND UI_JS_PROJECT_LIBS sh_openal)
+list(APPEND UI_JS_PROJECT_LIBS audio_queue)
 
 add_executable(Play
 	GSH_OpenGLJs.cpp
@@ -47,6 +47,8 @@ add_executable(Play
 	InputProviderEmscripten.h
 	Main.cpp
 	OpfsBackend.cpp
+	SH_WebAudio.cpp
+	SH_WebAudio.h
 )
 #OpfsBackend.cpp builds a source of Emscripten's.
 set_source_files_properties(OpfsBackend.cpp PROPERTIES
@@ -59,9 +61,9 @@ target_link_options(Play PRIVATE "-sMODULARIZE=1")
 target_link_options(Play PRIVATE "-sEXPORT_ES6=1")
 target_link_options(Play PRIVATE "-sUSE_ES6_IMPORT_META=0")
 target_link_options(Play PRIVATE "-sEXPORTED_FUNCTIONS=['_main', '_initVm']")
-# DiscImageDevice copies disc reads into HEAPU8 and wakes the reader through HEAP32.
-# The page asks AL whether the browser stopped the sound.
-target_link_options(Play PRIVATE "-sEXPORTED_RUNTIME_METHODS=['ccall', 'FS', 'HEAPU8', 'HEAP32', 'AL']")
+# DiscImageDevice copies disc reads into HEAPU8 and wakes the reader through HEAP32,
+# whose memory SoundOutput reads sound from.
+target_link_options(Play PRIVATE "-sEXPORTED_RUNTIME_METHODS=['ccall', 'FS', 'HEAPU8', 'HEAP32']")
 target_link_options(Play PRIVATE "-sFORCE_FILESYSTEM")
 # Memory cards and save states live under the personal data path, which is put
 # in the origin private file system (OPFS). Only WasmFS can do that.
@@ -76,8 +78,8 @@ target_link_options(Play PRIVATE "-sMAXIMUM_MEMORY=1073741824")
 target_link_options(Play PRIVATE "-sALLOW_MEMORY_GROWTH")
 #target_link_options(Play PRIVATE "-sASSERTIONS=2")
 target_link_options(Play PRIVATE "-sEXPORT_NAME=Play")
-# The GS, startup, OPFS and emulation threads.
-target_link_options(Play PRIVATE "-sPTHREAD_POOL_SIZE=4")
+# The GS, startup, OPFS, emulation, sound and disc reading threads.
+target_link_options(Play PRIVATE "-sPTHREAD_POOL_SIZE=6")
 target_link_options(Play PRIVATE "-sWASM_BIGINT")
 # The GS thread owns #outputCanvas as an OffscreenCanvas and issues WebGL there.
 # OFFSCREEN_FRAMEBUFFER would proxy every GL call back to the browser main thread.

@@ -5,16 +5,6 @@
 #include <emscripten.h>
 #include <emscripten/threading.h>
 
-// Shared with DiscImageDevice.signal. done is the futex word.
-struct DISC_READ_SLOT
-{
-	int32 done;
-	int32 error;
-	int32 bytesRead;
-};
-
-static DISC_READ_SLOT g_readSlot = {};
-
 void CJsDiscImageDeviceStream::Seek(int64 position, Framework::STREAM_SEEK_DIRECTION whence)
 {
 	switch(whence)
@@ -49,9 +39,9 @@ uint32 CJsDiscImageDeviceStream::ReadFromDevice(void* buffer, uint32 size, uint6
 {
 	if(size == 0) return 0;
 
-	__atomic_store_n(&g_readSlot.done, 0, __ATOMIC_SEQ_CST);
-	__atomic_store_n(&g_readSlot.error, 0, __ATOMIC_SEQ_CST);
-	__atomic_store_n(&g_readSlot.bytesRead, 0, __ATOMIC_SEQ_CST);
+	__atomic_store_n(&m_readSlot.done, 0, __ATOMIC_SEQ_CST);
+	__atomic_store_n(&m_readSlot.error, 0, __ATOMIC_SEQ_CST);
+	__atomic_store_n(&m_readSlot.bytesRead, 0, __ATOMIC_SEQ_CST);
 
 	uint32 positionLow = static_cast<uint32>(offset);
 	uint32 positionHigh = static_cast<uint32>(offset >> 32);
@@ -64,17 +54,17 @@ uint32 CJsDiscImageDeviceStream::ReadFromDevice(void* buffer, uint32 size, uint6
 		let position = posLow + (posHigh * 4294967296);
 		Module.discImageDevice.read($0, position, $3, $4);
 	},
-	                   buffer, positionLow, positionHigh, size, &g_readSlot.done);
+	                   buffer, positionLow, positionHigh, size, &m_readSlot.done);
 
-	while(__atomic_load_n(&g_readSlot.done, __ATOMIC_SEQ_CST) == 0)
+	while(__atomic_load_n(&m_readSlot.done, __ATOMIC_SEQ_CST) == 0)
 	{
-		emscripten_futex_wait(&g_readSlot.done, 0, 1000.0);
+		emscripten_futex_wait(&m_readSlot.done, 0, 1000.0);
 	}
-	if(__atomic_load_n(&g_readSlot.error, __ATOMIC_SEQ_CST) != 0)
+	if(__atomic_load_n(&m_readSlot.error, __ATOMIC_SEQ_CST) != 0)
 	{
 		throw std::runtime_error("Failed to read disc image.");
 	}
-	return static_cast<uint32>(__atomic_load_n(&g_readSlot.bytesRead, __ATOMIC_SEQ_CST));
+	return static_cast<uint32>(__atomic_load_n(&m_readSlot.bytesRead, __ATOMIC_SEQ_CST));
 }
 
 bool CJsDiscImageDeviceStream::CacheCovers(uint64 offset) const

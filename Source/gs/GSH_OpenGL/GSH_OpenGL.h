@@ -60,6 +60,7 @@ public:
 protected:
 	void PalCache_Flush();
 	void LoadPreferences();
+	void ReloadPreferences();
 	void InitializeImpl() override;
 	void ReleaseImpl() override;
 	void ResetImpl() override;
@@ -181,7 +182,6 @@ private:
 
 	enum
 	{
-		MAX_TEXTURE_CACHE = 256,
 		MAX_PALETTE_CACHE = 256,
 	};
 
@@ -235,7 +235,8 @@ private:
 	{
 	public:
 		CFramebuffer(uint32, uint32, uint32, uint32, uint32, bool);
-		~CFramebuffer() = default;
+
+		uint64 GetMemorySize(uint32 scale) const;
 
 		uint32 m_basePtr;
 		uint32 m_width;
@@ -250,6 +251,7 @@ private:
 		Framework::OpenGl::CRenderbuffer m_colorBufferMs;
 
 		CGsCachedArea m_cachedArea;
+		uint32 m_lastUseFrame = 0;
 	};
 	typedef std::shared_ptr<CFramebuffer> FramebufferPtr;
 	typedef std::vector<FramebufferPtr> FramebufferList;
@@ -258,13 +260,15 @@ private:
 	{
 	public:
 		CDepthbuffer(uint32, uint32, uint32, uint32, uint32, bool);
-		~CDepthbuffer() = default;
+
+		uint64 GetMemorySize(uint32 scale) const;
 
 		uint32 m_basePtr;
 		uint32 m_width;
 		uint32 m_height;
 		uint32 m_psm;
 		Framework::OpenGl::CRenderbuffer m_depthBuffer;
+		uint32 m_lastUseFrame = 0;
 	};
 	typedef std::shared_ptr<CDepthbuffer> DepthbufferPtr;
 	typedef std::vector<DepthbufferPtr> DepthbufferList;
@@ -386,6 +390,19 @@ private:
 	FramebufferPtr FindFramebuffer(const FRAME&) const;
 	DepthbufferPtr FindDepthbuffer(const ZBUF&, const FRAME&) const;
 
+	//Frame buffers and depth buffers get the lines that are used, not all that a
+	//game could use. They grow when more are.
+	static uint32 GetBufferHeight(uint32 lines);
+	FramebufferPtr CreateFramebuffer(uint32 basePtr, uint32 width, uint32 psm, uint32 lines);
+	void GrowFramebuffer(const FramebufferPtr&, uint32 lines);
+	void GrowDepthbuffer(const DepthbufferPtr&, uint32 lines);
+	void GrowTextureFramebuffer();
+	uint32 GetTextureLineCount(const TEX0&, const CLAMP&) const;
+	void TrimBuffers();
+	void WriteBackFramebuffers();
+	void WriteBackFramebuffer(const FramebufferPtr&);
+	void LimitScale(uint32 width);
+
 	void DumpTexture(unsigned int, unsigned int, uint32);
 
 	Framework::CBitmap GetFramebufferImpl(uint64);
@@ -414,6 +431,12 @@ private:
 
 	bool m_forceBilinearTextures = false;
 	unsigned int m_fbScale = 1;
+	uint32 m_maxTextureSize = 0;
+	//Set when a buffer the render state may refer to was replaced by a bigger one
+	bool m_buffersReplaced = false;
+	//The frame buffer the current texture is of, if any
+	FramebufferPtr m_textureFramebuffer;
+	uint32 m_frameNumber = 0;
 	bool m_multisampleEnabled = false;
 	bool m_depthTestingEnabled = true;
 	bool m_alphaBlendingEnabled = true;
@@ -488,6 +511,8 @@ private:
 		GLSTATE_FRAMEBUFFER = 0x0100,
 		GLSTATE_VIEWPORT = 0x0200,
 		GLSTATE_DEPTHTEST = 0x0400,
+		GLSTATE_UNIFORM_BUFFERS = 0x0800,
+		GLSTATE_VERTEX_ARRAY = 0x1000,
 	};
 
 	ShaderMap m_shaders;

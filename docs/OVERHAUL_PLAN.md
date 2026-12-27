@@ -258,6 +258,14 @@ The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in:
 - **Coverage:** the tests run 57.7% of the lines in `Source`. The lowest are the IOP modules (33%), and code with no test at all: PlayStation 1 mode (`psx`), hard disk images (`hdd`) and memory card imports (`saves`).
 - **Speed by commit:** each push to `master` adds to a history of host instructions and fps per benchmark, drawn as a web page. Instructions are what to go by, as fps differs by 30% between CI machines. Commercial titles aren't in it: they need the private corpus (0.3b).
 
+**After the plan: sound, pictures, memory and loading (2026-12)**
+
+- **Sound:** the web version has the desktop's queue, played by an AudioWorklet instead of OpenAL on the page's thread. Android has the queue too. Both now have the latency and time-stretching settings.
+- **Resolution:** an automatic setting that follows the window, on both renderers, and every step from 1x to 6x. 1x stays the default.
+- **Memory:** `docs/PERFORMANCE.md` has the numbers: about half or less of what it was, and about 30% less for the web page. OpenGL's buffers have the size that's used, within a budget.
+- **Loading:** compressed discs are read ahead on a thread of their own, as are all discs on the web.
+- **Not done:** mipmaps on OpenGL. iOS still has OpenAL.
+
 ---
 
 ## 4. Suggested sequence of first PRs

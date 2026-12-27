@@ -70,6 +70,17 @@ GS texture cache. Vulkan reads the frame buffer as it was before the sprite.
 OpenGL reads it while drawing it, so the sprite repeats. On the web it reads a
 copy, as Vulkan does.
 
+## OpenGL's memory
+
+- **Frame and depth buffers** are only as tall as what was drawn, displayed or
+  sampled in them. They grow when needed, and keep their contents. Once a second,
+  if they take more than 768 MB (256 MB on GLES and the web), the ones unused for
+  the longest are written back to GS memory and freed. They lose their higher
+  resolution then, not their picture.
+- **Textures** may take 256 MB, and go away after 600 frames without use.
+- A change of resolution writes frame buffers back first, so what's on the
+  screen stays.
+
 ## On the web
 
 WebGL refuses two things that OpenGL allows, and draws nothing: copying within

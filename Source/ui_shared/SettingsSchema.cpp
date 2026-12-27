@@ -25,13 +25,22 @@ static const char* GetPageId(Settings::PAGE page)
 	}
 }
 
+Settings::PLATFORM GetMobileSettingsPlatform()
+{
+#ifdef __EMSCRIPTEN__
+	return Settings::PLATFORM_WEB;
+#else
+	return Settings::PLATFORM_ANDROID;
+#endif
+}
+
 std::string GetMobileSettingsSchema()
 {
 	auto pages = nlohmann::json::array();
 	for(auto page : Settings::GetPages())
 	{
 		auto settings = nlohmann::json::array();
-		for(auto description : Settings::GetPageSettings(page, Settings::PLATFORMS::NOT_DESKTOP))
+		for(auto description : Settings::GetPageSettings(page, GetMobileSettingsPlatform()))
 		{
 			if(description->type == Settings::TYPE::PATH) continue;
 			nlohmann::json setting = {

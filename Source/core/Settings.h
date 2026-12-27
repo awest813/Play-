@@ -95,6 +95,8 @@ namespace Play
 		extern const BOOLEAN_SETTING PRESENTATION_BILINEAR;
 		extern const INTEGER_SETTING DEINTERLACE;
 		extern const INTEGER_SETTING SCANLINES;
+		//RESOLUTION_FACTOR_AUTO: what the window needs (CGSHandler::GetResolutionFactor)
+		constexpr int32 RESOLUTION_FACTOR_AUTO = 0;
 		extern const INTEGER_SETTING RESOLUTION_FACTOR;
 		extern const BOOLEAN_SETTING FORCE_BILINEAR_TEXTURES;
 		extern const BOOLEAN_SETTING VULKAN_BASIC_FEATURES;
@@ -159,12 +161,15 @@ namespace Play
 		const std::vector<PAGE>& GetPages(); //All but NONE
 		const char* GetPageLabel(PAGE);
 
-		//The platforms a setting does something on.
-		enum class PLATFORMS
+		//The platforms a setting does something on, one bit each.
+		enum PLATFORM : uint32
 		{
-			ALL,
-			DESKTOP,     //Windows, macOS and Linux
-			NOT_DESKTOP, //Android, iOS, the web and libretro
+			PLATFORM_DESKTOP = 0x01, //Windows, macOS and Linux
+			PLATFORM_ANDROID = 0x02,
+			PLATFORM_IOS = 0x04,
+			PLATFORM_WEB = 0x08,
+			PLATFORM_LIBRETRO = 0x10,
+			PLATFORM_ALL = 0x1F,
 		};
 
 		//What a settings screen needs to show a setting.
@@ -177,7 +182,7 @@ namespace Play
 			const char* label;
 			//A sentence or two on what it does; empty if the label says it all.
 			const char* help;
-			PLATFORMS platforms = PLATFORMS::ALL;
+			uint32 platforms = PLATFORM_ALL;
 			//A path to a file rather than a directory. An empty one is valid.
 			bool isFile = false;
 			//A boolean's (0 or 1) or an integer's
@@ -193,9 +198,8 @@ namespace Play
 		//Every setting above, for tools and settings screens.
 		const std::vector<DESCRIPTION>& GetAll();
 		const DESCRIPTION* Find(const char* key);
-		//The settings of a page that do something on a host's platform (DESKTOP
-		//or NOT_DESKTOP), in order.
-		std::vector<const DESCRIPTION*> GetPageSettings(PAGE, PLATFORMS host);
+		//The settings of a page that do something on a platform, in order.
+		std::vector<const DESCRIPTION*> GetPageSettings(PAGE, PLATFORM);
 		//The value an integer setting can take that is closest to this one.
 		int32 GetNearestValue(const DESCRIPTION&, int32);
 

@@ -25,6 +25,8 @@ public:
 	CGsCachedArea();
 
 	void SetArea(uint32 psm, uint32 bufPtr, uint32 bufWidth, uint32 height);
+	//Extends the area down: the pages this adds are dirty, the others don't change
+	void Grow(uint32 height);
 
 	PageRect GetAreaPageRect() const;
 	PageRect GetDirtyPageRect() const;
@@ -36,6 +38,7 @@ public:
 	bool IsPageDirty(uint32) const;
 	void SetPageDirty(uint32);
 	bool HasDirtyPages() const;
+	bool AreAllPagesDirty() const;
 	void ClearDirtyPages();
 	void ClearDirtyPages(const PageRect&);
 
@@ -44,6 +47,7 @@ private:
 	uint32 m_bufPtr = 0;
 	uint32 m_bufWidth = 0;
 	uint32 m_height = 0;
+	PageRect m_pageRect = {};
 
 	DirtyPageHolder m_dirtyPages[MAX_DIRTYPAGES_SECTIONS];
 };

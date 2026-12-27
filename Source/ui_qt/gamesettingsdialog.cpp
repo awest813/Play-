@@ -32,7 +32,7 @@ GameSettingsDialog::GameSettingsDialog(const std::string& gameId, const QString&
 		auto content = new QWidget();
 		auto grid = new QGridLayout(content);
 		auto firstRow = m_rows.size();
-		for(auto description : Settings::GetPageSettings(page, Settings::PLATFORMS::DESKTOP))
+		for(auto description : Settings::GetPageSettings(page, Settings::PLATFORM_DESKTOP))
 		{
 			if(description->scope != Settings::SCOPE::GAME) continue;
 			//Path settings are global for now (see docs/SETTINGS.md).

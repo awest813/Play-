@@ -145,7 +145,7 @@ namespace
 		return description;
 	}
 
-	DESCRIPTION OnlyOn(PLATFORMS platforms, DESCRIPTION description)
+	DESCRIPTION OnlyOn(uint32 platforms, DESCRIPTION description)
 	{
 		description.platforms = platforms;
 		return description;
@@ -314,7 +314,7 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	                       }),
 	        Describe(PAGE::EMULATION, BIOS_SKIP_MENU, "Skip the console BIOS's menu",
 	                 "With the console BIOS, start discs directly, without the console's logo and menu. Applies the next time a game starts."),
-	        OnlyOn(PLATFORMS::DESKTOP,
+	        OnlyOn(PLATFORM_DESKTOP,
 	               DescribeChoice(PAGE::EMULATION, MULTITAP, "Multitap",
 	                              "For games with three or four players. Most want it in port 1, some in port 2: the game's manual says which. Applies the next time a game starts.",
 	                              {
@@ -336,11 +336,15 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	        DescribeChoice(PAGE::VIDEO, RESOLUTION_FACTOR, "Resolution",
 	                       "How much finer than the console's the picture is drawn.",
 	                       {
+	                           {RESOLUTION_FACTOR_AUTO, "Auto (match the window)"},
 	                           {1, "1x (~480p)"},
 	                           {2, "2x (~960p)"},
+	                           {3, "3x (~1440p)"},
 	                           {4, "4x (~1920p)"},
-	                           {8, "8x (~4320p / 8k)"},
-	                           {16, "16x (~7680p / 16k)"},
+	                           {5, "5x (~2400p)"},
+	                           {6, "6x (~2880p)"},
+	                           {8, "8x (~3840p)"},
+	                           {16, "16x (~7680p)"},
 	                       }),
 	        DescribeChoice(PAGE::VIDEO, PRESENTATION_MODE, "Presentation mode", "",
 	                       {
@@ -374,13 +378,14 @@ const std::vector<DESCRIPTION>& Play::Settings::GetAll()
 	        Describe(PAGE::VIDEO, PIPELINE_CACHE, "Keep compiled shaders on disk",
 	                 "Prepares the shaders a game used before when it starts, to avoid stutters (Vulkan)."),
 
-	        OnlyOn(PLATFORMS::NOT_DESKTOP,
+	        //The others have a CAudioQueue
+	        OnlyOn(PLATFORM_IOS | PLATFORM_LIBRETRO,
 	               DescribeRange(PAGE::AUDIO, SPU_BLOCK_COUNT, "Audio buffer size",
 	                             "Lower reacts faster; higher avoids gaps on slow machines.", 10, 400, 10)),
-	        OnlyOn(PLATFORMS::DESKTOP,
+	        OnlyOn(PLATFORM_DESKTOP | PLATFORM_ANDROID | PLATFORM_WEB,
 	               DescribeRange(PAGE::AUDIO, AUDIO_LATENCY, "Audio latency (milliseconds)",
 	                             "Lower reacts faster; higher avoids gaps on slow machines.", 40, 500, 10)),
-	        OnlyOn(PLATFORMS::DESKTOP,
+	        OnlyOn(PLATFORM_DESKTOP | PLATFORM_ANDROID | PLATFORM_WEB,
 	               Describe(PAGE::AUDIO, AUDIO_TIME_STRETCH, "Stretch audio when running below full speed",
 	                        "Slow audio down at the same pitch rather than leave gaps in it.")),
 
@@ -413,13 +418,13 @@ const DESCRIPTION* Play::Settings::Find(const char* key)
 	return nullptr;
 }
 
-std::vector<const DESCRIPTION*> Play::Settings::GetPageSettings(PAGE page, PLATFORMS host)
+std::vector<const DESCRIPTION*> Play::Settings::GetPageSettings(PAGE page, PLATFORM platform)
 {
 	std::vector<const DESCRIPTION*> result;
 	for(const auto& setting : GetAll())
 	{
 		if(setting.page != page) continue;
-		if((setting.platforms != PLATFORMS::ALL) && (setting.platforms != host)) continue;
+		if((setting.platforms & platform) == 0) continue;
 		result.push_back(&setting);
 	}
 	return result;

@@ -853,6 +853,10 @@ public:
 	void Reset();
 	virtual void SetPresentationParams(const PRESENTATION_PARAMS&);
 	PRESENTATION_VIEWPORT GetPresentationViewport() const;
+	//How many times finer than the console's the picture is to be drawn
+	uint32 GetResolutionFactor() const;
+	//The factor that has about a line for each line of the viewport
+	static uint32 ComputeResolutionFactor(uint32 viewportHeight, uint32 sourceHeight);
 
 	//Where the picture goes in the window. The picture is sourceHeight lines
 	//tall. displayAspect is its width over its height as shown. With integer
@@ -1123,6 +1127,11 @@ protected:
 	void ResetBase();
 	virtual void ResetImpl();
 	virtual void NotifyPreferencesChangedImpl();
+	//GetResolutionFactor, for a renderer that's about to draw with it
+	uint32 UseResolutionFactor();
+	//For renderers, at the end of each flip: whether the window or the video
+	//mode has settled on another factor than the one in use
+	bool HasResolutionFactorChanged();
 	virtual void FlipImpl(const DISPLAY_INFO&);
 	virtual void MarkNewFrame();
 	virtual void WriteRegisterImpl(uint8, uint64);
@@ -1151,6 +1160,14 @@ protected:
 	bool TransferWriteHandlerPSMT8H(const void*, uint32);
 	template <uint32, uint32>
 	bool TransferWriteHandlerPSMT4H(const void*, uint32);
+
+	//Goes through the next pixels of the transfer, in GS memory's order
+	template <typename Storage, typename Visitor>
+	void VisitTransferPixels(uint8* ram, uint32 bufPtr, uint32 bufWidth, uint32 startX, uint32 startY, uint32 count, Visitor&&);
+	template <typename Storage, typename Visitor>
+	void VisitTransferWritePixels(uint32 count, Visitor&&);
+	template <typename Storage, typename Visitor>
+	void VisitTransferReadPixels(uint32 count, Visitor&&);
 
 	void TransferReadHandlerInvalid(void*, uint32);
 	template <typename Storage>
@@ -1183,7 +1200,10 @@ protected:
 	uint64 m_nBUSDIR;             //0x12001040
 	uint64 m_nSIGLBLID;           //0x12001080
 
-	PRESENTATION_PARAMS m_presentationParams;
+	PRESENTATION_PARAMS m_presentationParams = {};
+	uint32 m_usedResolutionFactor = 0;
+	uint32 m_changedResolutionFactor = 0;
+	uint32 m_changedResolutionFactorFlips = 0;
 
 	TRXCONTEXT m_trxCtx;
 
@@ -1208,7 +1228,7 @@ protected:
 	uint32 m_writeBufferProcessIndex = 0;
 	uint32 m_writeBufferSubmitIndex = 0;
 
-	CRT_MODE m_crtMode;
+	CRT_MODE m_crtMode = CRT_MODE_NTSC;
 	std::thread m_thread;
 	std::recursive_mutex m_registerMutex;
 #ifdef _DEBUG

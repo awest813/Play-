@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include "maybe_unused.h"
@@ -30,6 +31,10 @@ void CGsCachedArea::SetArea(uint32 psm, uint32 bufPtr, uint32 bufWidth, uint32 h
 	m_bufWidth = bufWidth;
 	m_height = height;
 
+	auto texturePageSize = CGsPixelFormats::GetPsmPageSize(m_psm);
+	m_pageRect.width = (m_bufWidth + texturePageSize.first - 1) / texturePageSize.first;
+	m_pageRect.height = (m_height + texturePageSize.second - 1) / texturePageSize.second;
+
 	//Check that we have enough bits to represent page dirtyness in m_dirtyPages
 	{
 		FRAMEWORK_MAYBE_UNUSED auto pageRect = GetAreaPageRect();
@@ -39,10 +44,19 @@ void CGsCachedArea::SetArea(uint32 psm, uint32 bufPtr, uint32 bufWidth, uint32 h
 
 CGsCachedArea::PageRect CGsCachedArea::GetAreaPageRect() const
 {
-	auto texturePageSize = CGsPixelFormats::GetPsmPageSize(m_psm);
-	uint32 pageCountX = (m_bufWidth + texturePageSize.first - 1) / texturePageSize.first;
-	uint32 pageCountY = (m_height + texturePageSize.second - 1) / texturePageSize.second;
-	return PageRect{0, 0, pageCountX, pageCountY};
+	return m_pageRect;
+}
+
+void CGsCachedArea::Grow(uint32 height)
+{
+	assert(height >= m_height);
+	uint32 oldPageCount = GetPageCount();
+	SetArea(m_psm, m_bufPtr, m_bufWidth, height);
+	uint32 pageCount = std::min<uint32>(GetPageCount(), MAX_DIRTYPAGES);
+	for(uint32 i = oldPageCount; i < pageCount; i++)
+	{
+		SetPageDirty(i);
+	}
 }
 
 CGsCachedArea::PageRect CGsCachedArea::GetDirtyPageRect() const
@@ -162,6 +176,16 @@ bool CGsCachedArea::HasDirtyPages() const
 		dirtyStatus |= m_dirtyPages[i];
 	}
 	return (dirtyStatus != 0);
+}
+
+bool CGsCachedArea::AreAllPagesDirty() const
+{
+	uint32 pageCount = std::min<uint32>(GetPageCount(), MAX_DIRTYPAGES);
+	for(uint32 i = 0; i < pageCount; i++)
+	{
+		if(!IsPageDirty(i)) return false;
+	}
+	return true;
 }
 
 void CGsCachedArea::ClearDirtyPages()

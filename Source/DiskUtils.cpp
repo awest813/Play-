@@ -5,6 +5,7 @@
 #include "string_format.h"
 #include "stricmp.h"
 #include "DiskUtils.h"
+#include "ReadAheadStream.h"
 #include "discimages/ChdCdImageStream.h"
 #include "discimages/CsoImageStream.h"
 #include "discimages/CueSheet.h"
@@ -73,6 +74,26 @@ static std::unique_ptr<Framework::CStream> CreateImageStream(const fs::path& ima
 #endif
 }
 
+//For images whose data has to be decompressed
+static std::shared_ptr<Framework::CStream> ReadAhead(std::shared_ptr<Framework::CStream> stream)
+{
+	return std::make_shared<CReadAheadStream>(std::move(stream), CReadAheadStream::PARAMS());
+}
+
+//For files the browser reads for us: every read is a trip to its main thread
+static std::shared_ptr<Framework::CStream> CreateDataStream(const fs::path& imagePath)
+{
+	auto stream = std::shared_ptr<Framework::CStream>(CreateImageStream(imagePath));
+#ifdef __EMSCRIPTEN__
+	CReadAheadStream::PARAMS params;
+	params.blockSize = 0x40000;
+	params.cachedBlocks = 32;
+	params.blocksAhead = 4;
+	stream = std::make_shared<CReadAheadStream>(stream, params);
+#endif
+	return stream;
+}
+
 static DiskUtils::OpticalMediaPtr CreateOpticalMediaFromCueSheet(const fs::path& imagePath)
 {
 	auto currentPath = imagePath.parent_path();
@@ -95,7 +116,7 @@ static DiskUtils::OpticalMediaPtr CreateOpticalMediaFromCueSheet(const fs::path&
 				throw std::runtime_error(string_format("Unsupported FILE type: %s.", fileCommand->filetype.c_str()));
 			}
 			auto filePath = currentPath / fileCommand->filename;
-			currentStream = std::shared_ptr<Framework::CStream>(CreateImageStream(filePath));
+			currentStream = CreateDataStream(filePath);
 			currentTrackIndex = -1;
 		}
 		else if(auto trackCommand = dynamic_cast<CCueSheet::COMMAND_TRACK*>(command.get()))
@@ -178,7 +199,7 @@ static DiskUtils::OpticalMediaPtr CreateOpticalMediaFromMds(const fs::path& imag
 	//Create image data path
 	auto imageDataPath = imagePath;
 	imageDataPath.replace_extension("mdf");
-	auto imageDataStream = std::shared_ptr<Framework::CStream>(CreateImageStream(imageDataPath));
+	auto imageDataStream = CreateDataStream(imageDataPath);
 
 	return COpticalMedia::CreateDvd(imageDataStream, discImage.IsDualLayer(), discImage.GetLayerBreak());
 }
@@ -189,19 +210,20 @@ static DiskUtils::OpticalMediaPtr CreateOpticalMediaFromChd(const fs::path& imag
 	auto trackInfo = [&imageStream]() -> std::pair<COpticalMedia::BlockProviderPtr, COpticalMedia::MEDIA_BLOCK_TYPE> {
 		static constexpr uint64 CHD_CD_UNITSIZE = 2448;
 		static constexpr uint64 CD_MEDIA_UNIT_SIZE = COpticalMedia::MEDIA_BLOCK_SIZE_2352;
+		auto dataStream = ReadAhead(imageStream);
 		switch(imageStream->GetDataType())
 		{
 		default:
 			assert(false);
 			[[fallthrough]];
 		case CChdCdImageStream::DATA_TYPE_CD_MODE1:
-			return std::make_pair(std::make_shared<ISO9660::CBlockProviderCustom<CHD_CD_UNITSIZE, CD_MEDIA_UNIT_SIZE, 0>>(imageStream), COpticalMedia::MEDIA_BLOCK_TYPE_2352);
+			return std::make_pair(std::make_shared<ISO9660::CBlockProviderCustom<CHD_CD_UNITSIZE, CD_MEDIA_UNIT_SIZE, 0>>(dataStream), COpticalMedia::MEDIA_BLOCK_TYPE_2352);
 		case CChdCdImageStream::DATA_TYPE_CD_MODE1_RAW:
-			return std::make_pair(std::make_shared<ISO9660::CBlockProviderCustom<CHD_CD_UNITSIZE, CD_MEDIA_UNIT_SIZE, 0x10>>(imageStream), COpticalMedia::MEDIA_BLOCK_TYPE_2352);
+			return std::make_pair(std::make_shared<ISO9660::CBlockProviderCustom<CHD_CD_UNITSIZE, CD_MEDIA_UNIT_SIZE, 0x10>>(dataStream), COpticalMedia::MEDIA_BLOCK_TYPE_2352);
 		case CChdCdImageStream::DATA_TYPE_CD_MODE2_RAW:
-			return std::make_pair(std::make_shared<ISO9660::CBlockProviderCustom<CHD_CD_UNITSIZE, CD_MEDIA_UNIT_SIZE, 0x18>>(imageStream), COpticalMedia::MEDIA_BLOCK_TYPE_2352);
+			return std::make_pair(std::make_shared<ISO9660::CBlockProviderCustom<CHD_CD_UNITSIZE, CD_MEDIA_UNIT_SIZE, 0x18>>(dataStream), COpticalMedia::MEDIA_BLOCK_TYPE_2352);
 		case CChdCdImageStream::DATA_TYPE_DVD:
-			return std::make_pair(std::make_shared<ISO9660::CBlockProvider2048>(imageStream), COpticalMedia::MEDIA_BLOCK_TYPE_2048);
+			return std::make_pair(std::make_shared<ISO9660::CBlockProvider2048>(dataStream), COpticalMedia::MEDIA_BLOCK_TYPE_2048);
 		}
 	}();
 	std::vector<COpticalMedia::TRACK> tracks;
@@ -244,7 +266,7 @@ DiskUtils::OpticalMediaPtr DiskUtils::CreateOpticalMediaFromPath(const fs::path&
 	//Gotta think of something better than that...
 	if(!stricmp(extension.c_str(), ".isz"))
 	{
-		stream = std::make_shared<CIszImageStream>(CreateImageStream(imagePath));
+		stream = ReadAhead(std::make_shared<CIszImageStream>(CreateImageStream(imagePath)));
 	}
 	else if(!stricmp(extension.c_str(), ".chd"))
 	{
@@ -252,7 +274,7 @@ DiskUtils::OpticalMediaPtr DiskUtils::CreateOpticalMediaFromPath(const fs::path&
 	}
 	else if(!stricmp(extension.c_str(), ".cso"))
 	{
-		stream = std::make_shared<CCsoImageStream>(CreateImageStream(imagePath));
+		stream = ReadAhead(std::make_shared<CCsoImageStream>(CreateImageStream(imagePath)));
 	}
 	else if(!stricmp(extension.c_str(), ".cue"))
 	{
@@ -285,7 +307,7 @@ DiskUtils::OpticalMediaPtr DiskUtils::CreateOpticalMediaFromPath(const fs::path&
 	//If it's null after all that, just feed it to a StdStream
 	if(!stream)
 	{
-		stream = std::shared_ptr<Framework::CStream>(CreateImageStream(imagePath));
+		stream = CreateDataStream(imagePath);
 	}
 
 	return COpticalMedia::CreateAuto(stream, opticalMediaCreateFlags);
