@@ -461,7 +461,7 @@ int32 CIoman::Rmdir(const char* path)
 		{
 			throw std::runtime_error("Device not found.");
 		}
-		return deviceIterator->second->RemoveDirectory(pathInfo.devicePath.c_str()) ? 0 : -ERROR_ENOENT;
+		return deviceIterator->second->RemoveEmptyDirectory(pathInfo.devicePath.c_str()) ? 0 : -ERROR_ENOENT;
 	}
 	catch(const std::exception& except)
 	{

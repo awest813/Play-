@@ -17,7 +17,7 @@ namespace Iop
 			bool MakeDirectory(const char*) override;
 			void Rename(const char*, const char*) override;
 			bool RemoveFile(const char*) override;
-			bool RemoveDirectory(const char*) override;
+			bool RemoveEmptyDirectory(const char*) override;
 
 		protected:
 			virtual fs::path GetBasePath() = 0;

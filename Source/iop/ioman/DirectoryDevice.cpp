@@ -111,7 +111,7 @@ bool CDirectoryDevice::RemoveFile(const char* devicePath)
 	return fs::remove(path);
 }
 
-bool CDirectoryDevice::RemoveDirectory(const char* devicePath)
+bool CDirectoryDevice::RemoveEmptyDirectory(const char* devicePath)
 {
 	auto normalPath = fs::path(devicePath).relative_path().lexically_normal();
 	if(normalPath.empty() || (normalPath == "."))

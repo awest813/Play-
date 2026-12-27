@@ -37,7 +37,7 @@ namespace Iop
 			{
 				throw std::runtime_error("Removing files not supported.");
 			}
-			virtual bool RemoveDirectory(const char*)
+			virtual bool RemoveEmptyDirectory(const char*)
 			{
 				throw std::runtime_error("Removing directories not supported.");
 			}
