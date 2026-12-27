@@ -11,10 +11,7 @@
 namespace
 {
 	//Where the file clock converts to and from the system clock itself (C++20),
-	//that's exact. Otherwise both clocks are read to find the offset between
-	//them, from https://stackoverflow.com/a/58237530: the two reads are
-	//microseconds apart, so a time on a second boundary can land just before it.
-	//(found the C++17 way, for compilers without concepts: GCC 9)
+	//that's used. (found the C++17 way, for compilers without concepts: GCC 9)
 	template <typename CLOCK, typename = void>
 	struct ConvertsToSystemClock : std::false_type
 	{
@@ -28,6 +25,16 @@ namespace
 	{
 	};
 
+	//Otherwise both clocks are read to find the offset between them. It's a whole
+	//number of seconds, but the two reads are some time apart: without rounding,
+	//a time on a second boundary can land just before it.
+	template <typename CLOCK>
+	std::chrono::seconds GetOffsetToSystemClock()
+	{
+		auto offset = std::chrono::system_clock::now().time_since_epoch() - CLOCK::now().time_since_epoch();
+		return std::chrono::round<std::chrono::seconds>(offset);
+	}
+
 	template <typename TP>
 	std::time_t to_time_t(TP tp)
 	{
@@ -38,8 +45,8 @@ namespace
 		}
 		else
 		{
-			auto sctp = time_point_cast<system_clock::duration>(tp - TP::clock::now() + system_clock::now());
-			return system_clock::to_time_t(sctp);
+			auto time = tp.time_since_epoch() + GetOffsetToSystemClock<typename TP::clock>();
+			return system_clock::to_time_t(system_clock::time_point(duration_cast<system_clock::duration>(time)));
 		}
 	}
 
@@ -54,8 +61,8 @@ namespace
 		}
 		else
 		{
-			auto offset = systemTime - system_clock::now();
-			return TP::clock::now() + duration_cast<typename TP::duration>(offset);
+			auto time = systemTime.time_since_epoch() - GetOffsetToSystemClock<typename TP::clock>();
+			return TP(duration_cast<typename TP::duration>(time));
 		}
 	}
 }

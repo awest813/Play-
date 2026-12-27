@@ -77,7 +77,7 @@ TEST_CASE("GsTextureCache lets go of textures that aren't drawn anymore")
 
 TEST_CASE("GsTextureCache only updates the textures a transfer touches")
 {
-	static constexpr uint32 PAGE_SIZE = CGsPixelFormats::PAGESIZE;
+	static constexpr uint32 GS_PAGE_SIZE = CGsPixelFormats::PAGESIZE;
 	TextureCache cache;
 	for(uint32 page = 0; page < 512; page += 2)
 	{
@@ -95,13 +95,13 @@ TEST_CASE("GsTextureCache only updates the textures a transfer touches")
 	};
 	cache.InvalidateRange(0, 0);
 	CHECK(getDirty().empty());
-	cache.InvalidateRange(PAGE_SIZE * 7, PAGE_SIZE);
+	cache.InvalidateRange(GS_PAGE_SIZE * 7, GS_PAGE_SIZE);
 	CHECK(getDirty() == std::vector<uint32>{6});
-	cache.InvalidateRange(PAGE_SIZE * 7, PAGE_SIZE + 1);
+	cache.InvalidateRange(GS_PAGE_SIZE * 7, GS_PAGE_SIZE + 1);
 	CHECK(getDirty() == std::vector<uint32>{6, 8});
-	cache.InvalidateRange(PAGE_SIZE * 511, PAGE_SIZE);
+	cache.InvalidateRange(GS_PAGE_SIZE * 511, GS_PAGE_SIZE);
 	CHECK(getDirty() == std::vector<uint32>{510});
-	cache.InvalidateRange(0, PAGE_SIZE * 512);
+	cache.InvalidateRange(0, GS_PAGE_SIZE * 512);
 	CHECK(getDirty().size() == 256);
 }
 

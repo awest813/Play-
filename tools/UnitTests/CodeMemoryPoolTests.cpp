@@ -1,5 +1,5 @@
-#include <cstdlib>
 #include <map>
+#include <new>
 #include <random>
 #include <vector>
 #include "CodeMemoryPool.h"
@@ -11,11 +11,13 @@ namespace
 	std::map<void*, size_t> g_mappings;
 	size_t g_mapLimit = 0;
 
+	constexpr std::align_val_t MAP_ALIGNMENT{0x1000};
+
 	//The pool only hands this memory out: it doesn't have to be executable here
 	void* Map(size_t size)
 	{
 		if(g_mappings.size() == g_mapLimit) return nullptr;
-		void* result = malloc(size);
+		void* result = ::operator new(size, MAP_ALIGNMENT);
 		g_mappings.emplace(result, size);
 		return result;
 	}
@@ -25,7 +27,7 @@ namespace
 		REQUIRE(g_mappings.count(memory) == 1);
 		CHECK(g_mappings[memory] == size);
 		g_mappings.erase(memory);
-		free(memory);
+		::operator delete(memory, MAP_ALIGNMENT);
 	}
 }
 
@@ -93,7 +95,7 @@ TEST_CASE("CodeMemoryPool never gives the same memory twice")
 				size_t size = 1 + (random() % ((random() % 50) ? 2000 : 300000));
 				auto memory = static_cast<uint8_t*>(pool.Allocate(size));
 				REQUIRE(memory);
-				REQUIRE((reinterpret_cast<uintptr_t>(memory) % 16) == 0);
+				REQUIRE((reinterpret_cast<uintptr_t>(memory) % CCodeMemoryPool::ALIGNMENT) == 0);
 				blocks.push_back({memory, size, static_cast<uint8_t>(random())});
 				memory[0] = memory[size - 1] = memory[size / 2] = blocks.back().fill;
 			}
