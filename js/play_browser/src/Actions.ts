@@ -3,6 +3,7 @@ import { TypedUseSelectorHook, useDispatch, useSelector } from "react-redux";
 import { LOAD_PROBLEM, PlayModule, initPlayModule, watchForCrashes } from './PlayModule';
 import { keepStorage } from './PersistentFiles';
 import { readArrayBuffer } from './DiscImageDevice';
+import { CardSave, CoreCardSave, describeSaves, readCardSave } from './MemoryCards';
 
 export type PlayStatus = "loading" | "ready" | "booting" | "running" | "error";
 
@@ -38,6 +39,9 @@ export type PlayState = {
     // The one that saving and loading use
     currentSlot: number,
     stateBusy: boolean,
+    // What's on the memory cards, when it was last looked at
+    cardSaves: CardSave[],
+    cardBusy: boolean,
     // Whether saves are kept when the page closes
     statePersistent: boolean,
     fileName: string,
@@ -59,6 +63,8 @@ let initialState : PlayState = {
     slots: [],
     currentSlot: 0,
     stateBusy: false,
+    cardSaves: [],
+    cardBusy: false,
     statePersistent: true,
     fileName: "",
     previousStatus: "loading",
@@ -74,9 +80,14 @@ const STATE_LOAD = 2;
 const STATE_EXPORT = 3;
 const STATE_IMPORT = 4;
 const STATE_DELETE = 5;
+const CARD_QUERY = 6;
+const CARD_EXPORT = 7;
+const CARD_IMPORT = 8;
+const CARD_DELETE = 9;
 
 // The core takes a save to open from here.
 const IMPORT_PATH = "/work/import.zip";
+const CARD_IMPORT_PATH = "/work/import.card";
 
 // One at a time: the core answers in the order it was asked.
 let lastStateCommand: Promise<unknown> = Promise.resolve();
@@ -360,6 +371,7 @@ export const deleteState = createAsyncThunk<void, number, ThunkConfig>('deleteSt
     }
 );
 
+// Also enough for the largest memory cards
 const MAX_STATE_BYTES = 256 * 1024 * 1024;
 
 // Firefox drops the download if the blob URL is revoked in the click turn.
@@ -383,6 +395,17 @@ function retainDownloadUrl(url: string) {
         downloadUrlListener = true;
         window.addEventListener("pagehide", revokeDownloadUrl);
     }
+}
+
+function offerDownload(data: Uint8Array, name: string, type: string) {
+    const url = URL.createObjectURL(new Blob([data], { type }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    retainDownloadUrl(url);
 }
 
 function writeFile(path: string, data: Uint8Array) {
@@ -428,15 +451,7 @@ export const downloadState = createAsyncThunk<void, number, ThunkConfig>('downlo
         if(typeof URL.createObjectURL !== "function") {
             return thunkAPI.rejectWithValue("This browser cannot download a file.");
         }
-        const blob = new Blob([data], { type: "application/zip" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = name || "save.zip";
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        retainDownloadUrl(url);
+        offerDownload(data, name || "save.zip", "application/zip");
     }
 );
 
@@ -477,6 +492,69 @@ export const loadState = createAsyncThunk<void, number, ThunkConfig>('loadState'
         }
         // To see what was loaded
         PlayModule.resumeGame();
+    }
+);
+
+export const queryCardSaves = createAsyncThunk<CardSave[]>('queryCardSaves',
+    async () => {
+        const saves: CoreCardSave[] = JSON.parse(await stateCommand(CARD_QUERY, () => PlayModule.queryCardSaves()));
+        if(saves.length !== 0) {
+            // Games save there without the page knowing.
+            keepStorage();
+        }
+        return saves.map(readCardSave);
+    }
+);
+
+export const downloadCardSave = createAsyncThunk<void, CardSave, ThunkConfig>('downloadCardSave',
+    async ({ card, id, name }, thunkAPI) => {
+        try {
+            const path = await stateCommand(CARD_EXPORT, () => PlayModule.exportCardSave(card, id));
+            const data = copyBytes(PlayModule.FS.readFile(path));
+            removeFile(path);
+            offerDownload(data, `${name}.psu`, "application/octet-stream");
+        } catch(error) {
+            return thunkAPI.rejectWithValue(errorMessage(error, "Could not download the save."));
+        }
+    }
+);
+
+export const deleteCardSave = createAsyncThunk<void, CardSave, ThunkConfig>('deleteCardSave',
+    async ({ card, id }, thunkAPI) => {
+        try {
+            await stateCommand(CARD_DELETE, () => PlayModule.deleteCardSave(card, id));
+        } catch(error) {
+            return thunkAPI.rejectWithValue(errorMessage(error, "Could not delete the save."));
+        } finally {
+            await thunkAPI.dispatch(queryCardSaves());
+        }
+    }
+);
+
+type CardFile = { file: File, card: number, replace: boolean };
+// 'saves' says what was added or, if nothing was, what would be replaced.
+type CardImport = { imported: boolean, saves: string };
+
+export const importCardFile = createAsyncThunk<CardImport, CardFile, ThunkConfig>('importCardFile',
+    async ({ file, card, replace }, thunkAPI) => {
+        if(file.size > MAX_STATE_BYTES) {
+            return thunkAPI.rejectWithValue("That file is too large to be a save.");
+        }
+        let answer: { imported: boolean, ids: string[], existing: string[] };
+        try {
+            writeFile(CARD_IMPORT_PATH, new Uint8Array(await readArrayBuffer(file)));
+            answer = JSON.parse(await stateCommand(CARD_IMPORT, () => PlayModule.importCardSaves(CARD_IMPORT_PATH, card, replace ? 1 : 0)));
+        } catch(error) {
+            return thunkAPI.rejectWithValue(`Could not add ${file.name}. ${errorMessage(error, "")}`.trim());
+        } finally {
+            removeFile(CARD_IMPORT_PATH);
+        }
+        const saves = await thunkAPI.dispatch(queryCardSaves()).unwrap().catch(() => []);
+        const titles = (answer.imported ? answer.ids : answer.existing).map((id) => {
+            const save = saves.filter((other) => other.card === card && other.id === id)[0];
+            return save ? save.title : file.name;
+        });
+        return { imported: answer.imported, saves: describeSaves(titles) };
     }
 );
 
@@ -522,6 +600,7 @@ const reducer = createReducer(initialState, (builder) => (
             state.canReload = true;
             state.paused = false;
             state.stateBusy = false;
+            state.cardBusy = false;
             state.slots = [];
             say(state, state.statePersistent
                 ? "It stopped because of an error. Your saves are still there after reloading the page."
@@ -640,6 +719,39 @@ const reducer = createReducer(initialState, (builder) => (
         .addCase(importStateFile.rejected, (state, action) => {
             state.stateBusy = false;
             say(state, action.payload ?? "Could not open that save.", true);
+        })
+        .addCase(queryCardSaves.fulfilled, (state, action) => {
+            state.cardSaves = action.payload;
+        })
+        .addCase(downloadCardSave.fulfilled, (state, action) => {
+            say(state, `Downloaded ${action.meta.arg.title}.`);
+        })
+        .addCase(downloadCardSave.rejected, (state, action) => {
+            say(state, action.payload ?? "Could not download the save.", true);
+        })
+        .addCase(deleteCardSave.pending, (state) => {
+            state.cardBusy = true;
+        })
+        .addCase(deleteCardSave.fulfilled, (state, action) => {
+            state.cardBusy = false;
+            say(state, `Deleted ${action.meta.arg.title} from memory card ${action.meta.arg.card + 1}.`);
+        })
+        .addCase(deleteCardSave.rejected, (state, action) => {
+            state.cardBusy = false;
+            say(state, action.payload ?? "Could not delete the save.", true);
+        })
+        .addCase(importCardFile.pending, (state) => {
+            state.cardBusy = true;
+        })
+        .addCase(importCardFile.fulfilled, (state, action) => {
+            state.cardBusy = false;
+            if(action.payload.imported) {
+                say(state, `Added ${action.payload.saves} to memory card ${action.meta.arg.card + 1}.`);
+            }
+        })
+        .addCase(importCardFile.rejected, (state, action) => {
+            state.cardBusy = false;
+            say(state, action.payload ?? "Could not add that save.", true);
         })
 ));
 

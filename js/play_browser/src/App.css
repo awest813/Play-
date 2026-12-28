@@ -755,6 +755,104 @@ canvas:focus {
   background: var(--surface);
 }
 
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border-radius: var(--radius);
+  background: var(--ground);
+}
+
+.tab {
+  min-height: 34px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.cards-note {
+  max-width: 68ch;
+  color: var(--muted);
+}
+
+.card {
+  display: grid;
+  gap: 8px;
+}
+
+.card + .card {
+  margin-top: 20px;
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-header h3 {
+  font-size: 0.95rem;
+}
+
+.card-empty {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.card-saves {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.card-save-text {
+  display: grid;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.panel .card-save-text {
+  flex-basis: 100%;
+}
+
+.card-save-title {
+  overflow-wrap: anywhere;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.card-save-detail {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
 .settings-page {
   margin-bottom: 28px;
 }

@@ -5,6 +5,7 @@ import App from './App';
 import { createPlayStore, init } from './Actions';
 import { PadButton } from './input/PadInput';
 import { PlayModule, initPlayModule, isSoundBlocked, watchForCrashes } from './PlayModule';
+import { TextDecoder } from 'util';
 
 jest.mock('./PlayModule', () => ({
   PlayModule: { discImageDevice: {}, FS: {} },
@@ -14,7 +15,11 @@ jest.mock('./PlayModule', () => ({
   isSoundBlocked: jest.fn(),
 }));
 
+// jsdom has none.
+(global as any).TextDecoder = TextDecoder;
+
 const QUERY = 0, SAVE = 1, LOAD = 2, EXPORT = 3, IMPORT = 4, DELETE = 5;
+const CARD_QUERY = 6, CARD_EXPORT = 7, CARD_IMPORT = 8, CARD_DELETE = 9;
 
 const SETTINGS = [
   { id: 'general', label: 'General', settings: [
@@ -33,6 +38,12 @@ const SETTINGS = [
 // The saves the emulator has
 let stored: number[];
 
+// The saves on the memory cards, as the emulator tells
+let onCards: { card: number, id: string, title: string, size: number }[];
+
+const hex = (bytes: number[]) => bytes.map((byte) => byte.toString(16).padStart(2, '0')).join('');
+const text = (value: string) => hex(Array.from(value, (letter) => letter.charCodeAt(0)));
+
 function slots(problem = '') {
   return JSON.stringify(Array.from({ length: 10 }, (_, slot) => ({
     slot, name: `GAME.st${slot}.zip`, exists: stored.indexOf(slot) !== -1, problem: stored.indexOf(slot) !== -1 ? problem : '', thumbnail: '',
@@ -44,6 +55,7 @@ const answer = (action: number, success: number, message: string) => PlayModule.
 beforeEach(() => {
   window.localStorage.clear();
   stored = [];
+  onCards = [];
   // resetMocks drops implementations before each test.
   (initPlayModule as jest.Mock).mockImplementation(() => Promise.resolve(true));
   Object.assign(PlayModule, {
@@ -72,6 +84,21 @@ beforeEach(() => {
     deleteStateSlot: jest.fn((slot: number) => {
       stored = stored.filter((other) => other !== slot);
       answer(DELETE, 1, '');
+    }),
+    queryCardSaves: jest.fn(() => answer(CARD_QUERY, 1, JSON.stringify(onCards))),
+    exportCardSave: jest.fn(() => answer(CARD_EXPORT, 1, '/work/export.psu')),
+    importCardSaves: jest.fn((_: string, card: number, replace: number) => {
+      const id = text('BASLUS-1');
+      const existing = onCards.some((save) => save.card === card && save.id === id) ? [id] : [];
+      const imported = existing.length === 0 || replace !== 0;
+      if(imported) {
+        onCards = [...onCards.filter((save) => save.id !== id), { card, id, title: text('First Game'), size: 5000 }];
+      }
+      answer(CARD_IMPORT, 1, JSON.stringify({ imported, ids: [id], existing }));
+    }),
+    deleteCardSave: jest.fn((card: number, id: string) => {
+      onCards = onCards.filter((save) => save.card !== card || save.id !== id);
+      answer(CARD_DELETE, 1, '');
     }),
     onBootResult: null,
     onStateResult: null,
@@ -471,6 +498,89 @@ test('says what went wrong with a save and goes on', async () => {
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Could not load.'));
   expect(button('Save')).toBeEnabled();
   expect(button('Load')).toBeDisabled();
+});
+
+const addToCard = (name: string) => userEvent.upload(screen.getByLabelText('Add a save to memory card 1'), new File(['x'], name));
+
+test('shows what is on the memory cards', async () => {
+  onCards = [
+    // "Ｇａｍｅ　２", as games write it: wide letters in Shift-JIS
+    { card: 0, id: text('BASLUS-2'), title: '8266828182 8d828581408251'.replace(' ', ''), size: 1024 },
+    { card: 0, id: text('NOTITLE'), title: '', size: 1 },
+    { card: 1, id: text('BASLUS-3'), title: text('Two\nlines'), size: 2000000 },
+  ];
+  await setupReady();
+  const first = await screen.findByRole('region', { name: 'Memory card 1' });
+  expect(await within(first).findByText('Game 2')).toBeInTheDocument();
+  expect(within(first).getByText('BASLUS-2, 1 KB')).toBeInTheDocument();
+  expect(within(first).getByText('NOTITLE')).toBeInTheDocument();
+  const second = screen.getByRole('region', { name: 'Memory card 2' });
+  expect(within(second).getByText('Two lines')).toBeInTheDocument();
+  expect(within(second).getByText(/BASLUS-3, 1.954 KB/)).toBeInTheDocument();
+});
+
+test('adds a save to the memory card, and only replaces one when asked to', async () => {
+  await setupReady();
+  expect(await screen.findByText('Nothing on it yet.')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Memory card 2' })).not.toBeInTheDocument();
+  addToCard('first.max');
+  expect(await screen.findByText('First Game')).toBeInTheDocument();
+  expect(PlayModule.importCardSaves).toHaveBeenLastCalledWith('/work/import.card', 0, 0);
+  expect(PlayModule.FS.unlink).toHaveBeenCalledWith('/work/import.card');
+
+  addToCard('first.max');
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('Replace First Game?');
+  userEvent.click(button('Keep it'));
+  expect(PlayModule.importCardSaves).toHaveBeenCalledTimes(2);
+  addToCard('first.max');
+  userEvent.click(await screen.findByRole('button', { name: 'Replace it' }));
+  await waitFor(() => expect(PlayModule.importCardSaves).toHaveBeenLastCalledWith('/work/import.card', 0, 1));
+  // There was no game to pause or go on with.
+  expect(PlayModule.pauseGame).not.toHaveBeenCalled();
+  expect(PlayModule.resumeGame).not.toHaveBeenCalled();
+});
+
+test('says why a save cannot be added', async () => {
+  PlayModule.importCardSaves = jest.fn(() => answer(CARD_IMPORT, 0, 'Unknown input file format.'));
+  await setupReady();
+  addToCard('bad.psu');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not add bad.psu. Unknown input file format.');
+  expect(screen.getByLabelText('Add a save to memory card 1')).toBeEnabled();
+});
+
+test('downloads and deletes a save on the memory card during a game', async () => {
+  onCards = [{ card: 0, id: text('BASLUS-1'), title: text('First Game'), size: 5000 }];
+  URL.createObjectURL = jest.fn(() => 'blob:save');
+  URL.revokeObjectURL = jest.fn();
+  let downloaded = '';
+  jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function(this: HTMLAnchorElement) {
+    downloaded = this.download;
+  });
+  await setupGame();
+  userEvent.click(button('Saves'));
+  userEvent.click(screen.getByRole('tab', { name: 'Memory cards' }));
+  userEvent.click(await screen.findByRole('button', { name: 'Download First Game' }));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Downloaded First Game.'));
+  expect(PlayModule.exportCardSave).toHaveBeenCalledWith(0, text('BASLUS-1'));
+  expect(downloaded).toBe('BASLUS-1.psu');
+
+  userEvent.click(button('Delete First Game'));
+  expect(PlayModule.deleteCardSave).not.toHaveBeenCalled();
+  userEvent.click(button('Delete First Game for good?'));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Deleted First Game from memory card 1.'));
+  expect(screen.getByText('Nothing on it yet.')).toBeInTheDocument();
+});
+
+test('adds a dropped save to the memory card, and the game goes on after the question', async () => {
+  onCards = [{ card: 0, id: text('BASLUS-1'), title: text('First Game'), size: 5000 }];
+  await setupGame();
+  fireEvent.drop(document.body, { dataTransfer: { files: [new File(['x'], 'first.PSU')] } });
+  expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+  expect(PlayModule.pauseGame).toHaveBeenCalledTimes(1);
+  userEvent.click(button('Replace it'));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Added First Game to memory card 1.'));
+  expect(PlayModule.resumeGame).toHaveBeenCalledTimes(1);
+  expect(PlayModule.bootDiscImage).toHaveBeenCalledTimes(1);
 });
 
 test('does not load a save from another version', async () => {

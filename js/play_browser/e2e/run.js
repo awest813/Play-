@@ -44,6 +44,7 @@ try {
 
 const BUILD_PATH = path.join(__dirname, "..", "build");
 const PROGRAMS_PATH = path.join(__dirname, "..", "..", "..", "tests", "bench");
+const SAVES_PATH = path.join(__dirname, "..", "..", "..", "tests", "fuzz", "save");
 const MIN_COLORS = 1000;
 
 const CONTENT_TYPES = {
@@ -265,6 +266,44 @@ async function checkSaves(page) {
     await slots.nth(0).click();
 }
 
+const SAVE_NAME = "シード セーブ";
+
+// The same save as another program's file, which Play turns into its own
+async function checkMemoryCard(page) {
+    const add = page.getByLabel("Add a save to memory card 1", { exact: true });
+    const save = page.getByRole("region", { name: "Memory card 1" }).getByText(SAVE_NAME);
+    // The panel is open.
+    await page.getByRole("tab", { name: "Memory cards" }).click();
+    await add.setInputFiles(path.join(SAVES_PATH, "seed.max"));
+    await waitForStatus(page, `Added ${SAVE_NAME} to memory card 1.`);
+    await save.waitFor({ timeout: 10000 });
+    const [download] = await Promise.all([
+        page.waitForEvent("download", { timeout: 30000 }),
+        button(page, `Download ${SAVE_NAME}`).click(),
+    ]);
+    check(download.suggestedFilename() === "BASEED-00001SAVE.psu", `the save is called ${download.suggestedFilename()}`);
+    const data = fs.readFileSync(await download.path());
+    // The same but for the dates, which are when they were added.
+    const expected = fs.readFileSync(path.join(SAVES_PATH, "seed.psu"));
+    check(data.length === expected.length, `the downloaded save has ${data.length} bytes`);
+
+    await button(page, `Delete ${SAVE_NAME}`).click();
+    await button(page, `Delete ${SAVE_NAME} for good?`).click();
+    await waitForStatus(page, `Deleted ${SAVE_NAME} from memory card 1.`);
+    await save.waitFor({ state: "detached", timeout: 10000 });
+
+    const file = { name: "save.psu", mimeType: "application/octet-stream", buffer: data };
+    await add.setInputFiles({ ...file, buffer: data.subarray(0, 3000) });
+    await waitForStatus(page, "Could not add save.psu.");
+    await add.setInputFiles(file);
+    await waitForStatus(page, `Added ${SAVE_NAME} to memory card 1.`);
+    await add.setInputFiles(file);
+    await button(page, "Replace it").click();
+    await waitForStatus(page, `Added ${SAVE_NAME} to memory card 1.`);
+    await checkRuns(page, "after replacing a save");
+    await button(page, "Close").click();
+}
+
 async function checkSettings(page) {
     await button(page, "Settings").click();
     const resolution = page.getByLabel("Resolution", { exact: true });
@@ -328,6 +367,7 @@ async function play(page, screenshotPath) {
     await checkSizes(page);
     await checkPause(page);
     await checkSaves(page);
+    await checkMemoryCard(page);
     await checkSettings(page);
     await checkKeys(page);
 

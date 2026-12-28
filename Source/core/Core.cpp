@@ -314,6 +314,11 @@ void CCore::QueryStateSlotAsync(unsigned int slot, StateCallback callback)
 	    });
 }
 
+void CCore::RunOnEmulationThread(std::function<void()> function)
+{
+	m_virtualMachine->m_mailBox.SendCall(std::move(function));
+}
+
 void CCore::Resume()
 {
 	m_virtualMachine->Resume();

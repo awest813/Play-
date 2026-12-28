@@ -2,6 +2,7 @@ import { KeyboardEvent, useState } from "react";
 import { PlayState, StateSlot, deleteState, downloadState, importStateFile, loadState, saveState, selectSlot, useAppDispatch } from "../Actions";
 import { FileButton } from "./FileButton";
 import { Icon } from "./Icon";
+import { MemoryCards } from "./MemoryCards";
 
 function describe(slot: StateSlot) {
   if(!slot.exists) {
@@ -13,7 +14,7 @@ function describe(slot: StateSlot) {
   return slot.savedAt ? new Date(slot.savedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" } as any) : "Saved";
 }
 
-export function SavesPanel({ state }: { state: PlayState }) {
+function Slots({ state }: { state: PlayState }) {
   const dispatch = useAppDispatch();
   // The slot whose deletion is to be confirmed
   const [deleting, setDeleting] = useState(-1);
@@ -99,6 +100,58 @@ export function SavesPanel({ state }: { state: PlayState }) {
           <button type="button" className="button" disabled={busy || !current.exists} onClick={() => setDeleting(slot)}>
             Delete
           </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+type Props = {
+  state: PlayState,
+  onCardImport: (file: File, card: number) => void,
+};
+
+const PAGES = ["Slots", "Memory cards"];
+
+export function SavesPanel({ state, onCardImport }: Props) {
+  const [page, setPage] = useState(0);
+  // As with the slots, the arrows go from one to the other.
+  const onPageKey = (event: KeyboardEvent<HTMLElement>) => {
+    if(event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      setPage(1 - page);
+      (event.currentTarget.children[1 - page] as HTMLElement).focus();
+    }
+  };
+  return (
+    <>
+      <div className="tabs" role="tablist" aria-label="Kinds of saves" onKeyDown={onPageKey}>
+        {PAGES.map((name, index) => (
+          <button
+            type="button"
+            role="tab"
+            id={`saves-tab-${index}`}
+            aria-controls="saves-page"
+            aria-selected={page === index}
+            tabIndex={page === index ? 0 : -1}
+            className="tab"
+            key={name}
+            onClick={() => setPage(index)}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <div id="saves-page" role="tabpanel" aria-labelledby={`saves-tab-${page}`}>
+        {page === 0 ? <Slots state={state} /> : (
+          <>
+            <p className="panel-note">
+              {state.statePersistent
+                ? "What games save themselves. It stays in this browser too: download what matters. A game may only notice a save that you add when it starts over."
+                : "What games save themselves. It lasts until the page closes: download what you want to keep. A game may only notice a save that you add when it starts over."}
+            </p>
+            <MemoryCards state={state} onImport={onCardImport} />
+          </>
         )}
       </div>
     </>

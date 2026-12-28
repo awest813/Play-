@@ -35,6 +35,13 @@ Cross-Origin-Embedder-Policy: require-corp
   browser's own storage, so clearing the browser's data removes them: download
   the ones that matter. A downloaded save can be opened in any slot, or dropped
   on the running game, and is the same file as in the other versions.
+- **Memory cards:** what games save themselves is on the start page, and in the
+  *Memory cards* tab of *Saves* during a game. It's in the browser's storage too,
+  so download what matters. A downloaded save is a `.psu` file, which the other
+  versions, other emulators and memory card tools read. *Add a save*, or dropping
+  a file on the page, takes `.psu`, `.max`, `.sps` and `.xps` saves, and all of
+  them from a whole memory card (`.ps2`). Nothing on the card is replaced without
+  asking. A running game may only notice a save after it starts over.
 - **Start page** (the house in the toolbar) leaves the game waiting, paused.
   *Continue* goes back to it. Opening another game, or starting over, asks
   first.
@@ -66,7 +73,7 @@ functions that the page puts on the module.
 | `onVmReady(persistent, oldFilesStored)` | The machine is ready to boot something |
 | `onBootResult(ok, message)` | After `bootElf` or `bootDiscImage` |
 | `onRunningStateChange(running)` | It paused or resumed, for any reason |
-| `onStateResult(action, ok, message)` | After anything about save states |
+| `onStateResult(action, ok, message)` | After anything about save states or the memory cards |
 
 - **Input:** the page decides what presses a button. The emulator only gets
   `setPadInput(button, value)`, with the first pad's buttons in the order of
@@ -84,7 +91,10 @@ functions that the page puts on the module.
 - **Files** are in the origin private file system. `OpfsBackend.cpp` builds
   Emscripten's code for it with a fix: without that, about one page in twenty
   never got ready.
-
+- **Memory cards** are directories, and the page can't see them. `CardSaves`
+  (`Source/saves`) does what the page asks, between two instructions of the game
+  (`CCore::RunOnEmulationThread`). An added file is unpacked in memory first, so a
+  damaged one changes nothing.
 - **Crashes:** a thread that dies takes the emulator with it, and nothing can
   start it again in the same page. `watchForCrashes` notices, and the page offers
   to reload. Nothing in the page may wait for an answer that would then never

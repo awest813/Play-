@@ -2,10 +2,12 @@ import './App.css';
 import { CSSProperties, ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PlayModule, isSoundBlocked, resumeSound } from './PlayModule';
 import {
-  bootFile, fileExtension, importStateFile, lastSavePicture, loadState, queryStates, restartGame, saveState, setPaused,
+  bootFile, fileExtension, importCardFile, importStateFile, lastSavePicture, loadState, queryStates, restartGame, saveState,
+  setPaused,
   showMessage, showWarning, useAppDispatch, useAppSelector,
 } from "./Actions";
 import { RecentGame, canKeepGames, forgetGame, openGame, recentGames, rememberGame, setGamePicture } from './Library';
+import { CARD_FILE_EXTENSIONS } from './MemoryCards';
 import { Preferences, loadPreferences, storePreferences } from './Preferences';
 import { Keyboard, isForPage } from './input/Keyboard';
 import { findAction } from './input/KeyBindings';
@@ -172,17 +174,20 @@ function App() {
     }
   };
 
-  // Stops the game until there's an answer.
-  const ask = (text: QuestionText, onYes: () => void) => {
-    const wasPaused = state.paused;
-    setPaused(true);
+  // Stops the game until there's an answer. "Yes" ends it, unless goesOn is set.
+  const ask = (text: QuestionText, onYes: () => void, goesOn = false) => {
+    const wasPaused = state.paused || !running;
+    if(!wasPaused) {
+      setPaused(true);
+    }
     setQuestion({
       ...text,
       answer: (goOn) => {
         setQuestion(null);
         if(goOn) {
           onYes();
-        } else if(!wasPaused) {
+        }
+        if((!goOn || goesOn) && !wasPaused) {
           setPaused(false);
         }
         focusCanvas();
@@ -190,11 +195,27 @@ function App() {
     });
   };
 
+  const importCard = async (file: File, card: number) => {
+    const result = await dispatch(importCardFile({ file, card, replace: false }));
+    if(importCardFile.fulfilled.match(result) && !result.payload.imported) {
+      ask({
+        title: `Replace ${result.payload.saves}?`,
+        text: `It's on memory card ${card + 1} already. What's there now is lost, unless you download it first.`,
+        action: "Replace it",
+        cancel: "Keep it",
+      }, () => dispatch(importCardFile({ file, card, replace: true })), true);
+    }
+  };
+
   const openFile = (file: File, handle: any = null) => {
     if(!canOpen || question) {
       return;
     }
     const extension = fileExtension(file.name);
+    if(CARD_FILE_EXTENSIONS.indexOf(extension) !== -1) {
+      importCard(file, 0);
+      return;
+    }
     // A save opened during a game loads into it.
     if(extension === ".zip" && running) {
       setAway(false);
@@ -609,7 +630,7 @@ function App() {
   };
   const volume = preferences.muted ? 0 : preferences.volume;
   const questionBox = question ? (
-    <Question title={question.title} text={question.text} action={question.action} onAnswer={question.answer} />
+    <Question title={question.title} text={question.text} action={question.action} cancel={question.cancel} onAnswer={question.answer} />
   ) : null;
 
   return (
@@ -640,6 +661,7 @@ function App() {
           onFile={(file) => openFile(file)}
           onGame={openRecent}
           onForget={forget}
+          onCardImport={importCard}
         />
       )}
       {/* Always there: the emulator takes the canvas over when it starts. */}
@@ -675,7 +697,7 @@ function App() {
               <button type="button" className="icon-button" aria-label="Close" onClick={tool(() => setPanel(null))}><Icon name="close" /></button>
             </div>
             <div className="panel-body">
-              {panel === "saves" ? <SavesPanel state={state} /> : null}
+              {panel === "saves" ? <SavesPanel state={state} onCardImport={importCard} /> : null}
               {panel === "settings" ? <SettingsPanel preferences={preferences} onPreferences={changePreferences} /> : null}
               {panel === "controls" ? <ControlsPanel gamepads={gamepads} preferences={preferences} onPreferences={changePreferences} /> : null}
             </div>
@@ -745,7 +767,7 @@ function App() {
       {dragging ? (
         <div className="drop-hint" aria-hidden="true">
           <Icon name="disc" />
-          <p>{running ? "Drop a game or a save" : "Drop your game"}</p>
+          <p>{running ? "Drop a game or a save" : "Drop your game, or a save"}</p>
         </div>
       ) : null}
     </div>

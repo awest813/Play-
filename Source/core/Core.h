@@ -148,6 +148,11 @@ namespace Play
 		//Succeeds if the slot holds a state.
 		void QueryStateSlotAsync(unsigned int slot, StateCallback);
 
+		//Calls the function between two instructions of the running program:
+		//for work on files the program may be using, such as the memory
+		//cards'. The rules for callbacks (above) hold for it.
+		void RunOnEmulationThread(std::function<void()>);
+
 		void Resume();
 		void Pause();
 		//Asks the machine to pause and returns at once: IsRunning() turns

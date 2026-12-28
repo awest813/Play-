@@ -5,6 +5,8 @@ export type QuestionText = {
   text: string,
   // What the button that goes on says
   action: string,
+  // What the other one says, if not "Keep playing"
+  cancel?: string,
 };
 
 type Props = QuestionText & {
@@ -13,7 +15,7 @@ type Props = QuestionText & {
 
 // The browser's own question would leave full screen, and stop the page's
 // thread while the game goes on.
-export function Question({ title, text, action, onAnswer }: Props) {
+export function Question({ title, text, action, cancel: cancelText, onAnswer }: Props) {
   const cancel = useRef<HTMLButtonElement>(null);
   const goOn = useRef<HTMLButtonElement>(null);
   useEffect(() => goOn.current?.focus(), []);
@@ -38,7 +40,7 @@ export function Question({ title, text, action, onAnswer }: Props) {
         <h2 id="question-title">{title}</h2>
         <p id="question-text">{text}</p>
         <div className="question-buttons">
-          <button type="button" className="button" ref={cancel} onClick={() => onAnswer(false)}>Keep playing</button>
+          <button type="button" className="button" ref={cancel} onClick={() => onAnswer(false)}>{cancelText || "Keep playing"}</button>
           <button type="button" className="button button-primary" ref={goOn} onClick={() => onAnswer(true)}>{action}</button>
         </div>
       </div>

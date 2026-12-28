@@ -3,6 +3,7 @@ import { PlayState } from "../Actions";
 import { RecentGame } from "../Library";
 import { FileButton } from "./FileButton";
 import { Icon } from "./Icon";
+import { MemoryCards } from "./MemoryCards";
 
 export const GAME_EXTENSIONS = [".iso", ".cso", ".chd", ".isz", ".bin", ".elf"];
 
@@ -42,9 +43,10 @@ type Props = {
   onFile: (file: File) => void,
   onGame: (game: RecentGame) => void,
   onForget: (game: RecentGame) => void,
+  onCardImport: (file: File, card: number) => void,
 };
 
-export function Home({ state, games, canOpen, onContinue, pick, onFile, onGame, onForget }: Props) {
+export function Home({ state, games, canOpen, onContinue, pick, onFile, onGame, onForget, onCardImport }: Props) {
   const cannotRun = state.status === "error" && !state.moduleReady;
   return (
     <main className="home">
@@ -116,6 +118,17 @@ export function Home({ state, games, canOpen, onContinue, pick, onFile, onGame, 
               </li>
             ))}
           </ul>
+        </section>
+      ) : null}
+      {state.moduleReady ? (
+        <section className="recent cards" aria-labelledby="cards-title">
+          <h2 id="cards-title">Saves on the memory cards</h2>
+          <p className="cards-note">
+            {state.statePersistent
+              ? "What games save themselves. It stays in this browser: download what matters, since clearing its data removes it. Saves from other emulators and from memory card tools can be added."
+              : "What games save themselves. This browser doesn't let the page keep files, so it lasts until the page closes: download what you want to keep."}
+          </p>
+          <MemoryCards state={state} onImport={onCardImport} />
         </section>
       ) : null}
       <footer className="footer">

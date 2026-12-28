@@ -8,8 +8,10 @@
 #include <nlohmann/json.hpp>
 #include "core/Core.h"
 #include "core/Settings.h"
+#include "saves/CardSaves.h"
 #include "states/StateInfo.h"
 #include "StdStreamUtils.h"
+#include "string_format.h"
 #include "GSH_OpenGLJs.h"
 #include "SH_WebAudio.h"
 #include "input/PH_GenericInput.h"
@@ -80,6 +82,11 @@ enum STATE_ACTION
 	STATE_ACTION_EXPORT,
 	STATE_ACTION_IMPORT,
 	STATE_ACTION_DELETE,
+	//These are for the saves on the memory cards.
+	STATE_ACTION_CARD_QUERY,
+	STATE_ACTION_CARD_EXPORT,
+	STATE_ACTION_CARD_IMPORT,
+	STATE_ACTION_CARD_DELETE,
 };
 
 constexpr unsigned int STATE_SLOT_COUNT = 10;
@@ -442,6 +449,120 @@ void importState(std::string path, int slotIndex)
 	});
 }
 
+static fs::path GetCardPath(int card)
+{
+	return Play::Settings::Get((card == 0) ? Play::Settings::MC0_DIRECTORY : Play::Settings::MC1_DIRECTORY);
+}
+
+//A save's name and title are bytes, which may not be valid text here: the
+//console uses Shift-JIS, which only the page can read.
+static std::string ToHex(const std::string& bytes)
+{
+	std::string result;
+	for(auto byte : bytes)
+	{
+		result += string_format("%02x", static_cast<uint8>(byte));
+	}
+	return result;
+}
+
+static std::string FromHex(const std::string& hex)
+{
+	std::string result;
+	for(size_t i = 0; (i + 1) < hex.size(); i += 2)
+	{
+		result += static_cast<char>(strtoul(hex.substr(i, 2).c_str(), nullptr, 16));
+	}
+	return result;
+}
+
+//Runs the function where the game doesn't use the cards at the same time, and
+//gives the page what it returns, or why it failed.
+static void RunCardAction(STATE_ACTION action, std::function<std::string()> function)
+{
+	g_core->RunOnEmulationThread([action, function = std::move(function)]() {
+		std::string message;
+		bool succeeded = false;
+		try
+		{
+			message = function();
+			succeeded = true;
+		}
+		catch(const fs::filesystem_error& exception)
+		{
+			printf("Memory card: %s\r\n", exception.what());
+			message = "The browser didn't let Play use its storage.";
+		}
+		catch(const std::exception& exception)
+		{
+			message = exception.what();
+		}
+		NotifyStateResult(action, succeeded, message);
+	});
+}
+
+//Tells the page what is on both cards, as JSON: an array of
+//  {"card", "id", "title", "size"}
+//"card" is 0 or 1. "id" and "title" are bytes in hexadecimal.
+void queryCardSaves()
+{
+	RunCardAction(STATE_ACTION_CARD_QUERY, []() {
+		auto saves = nlohmann::json::array();
+		for(int card = 0; card < 2; card++)
+		{
+			for(const auto& save : CardSaves::List(GetCardPath(card)))
+			{
+				saves.push_back({{"card", card}, {"id", ToHex(save.id)}, {"title", ToHex(save.title)}, {"size", save.size}});
+			}
+		}
+		return saves.dump();
+	});
+}
+
+//Leaves a copy of the save in the exchange directory, as a .psu file.
+void exportCardSave(int card, std::string id)
+{
+	RunCardAction(STATE_ACTION_CARD_EXPORT, [card, id]() {
+		auto path = fs::path(EXCHANGE_PATH) / "export.psu";
+		auto stream = Framework::CreateOutputStdStream(path.native());
+		CardSaves::Export(GetCardPath(card), FromHex(id), stream);
+		return path.string();
+	});
+}
+
+//Puts the saves of a file that the page left in the exchange directory on the
+//card. Tells the page, as JSON: {"imported", "ids", "existing"}. Nothing was
+//imported if some of them exist and 'replace' is 0.
+void importCardSaves(std::string path, int card, int replace)
+{
+	RunCardAction(STATE_ACTION_CARD_IMPORT, [path, card, replace]() {
+		auto stream = Framework::CreateInputStdStream(fs::path(path).native());
+		auto result = CardSaves::Import(stream, GetCardPath(card), fs::path(EXCHANGE_PATH) / "card", replace != 0);
+		nlohmann::json message = {
+		    {"imported", result.imported},
+		    {"ids", nlohmann::json::array()},
+		    {"existing", nlohmann::json::array()},
+		};
+		for(const auto& id : result.ids)
+		{
+			message["ids"].push_back(ToHex(id));
+		}
+		for(const auto& id : result.existing)
+		{
+			message["existing"].push_back(ToHex(id));
+		}
+		return message.dump();
+	});
+}
+
+void deleteCardSave(int card, std::string id)
+{
+	RunCardAction(STATE_ACTION_CARD_DELETE, [card, id]() {
+		CardSaves::Delete(GetCardPath(card), FromHex(id));
+		return std::string();
+	});
+}
+
 void clearStats()
 {
 	CStatsManager::GetInstance().ClearStats();
@@ -468,4 +589,8 @@ EMSCRIPTEN_BINDINGS(Play)
 	function("deleteStateSlot", &deleteStateSlot);
 	function("exportStateSlot", &exportStateSlot);
 	function("importState", &importState);
+	function("queryCardSaves", &queryCardSaves);
+	function("exportCardSave", &exportCardSave);
+	function("importCardSaves", &importCardSaves);
+	function("deleteCardSave", &deleteCardSave);
 }
