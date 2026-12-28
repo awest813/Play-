@@ -43,7 +43,13 @@ namespace Iop
 		void LaunchReadRequest(uint32*, uint32, uint32*, uint32, uint8*);
 		void LaunchSeekRequest(uint32*, uint32, uint32*, uint32, uint8*);
 
+		void LaunchWriteRequest(uint32*, uint32, uint32*, uint32, uint8*);
+		bool LaunchPathRequest(uint32 method, const char* path, uint32 eeBufferAddr, uint32* ret, uint8* ram);
+		bool LaunchDirectoryRequest(uint32 method, uint32 handle, uint32 eeBufferAddr, uint32* ret, uint8* ram);
+
 		std::pair<bool, int32> FinishReadRequest(MODULEDATA*, uint8*, int32);
+		std::pair<bool, int32> FinishWriteRequest(MODULEDATA*, int32);
+		uint8* GetEeRam() const;
 
 		void ExecuteRequest(CMIPS&);
 		void FinishRequest(CMIPS&);

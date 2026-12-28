@@ -92,12 +92,65 @@ Fixed:
 - **GS readback:** `PSMCT16S` and `PSMZ16` are read back. OpenGL reads back
   any part of a frame buffer, in any format.
 
-What their tests still find:
+Doom 3 BFG's picture tests (NTSC and PAL) now pass on both renderers. On OpenGL
+that takes a device that lets shaders read the frame buffer: others don't dither
+blended draws (`docs/RENDERERS.md`). One pixel of the PAL text scene, with a
+texture coordinate of 0.996 texels, is drawn as PCSX2 does since the change to
+point sampling below. What a console draws there isn't known.
 
-- OpenGL doesn't dither blended draws (`docs/RENDERERS.md`).
-- One pixel of Doom 3 BFG's PAL text scene, on both renderers. Its texture
-  coordinate is 0.996 texels, so Play draws texel 0; the test was made with
-  PCSX2 and expects texel 1. Which one a console draws isn't known.
+## PGEN (2026-12)
+
+[PGEN](https://github.com/ps2homebrew/pgen) is a Mega Drive emulator for the PS2
+from 2003, built here with the ps2sdk of its time. A game was played through its
+menus and into the first fights with each renderer and on the web: the pictures
+of both renderers are the same, pixel by pixel.
+
+Fixed:
+
+- **GS, both renderers:** a texture drawn at its own size comes out unchanged.
+  With point sampling, coordinates that fall right between two texels could go
+  to the wrong one, which shifted parts of the picture by a pixel.
+- **GS, OpenGL:** texture colours are multiplied as whole numbers, as on Vulkan.
+  Where shaders can read the frame buffer, blending is exact too: it wraps with
+  `COLCLAMP` off, and sees 16 and 24 bit frame buffers' real precision.
+- **Host rounding:** the renderer's threads, and those its driver starts, took
+  over the EE's rounding towards zero. Colours could come out a step too dark.
+  The same went for controllers and sound (`FpUtils::CDefaultEnvironment`).
+- **IOP, `iomanX`:** programs can format, mount and unmount hard disk partitions,
+  so PGEN's saves on the hard disk work. These calls, 64 bit seeks and syncs
+  returned garbage before. File details and folder entries have `iomanX`'s own
+  layout. Partition names can't lead out of the hard disk's folder.
+
+## SuperTux-PS2 (2026-12)
+
+[SuperTux-PS2](https://github.com/headshot2017/supertux-ps2) is a port of a
+platform game with the older ps2sdk and SDL. It brings its own drivers for the
+disc, the controllers and the sound, and loads them on the IOP. It was played
+with each renderer and on the web: menus, map, levels, and a finished level's
+save on the memory card, loaded again after a restart.
+
+Fixed:
+
+- **IOP, devices added by modules:** only opening, closing, reading and seeking
+  files reached a module's device. Listing directories, file details, writing,
+  making, removing and renaming do now too, from programs on the IOP and through
+  `FILEIO`. Results are converted between `ioman`'s and `iomanX`'s structures.
+  SuperTux couldn't find its data on the disc before.
+- **IOP, `AddDrv`:** gives 0 when a device was added, whatever its
+  initialization returned, and doesn't add it if that failed. The USB storage
+  driver took its own success for an error.
+- **IOP, functions a device doesn't have** give an error. Reading from such a
+  device jumped to address 0.
+- **IOP, stack:** the code that calls a module's function leaves it the 16 bytes
+  it can use on its caller's stack. Some overwrote the return address.
+
+Not Play's: "Quit" in its menu is selected at the start, because its SDL takes a
+controller without sticks for one that points up, and choosing it can freeze the
+picture, because its SDL doesn't wait for its sound thread.
+
+Known gaps: `devctl`, `chdir`, `mount`, `umount` and symbolic links don't reach
+modules' devices, nor does anything through the newer `FILEIO` versions
+(2100 and later). Removing a device doesn't call its `deinit`.
 
 ## SPU2 audit (phase 6.4)
 

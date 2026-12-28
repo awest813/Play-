@@ -1,11 +1,13 @@
 //playbench: runs a PS2 program headless with the frame limiter off and reports
 //how fast the emulator runs it. See tests/bench/README.md.
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -47,17 +49,18 @@ namespace
 		DISC,
 	};
 
+	//Long enough for programs that only read the pads every few frames
+	constexpr uint32 BUTTON_PRESS_FRAMES = 6;
+
 	struct BUTTON_PRESS
 	{
 		uint32 pad = 0;
 		PS2::CControllerInfo::BUTTON button = PS2::CControllerInfo::CROSS;
 		uint32 frame = 0;
+		uint32 duration = BUTTON_PRESS_FRAMES;
 	};
 
-	//Long enough for programs that only read the pads every few frames
-	constexpr uint32 BUTTON_PRESS_FRAMES = 6;
-
-	//"cross@60", or "3:cross@60" for the third controller
+	//"cross@60", "3:cross@60" for the third controller, "cross@60+30" to hold it for 30 frames
 	bool ParseButtonPress(std::string text, BUTTON_PRESS& press)
 	{
 		if((text.size() > 2) && (text[1] == ':'))
@@ -72,6 +75,12 @@ namespace
 		int frame = atoi(text.c_str() + separator + 1);
 		if(frame <= 0) return false;
 		press.frame = frame;
+		if(auto durationSeparator = text.find('+', separator); durationSeparator != std::string::npos)
+		{
+			int duration = atoi(text.c_str() + durationSeparator + 1);
+			if(duration <= 0) return false;
+			press.duration = duration;
+		}
 		for(unsigned int i = PS2::CControllerInfo::DPAD_UP; i < PS2::CControllerInfo::MAX_BUTTONS; i++)
 		{
 			std::string buttonName = PS2::CControllerInfo::m_buttonName[i];
@@ -98,16 +107,31 @@ namespace
 			m_frame++;
 			for(const auto& press : m_presses)
 			{
-				if((m_frame != press.frame) && (m_frame != (press.frame + BUTTON_PRESS_FRAMES))) continue;
-				for(auto padInterface : m_interfaces)
+				if((m_frame != press.frame) && (m_frame != (press.frame + press.duration))) continue;
+				m_pressed[press.pad][press.button] = (m_frame == press.frame);
+			}
+			//The state of every button in every frame, as the applications do: programs can
+			//wait for a change of the controller's mode, which ends with the next state
+			for(auto padInterface : m_interfaces)
+			{
+				for(uint32 pad = 0; pad < MAX_PADS; pad++)
 				{
-					padInterface->SetButtonState(press.pad, press.button, m_frame == press.frame, ram);
+					for(uint32 i = 0; i < PS2::CControllerInfo::MAX_BUTTONS; i++)
+					{
+						auto button = static_cast<PS2::CControllerInfo::BUTTON>(i);
+						if(PS2::CControllerInfo::IsAxis(button)) continue;
+						padInterface->SetButtonState(pad, button, m_pressed[pad][i], ram);
+					}
 				}
 			}
 		}
 
 	private:
+		//Two multitaps
+		static constexpr uint32 MAX_PADS = 8;
+
 		std::vector<BUTTON_PRESS> m_presses;
+		std::array<std::array<bool, PS2::CControllerInfo::MAX_BUTTONS>, MAX_PADS> m_pressed = {};
 		uint32 m_frame = 0;
 	};
 
@@ -130,6 +154,7 @@ namespace
 		fs::path gsRamDumpPath;
 		fs::path screenshotPath;
 		fs::path consolePath;
+		fs::path audioCapturePath;
 		std::vector<BUTTON_PRESS> buttonPresses;
 		uint32 presentWidth = 0; //0: no presentation
 		uint32 presentHeight = 0;
@@ -157,15 +182,33 @@ namespace
 		std::vector<ZONE_TOTAL> zones;
 	};
 
-	//Throws away audio. The SPU is still emulated: the VM renders samples either way.
-	class CNullSoundHandler : public CSoundHandler
+	//Throws away audio, or writes it to a WAV file. The SPU is still emulated without
+	//one: the VM renders samples either way.
+	class CFileSoundHandler : public CSoundHandler
 	{
 	public:
+		CFileSoundHandler(const fs::path& path)
+		{
+			if(path.empty()) return;
+			m_output = std::make_unique<Framework::CStdStream>(path.string().c_str(), "wb");
+			WriteHeader(DEFAULT_SAMPLE_RATE);
+		}
+		~CFileSoundHandler() override
+		{
+			if(!m_output) return;
+			//Now that the size is known
+			m_output->Seek(0, Framework::STREAM_SEEK_SET);
+			WriteHeader(m_sampleRate);
+		}
 		void Reset() override
 		{
 		}
-		void Write(int16*, unsigned int, unsigned int) override
+		void Write(int16* samples, unsigned int sampleCount, unsigned int sampleRate) override
 		{
+			if(!m_output) return;
+			m_sampleRate = sampleRate;
+			m_dataSize += sampleCount * sizeof(int16);
+			m_output->Write(samples, sampleCount * sizeof(int16));
 		}
 		bool HasFreeBuffers() override
 		{
@@ -174,6 +217,31 @@ namespace
 		void RecycleBuffers() override
 		{
 		}
+
+	private:
+		static constexpr uint32 DEFAULT_SAMPLE_RATE = 44100;
+		static constexpr uint32 CHANNEL_COUNT = 2;
+		static constexpr uint32 FRAME_SIZE = CHANNEL_COUNT * sizeof(int16);
+
+		void WriteHeader(uint32 sampleRate)
+		{
+			m_output->Write("RIFF", 4);
+			m_output->Write32(36 + m_dataSize);
+			m_output->Write("WAVEfmt ", 8);
+			m_output->Write32(16);
+			m_output->Write16(1); //PCM
+			m_output->Write16(CHANNEL_COUNT);
+			m_output->Write32(sampleRate);
+			m_output->Write32(sampleRate * FRAME_SIZE);
+			m_output->Write16(FRAME_SIZE);
+			m_output->Write16(16);
+			m_output->Write("data", 4);
+			m_output->Write32(m_dataSize);
+		}
+
+		std::unique_ptr<Framework::CStdStream> m_output;
+		uint32 m_sampleRate = DEFAULT_SAMPLE_RATE;
+		uint32 m_dataSize = 0;
 	};
 
 	//Counts frames on the emulation thread (in OnNewFrame) and collects the
@@ -371,10 +439,12 @@ namespace
 		printf("\t--gs <null|vulkan|opengl>\tRenderer (default null). vulkan and opengl draw off screen.\n");
 		printf("\t--press <button@frame>\tPresses a button of the first pad for a moment (repeatable),\n");
 		printf("\t\t\t\tfor example --press cross@300, or 3:cross@300 for the third pad.\n");
+		printf("\t\t\t\tcross@300+60 holds it for 60 frames.\n");
 		printf("\t--console <file>\tSaves what the program (or the console BIOS) prints.\n");
 		printf("\t--gs-ram-hash <frame>\tPrints a hash of GS memory as drawn at the start of that frame,\n");
 		printf("\t\t\t\tto compare renderers (frame 1 is the first).\n");
 		printf("\t--gs-ram-dump <path>\tAlso writes GS memory at that frame to <path>.\n");
+		printf("\t--audio-capture <path>\tWrites the sound to a WAV file.\n");
 		printf("\t--screenshot <path>\tAlso writes the image shown by that flip, as the renderer\n");
 		printf("\t\t\t\tdraws it (upscaled, if it upscales), to <path> as a BMP.\n");
 		printf("\t--present <WxH>\t\tPresents every flip into an off-screen window of that size.\n");
@@ -447,6 +517,10 @@ namespace
 			else if(arg == "--console" && hasValue)
 			{
 				options.consolePath = argv[++i];
+			}
+			else if(arg == "--audio-capture" && hasValue)
+			{
+				options.audioCapturePath = argv[++i];
 			}
 			else if(arg == "--screenshot" && hasValue)
 			{
@@ -573,7 +647,7 @@ namespace
 			bool knownRenderer = (options.gsHandler == "vulkan") || (options.gsHandler == "opengl");
 			return knownRenderer ? EXIT_RENDERER_UNAVAILABLE : 2;
 		}
-		core.SetAudioHandler([]() { return new CNullSoundHandler(); });
+		core.SetAudioHandler([&]() { return new CFileSoundHandler(options.audioCapturePath); });
 
 		if(!options.buttonPresses.empty())
 		{
@@ -583,7 +657,7 @@ namespace
 		CFrameCounter counter(core, options.warmupFrames, options.frames);
 		//At a vblank, on the emulation thread: the machine is in the same state
 		//on every run, so the hash only depends on the renderer.
-		uint32 frameNumber = 0;
+		std::atomic<uint32> frameNumber = 0;
 		std::optional<uint64> gsRamHash;
 		auto frameConnection = core.OnNewFrame.Connect([&]() {
 			frameNumber++;
@@ -603,6 +677,7 @@ namespace
 		//on how far behind the emulation thread the GS thread runs.
 		uint32 flipNumber = 0;
 		std::atomic<bool> screenshotTaken = false;
+		std::atomic<uint32> screenshotFrame = 0;
 		std::string screenshotError;
 		CGSHandler::FlipCompleteEvent::Connection flipConnection;
 		if(options.presentWidth != 0)
@@ -620,6 +695,8 @@ namespace
 			flipConnection = gsHandler->OnFlipComplete.Connect([&, gsHandler]() {
 				flipNumber++;
 				if(flipNumber != options.gsRamHashFrame) return;
+				//Programs don't flip in every frame, and --press counts frames
+				screenshotFrame = frameNumber.load();
 				try
 				{
 					if(!options.screenshotPath.empty())
@@ -708,6 +785,7 @@ namespace
 				printf("Error: the run ended before flip %u.\n", options.gsRamHashFrame);
 				return 1;
 			}
+			printf("flip %u: around frame %u\n", options.gsRamHashFrame, screenshotFrame.load());
 			if(!screenshotError.empty())
 			{
 				printf("Error: failed to take a screenshot: %s\n", screenshotError.c_str());

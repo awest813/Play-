@@ -9,7 +9,7 @@ namespace Iop
 	class CIomanX : public CModule
 	{
 	public:
-		CIomanX(CIoman&);
+		CIomanX(CIoman&, uint8*);
 
 		std::string GetId() const override;
 		std::string GetFunctionName(unsigned int) const override;
@@ -19,6 +19,9 @@ namespace Iop
 		void LoadState(Framework::CZipArchiveReader&) override;
 
 	private:
+		uint64 Seek64(CMIPS&);
+
 		CIoman& m_ioman;
+		uint8* m_ram = nullptr;
 	};
 }

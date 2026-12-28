@@ -60,6 +60,7 @@ namespace Iop
 		int32 Rename(const char*, const char*);
 		int32 Remove(const char*);
 		int32 Rmdir(const char*);
+		int32 Format(const char*, const char*);
 		int32 Mount(const char*, const char*);
 		int32 Umount(const char*);
 		uint64 Seek64(uint32, int64, uint32);
@@ -67,19 +68,36 @@ namespace Iop
 
 		//These are to be called from VM code, because they might
 		//execute user device code
-		int32 OpenVirtual(CMIPS&);
+		int32 OpenVirtual(CMIPS&, uint32 = 0644);
 		int32 CloseVirtual(CMIPS&);
 		int32 ReadVirtual(CMIPS&);
 		int32 WriteVirtual(CMIPS&);
 		int32 SeekVirtual(CMIPS&);
+		int32 IoctlVirtual(CMIPS&);
+		int32 RemoveVirtual(CMIPS&);
+		int32 MkdirVirtual(CMIPS&, uint32 = 0755);
+		int32 RmdirVirtual(CMIPS&);
+		int32 DopenVirtual(CMIPS&);
+		int32 DcloseVirtual(CMIPS&);
+		//'extended' is for IOMANX's functions, which use STATEX and DIRENTRYEX
+		int32 DreadVirtual(CMIPS&, bool extended = false);
+		int32 GetStatVirtual(CMIPS&, bool extended = false);
+		int32 ChStatVirtual(CMIPS&, bool extended = false);
+		int32 RenameVirtual(CMIPS&);
 		int32 AddDrv(CMIPS&);
 		bool FindUserDevice(const std::string&, uint32&, uint32&) const;
+		bool IsUserDevicePath(const char*) const;
+		bool IsUserDeviceFileHandle(int32) const;
 		int32 DevCtlVirtual(CMIPS&);
 
-		//Called through BIOS syscalls by the thunks that run a user device's
-		//open and close functions: they release what the call left behind
+		//Called through BIOS syscalls by the thunk that runs a user device's
+		//functions: they release what the call left behind, or give the program
+		//what it returned. They return what the program gets as a result.
 		int32 FinishUserDeviceOpen(int32 handle, int32 result);
 		int32 FinishUserDeviceClose(int32 handle, int32 result);
+		int32 FinishUserDeviceDread(int32 handle, int32 result);
+		int32 FinishUserDeviceGetStat(int32 handle, int32 result);
+		int32 FinishAddDrv(uint32 devicePtr, int32 result);
 
 		uint32 GetFileMode(uint32) const;
 
@@ -145,8 +163,32 @@ namespace Iop
 		typedef std::map<std::string, uint32> UserDeviceMapType;
 		typedef std::map<std::string, std::string> MountedDeviceMapType;
 
-		void PrepareThunks();
+		//What user devices get as a file, and what's needed to finish a call
+		struct USERDEVICEFILE
+		{
+			enum
+			{
+				//Later versions of DIRENTRYEX are aligned to 64 bytes
+				BUFFER_SIZE = 0x180,
+			};
+
+			Ioman::DEVICEFILE file;
+			uint32 outputPtr;
+			uint32 outputIsExtended;
+			uint32 padding[10];
+			uint8 buffer[BUFFER_SIZE];
+		};
+		static_assert(sizeof(USERDEVICEFILE) == 0x1C0);
+
+		void PrepareThunk();
+		bool FindUserDevicePath(const char*, uint32&, uint32&) const;
+		int32 AllocateUserDeviceFile(uint32 devicePtr, uint32 unit, uint32 mode);
 		void ReleaseUserDeviceFile(int32);
+		int32 InvokeUserDevice(CMIPS&, int32 handle, size_t opOffset, uint32 finishSyscall, uint32 arg1 = 0, uint32 arg2 = 0, uint32 arg3 = 0);
+		int32 InvokeUserDeviceWithPath(CMIPS&, size_t opOffset, uint32 arg2 = 0, uint32 arg3 = 0);
+		void RunThunk(CMIPS&, uint32 methodPtr, uint32 finishSyscall, uint32 finishArg);
+		bool IsExtendedUserDevice(int32 handle) const;
+		USERDEVICEFILE* GetUserDeviceFile(int32 handle) const;
 		Framework::CStream* OpenInternal(uint32, const char*);
 		int32 AllocateFileHandle();
 		void FreeFileHandle(uint32);
@@ -154,9 +196,8 @@ namespace Iop
 
 		static Framework::STREAM_SEEK_DIRECTION ConvertWhence(uint32);
 
-		void InvokeUserDeviceMethod(CMIPS&, uint32, size_t offset, uint32 arg0 = 0, uint32 arg1 = 0, uint32 arg2 = 0);
+		int32 InvokeUserDeviceMethod(CMIPS&, uint32, size_t offset, uint32 arg0 = 0, uint32 arg1 = 0, uint32 arg2 = 0);
 
-		bool IsUserDeviceFileHandle(int32) const;
 		uint32 GetUserDeviceFileDescPtr(int32) const;
 
 		void SaveFilesState(Framework::CZipArchiveWriter&) const;
@@ -175,8 +216,7 @@ namespace Iop
 		CIopBios& m_bios;
 		uint8* m_ram;
 		uint32 m_nextFileHandle;
-		uint32 m_openThunkPtr = 0;
-		uint32 m_closeThunkPtr = 0;
+		uint32 m_thunkPtr = 0;
 	};
 
 	typedef std::shared_ptr<CIoman> IomanPtr;

@@ -1,5 +1,4 @@
 #include "HardDiskDevice.h"
-#include <cassert>
 #include "PathUtils.h"
 #include "../../core/Settings.h"
 #include "StringUtils.h"
@@ -24,28 +23,17 @@ CHardDiskDevice::CHardDiskDevice()
 
 Framework::CStream* CHardDiskDevice::GetFile(uint32 accessType, const char* devicePath)
 {
+	auto partitionPath = GetPartitionPath(devicePath);
 	if(accessType & OPEN_FLAG_CREAT)
 	{
 		//Create a new partition
-		auto createParams = StringUtils::Split(devicePath, ',', true);
-		assert(createParams.size() == 5);
-		CreatePartition(createParams);
-		return new CHardDiskPartition();
+		fs::create_directory(partitionPath);
 	}
-	else
+	else if(!fs::exists(partitionPath))
 	{
-		auto openParams = StringUtils::Split(devicePath, ',', true);
-		assert(openParams.size() >= 2);
-		auto partitionPath = m_basePath / openParams[0];
-		if(fs::exists(partitionPath))
-		{
-			return new CHardDiskPartition();
-		}
-		else
-		{
-			return nullptr;
-		}
+		return nullptr;
 	}
+	return new CHardDiskPartition();
 }
 
 DirectoryIteratorPtr CHardDiskDevice::GetDirectory(const char* devicePath)
@@ -55,26 +43,25 @@ DirectoryIteratorPtr CHardDiskDevice::GetDirectory(const char* devicePath)
 
 DevicePtr CHardDiskDevice::Mount(const char* devicePath)
 {
-	auto mountParams = StringUtils::Split(devicePath, ',', true);
-	assert(!mountParams.empty());
-	auto partitionPath = m_basePath / mountParams[0];
+	auto partitionPath = GetPartitionPath(devicePath);
 	if(!fs::exists(partitionPath))
 	{
 		throw std::runtime_error("Partition doesn't exist.");
 	}
-	auto mountPath = m_basePath / mountParams[0];
-	return std::make_shared<CPathDirectoryDevice>(mountPath);
+	return std::make_shared<CPathDirectoryDevice>(partitionPath);
 }
 
-void CHardDiskDevice::CreatePartition(const std::vector<std::string>& createParams)
+//Paths are a partition's name, then passwords, a size and a file system in games, or only a
+//size, or nothing, in homebrew. Partitions are directories: names must stay in the disk's.
+fs::path CHardDiskDevice::GetPartitionPath(const char* devicePath) const
 {
-	const auto& partitionName = createParams[0];
-	if(partitionName.empty())
+	auto params = StringUtils::Split(devicePath, ',', true);
+	auto partitionName = params.empty() ? std::string() : params[0];
+	if(partitionName.empty() || (partitionName == ".") || (partitionName == "..") || (partitionName.find_first_of("/\\:") != std::string::npos))
 	{
 		throw std::runtime_error("Invalid partition name.");
 	}
-	auto partitionPath = m_basePath / partitionName;
-	fs::create_directory(partitionPath);
+	return m_basePath / partitionName;
 }
 
 //-----------------------------------------------

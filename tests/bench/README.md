@@ -14,8 +14,8 @@ running the benchmarks needs no MIPS toolchain.
 | `vu1_xform.elf` | VIF1 DMA, UNPACK, a VU1 microprogram, XGKICK (path 1): 512 batches of 120 vertices per frame | paced to vsync |
 | `gs_scenes.elf` | GS features renderers implement differently: shading, depth, blending, alpha and destination alpha tests, 32 and 8 bit (CLUT) textures, filtering, wrapping, fog, masks, scissoring, local copies, mipmaps (per primitive, per pixel, fixed LOD), sprites textured from their own frame buffer, 16 bit, 24 bit and depth-format frame buffers | paced to vsync |
 | `gs_readback.elf` | GS readback: draws 48 large sprites and a small one whose colour encodes the frame number, then reads the small one back through VIF1 (local to host transfer) and exits if the colour is not this frame's | paced to vsync |
-| `gs_edges.elf` | Checks pixels: bilinear filtering at the edges of a clamped texture (32 bit, and 8 bit with a CLUT) in each mipmap level, dithering, 16 bit frame buffers read back, and buffers next to one another in memory. Exits at the first wrong one and says which on the debug port (`playbench --console`) | paced to vsync |
-| `gs_exact.elf` | The same for whole-number arithmetic, on Vulkan only: the texture function's product, and blending over it | paced to vsync |
+| `gs_edges.elf` | Checks pixels: bilinear filtering at the edges of a clamped texture (32 bit, and 8 bit with a CLUT) in each mipmap level, dithering, 16 bit frame buffers read back, buffers next to one another in memory, and textures drawn at their own size (32 bit, and 8 bit with a CLUT). Exits at the first wrong one and says which on the debug port (`playbench --console`) | paced to vsync |
+| `gs_exact.elf` | The same for whole-number arithmetic: the texture function's product, and blending over it | paced to vsync |
 | `pad_view.elf` | The first controller, through the ROM's driver and SIF RPC: a coloured square for each pressed button, a dot for each stick | paced to vsync |
 | `card_save.elf` | Saves a file to the first memory card through the ROM's driver and reads it back, then says how it went on the debug port (`playbench --console`) and with a green or red background. With `playbench --data`, it counts its runs | stops when done |
 | `multitap_view.elf` | The controllers in every slot of both ports, through the ROM's newer controller driver and its multitap driver. A line on the debug port (`playbench --console`) for each change, and a green background while a button is pressed | paced to vsync |
@@ -61,6 +61,9 @@ build_cmake/build/profile/tools/Benchmark/playbench --warmup 120 --frames 600 te
 `--disc`), so a private game image can be measured the same way. Such images
 must stay out of this repository and out of public CI artifacts. Options:
 `--warmup`, `--frames`, `--timeout`, `--name` and `--json <path>`.
+`--audio-capture <path>` writes the sound to a WAV file.
+`--press cross@300` presses a button in that frame, and `--press dpad_right@300+60`
+holds it for 60 frames. With `--screenshot`, the frame of the picture is printed.
 
 Run the whole suite, several times each, and get a Markdown summary:
 

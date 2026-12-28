@@ -17,7 +17,7 @@ namespace Iop
 			DevicePtr Mount(const char*) override;
 
 		private:
-			void CreatePartition(const std::vector<std::string>&);
+			fs::path GetPartitionPath(const char*) const;
 
 			fs::path m_basePath;
 		};

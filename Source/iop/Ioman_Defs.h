@@ -48,6 +48,23 @@ namespace Iop
 		};
 		static_assert(sizeof(DIRENTRY) == 0x12C, "DIRENTRY structure must be 300 bytes long");
 
+		//What IOMANX uses. Aligned to 64 bytes in later SDKs, but not in the first ones:
+		//there may be something else right after it.
+		struct DIRENTRYEX
+		{
+			STATEX stat;
+			char name[DIRENTRY::NAME_SIZE];
+			uint32 privatePtr;
+		};
+		static_assert(sizeof(DIRENTRYEX) == 0x144, "DIRENTRYEX structure must be 324 bytes long");
+
+		enum : uint32
+		{
+			//Devices made for IOMANX, which use STATEX and DIRENTRYEX, and have more functions
+			DEVICE_TYPE_EXTENDED = 0x10000000,
+			DEVICE_TYPE_EXTENDED_MASK = 0xF0000000,
+		};
+
 		struct DEVICE
 		{
 			uint32 namePtr;
@@ -68,6 +85,17 @@ namespace Iop
 			uint32 readPtr;
 			uint32 writePtr;
 			uint32 lseekPtr;
+			uint32 ioctlPtr;
+			uint32 removePtr;
+			uint32 mkdirPtr;
+			uint32 rmdirPtr;
+			uint32 dopenPtr;
+			uint32 dclosePtr;
+			uint32 dreadPtr;
+			uint32 getstatPtr;
+			uint32 chstatPtr;
+			//Only extended devices have these
+			uint32 renamePtr;
 		};
 
 		struct DEVICEFILE
@@ -78,5 +106,8 @@ namespace Iop
 			uint32 privateData;
 		};
 		static_assert(sizeof(DEVICEFILE) == 0x10, "Size of DEVICE must be 16 bytes.");
+
+		//DEVICEFILE's mode when it's a directory
+		static constexpr uint32 DEVICEFILE_MODE_DIR = 8;
 	}
 };

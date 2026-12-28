@@ -266,6 +266,8 @@ The built-in HLE BIOS stays the default and still needs no files. LLE is opt-in:
 - **Loading:** compressed discs are read ahead on a thread of their own, as are all discs on the web.
 - **Not done:** iOS still has OpenAL.
 - **Two PS2 ports as test programs:** Quake II and Doom 3 BFG, by glampert. `docs/ACCURACY.md` lists what they found and what's left.
+- **PGEN,** a Mega Drive emulator for the PS2, runs with sound and saves on both renderers and on the web. `docs/ACCURACY.md` lists what it took.
+- **SuperTux-PS2** runs the same way, with its own disc, controller and sound drivers. Same place.
 
 ---
 

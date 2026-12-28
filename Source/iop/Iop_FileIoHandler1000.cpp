@@ -23,7 +23,18 @@ using namespace Iop;
 #define METHOD_ID_OPEN 0
 #define METHOD_ID_CLOSE 1
 #define METHOD_ID_READ 2
+#define METHOD_ID_WRITE 3
 #define METHOD_ID_SEEK 4
+#define METHOD_ID_REMOVE 6
+#define METHOD_ID_MKDIR 7
+#define METHOD_ID_RMDIR 8
+#define METHOD_ID_DOPEN 9
+#define METHOD_ID_DCLOSE 10
+#define METHOD_ID_DREAD 11
+#define METHOD_ID_GETSTAT 12
+
+//Where a 'getstat' request keeps its result in the buffer, after the path
+#define BUFFER_STAT_OFFSET 0x300
 
 CFileIoHandler1000::CFileIoHandler1000(CIopBios& bios, uint8* iopRam, CIoman* ioman, CSifMan& sifMan)
     : CHandler(ioman)
@@ -96,40 +107,52 @@ bool CFileIoHandler1000::Invoke(uint32 method, uint32* args, uint32 argsSize, ui
 		LaunchReadRequest(args, argsSize, ret, retSize, ram);
 		return false;
 		break;
-	case 3:
+	case METHOD_ID_WRITE:
 		assert(retSize == 4);
+		if(m_ioman->IsUserDeviceFileHandle(args[0]))
+		{
+			LaunchWriteRequest(args, argsSize, ret, retSize, ram);
+			return false;
+		}
 		*ret = m_ioman->Write(args[0], args[2], reinterpret_cast<const void*>(ram + args[1]));
 		break;
 	case METHOD_ID_SEEK:
 		LaunchSeekRequest(args, argsSize, ret, retSize, ram);
 		return false;
 		break;
-	case 6:
+	case METHOD_ID_REMOVE:
 		assert(retSize == 4);
+		if(LaunchPathRequest(method, reinterpret_cast<const char*>(&args[0]), 0, ret, ram)) return false;
 		*ret = m_ioman->Remove(reinterpret_cast<const char*>(&args[0]));
 		break;
-	case 7:
+	case METHOD_ID_MKDIR:
 		assert(retSize == 4);
+		if(LaunchPathRequest(method, reinterpret_cast<const char*>(&args[0]), 0, ret, ram)) return false;
 		*ret = m_ioman->Mkdir(reinterpret_cast<const char*>(&args[0]));
 		break;
-	case 8:
+	case METHOD_ID_RMDIR:
 		assert(retSize == 4);
+		if(LaunchPathRequest(method, reinterpret_cast<const char*>(&args[0]), 0, ret, ram)) return false;
 		*ret = m_ioman->Rmdir(reinterpret_cast<const char*>(&args[0]));
 		break;
-	case 9:
+	case METHOD_ID_DOPEN:
 		assert(retSize == 4);
+		if(LaunchPathRequest(method, reinterpret_cast<const char*>(&args[0]), 0, ret, ram)) return false;
 		*ret = m_ioman->Dopen(reinterpret_cast<const char*>(&args[0]));
 		break;
-	case 10:
+	case METHOD_ID_DCLOSE:
 		assert(retSize == 4);
+		if(LaunchDirectoryRequest(method, args[0], 0, ret, ram)) return false;
 		*ret = m_ioman->Dclose(args[0]);
 		break;
-	case 11:
+	case METHOD_ID_DREAD:
 		assert(retSize == 4);
+		if(LaunchDirectoryRequest(method, args[0], args[1], ret, ram)) return false;
 		*ret = m_ioman->Dread(args[0], reinterpret_cast<Ioman::DIRENTRY*>(ram + args[1]));
 		break;
-	case 12:
+	case METHOD_ID_GETSTAT:
 		assert(retSize == 4);
+		if(LaunchPathRequest(method, reinterpret_cast<const char*>(&args[1]), args[0], ret, ram)) return false;
 		*ret = m_ioman->GetStat(reinterpret_cast<const char*>(&args[1]), reinterpret_cast<Ioman::STAT*>(ram + args[0]));
 		break;
 	case 255:
@@ -185,6 +208,45 @@ void CFileIoHandler1000::LaunchSeekRequest(uint32* args, uint32 argsSize, uint32
 	m_bios.TriggerCallback(m_trampolineAddr, args[0], args[1], args[2]);
 }
 
+void CFileIoHandler1000::LaunchWriteRequest(uint32* args, uint32 argsSize, uint32* ret, uint32 retSize, uint8* ram)
+{
+	auto moduleData = reinterpret_cast<MODULEDATA*>(m_iopRam + m_moduleDataAddr);
+	moduleData->method = METHOD_ID_WRITE;
+	moduleData->resultAddr = static_cast<uint32>(reinterpret_cast<uint8*>(ret) - ram);
+	moduleData->eeBufferAddr = args[1];
+	moduleData->size = args[2];
+	moduleData->bytesProcessed = 0;
+	moduleData->handle = args[0];
+	m_bios.TriggerCallback(m_trampolineAddr);
+}
+
+//Devices added by modules have their code on the IOP: calls to them have to be made there.
+//These return false if the device is one of Play's own, which can be called directly.
+
+bool CFileIoHandler1000::LaunchPathRequest(uint32 method, const char* path, uint32 eeBufferAddr, uint32* ret, uint8* ram)
+{
+	if(!m_ioman->IsUserDevicePath(path)) return false;
+	auto moduleData = reinterpret_cast<MODULEDATA*>(m_iopRam + m_moduleDataAddr);
+	moduleData->method = method;
+	moduleData->resultAddr = static_cast<uint32>(reinterpret_cast<uint8*>(ret) - ram);
+	moduleData->eeBufferAddr = eeBufferAddr;
+	strncpy(reinterpret_cast<char*>(moduleData->buffer), path, BUFFER_STAT_OFFSET - 1);
+	moduleData->buffer[BUFFER_STAT_OFFSET - 1] = 0;
+	m_bios.TriggerCallback(m_trampolineAddr, m_bufferAddr, m_bufferAddr + BUFFER_STAT_OFFSET);
+	return true;
+}
+
+bool CFileIoHandler1000::LaunchDirectoryRequest(uint32 method, uint32 handle, uint32 eeBufferAddr, uint32* ret, uint8* ram)
+{
+	if(!m_ioman->IsUserDeviceFileHandle(handle)) return false;
+	auto moduleData = reinterpret_cast<MODULEDATA*>(m_iopRam + m_moduleDataAddr);
+	moduleData->method = method;
+	moduleData->resultAddr = static_cast<uint32>(reinterpret_cast<uint8*>(ret) - ram);
+	moduleData->eeBufferAddr = eeBufferAddr;
+	m_bios.TriggerCallback(m_trampolineAddr, handle, m_bufferAddr);
+	return true;
+}
+
 std::pair<bool, int32> CFileIoHandler1000::FinishReadRequest(MODULEDATA* moduleData, uint8* eeRam, int32 result)
 {
 	bool done = false;
@@ -219,6 +281,24 @@ std::pair<bool, int32> CFileIoHandler1000::FinishReadRequest(MODULEDATA* moduleD
 	return std::make_pair(done, result);
 }
 
+std::pair<bool, int32> CFileIoHandler1000::FinishWriteRequest(MODULEDATA* moduleData, int32 result)
+{
+	if(result < 0) return std::make_pair(true, result);
+	uint32 written = std::min<uint32>(result, moduleData->size);
+	moduleData->bytesProcessed += written;
+	moduleData->eeBufferAddr += written;
+	moduleData->size -= written;
+	//Nothing written means that the device is full
+	bool done = (written == 0) || (moduleData->size == 0);
+	return std::make_pair(done, moduleData->bytesProcessed);
+}
+
+uint8* CFileIoHandler1000::GetEeRam() const
+{
+	auto sifManPs2 = dynamic_cast<CSifManPs2*>(&m_sifMan);
+	return sifManPs2 ? sifManPs2->GetEeRam() : nullptr;
+}
+
 void CFileIoHandler1000::ExecuteRequest(CMIPS& context)
 {
 	auto moduleData = reinterpret_cast<MODULEDATA*>(m_iopRam + m_moduleDataAddr);
@@ -236,8 +316,39 @@ void CFileIoHandler1000::ExecuteRequest(CMIPS& context)
 		context.m_State.nGPR[CMIPS::A2].nV0 = std::min<uint32>(moduleData->size, BUFFER_SIZE);
 		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->ReadVirtual(context));
 		break;
+	case METHOD_ID_WRITE:
+	{
+		uint32 size = std::min<uint32>(moduleData->size, BUFFER_SIZE);
+		memcpy(moduleData->buffer, GetEeRam() + moduleData->eeBufferAddr, size);
+		context.m_State.nGPR[CMIPS::A0].nV0 = moduleData->handle;
+		context.m_State.nGPR[CMIPS::A1].nV0 = m_bufferAddr;
+		context.m_State.nGPR[CMIPS::A2].nV0 = size;
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->WriteVirtual(context));
+	}
+	break;
 	case METHOD_ID_SEEK:
 		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->SeekVirtual(context));
+		break;
+	case METHOD_ID_REMOVE:
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->RemoveVirtual(context));
+		break;
+	case METHOD_ID_MKDIR:
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->MkdirVirtual(context));
+		break;
+	case METHOD_ID_RMDIR:
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->RmdirVirtual(context));
+		break;
+	case METHOD_ID_DOPEN:
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->DopenVirtual(context));
+		break;
+	case METHOD_ID_DCLOSE:
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->DcloseVirtual(context));
+		break;
+	case METHOD_ID_DREAD:
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->DreadVirtual(context));
+		break;
+	case METHOD_ID_GETSTAT:
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->GetStatVirtual(context));
 		break;
 	default:
 		assert(false);
@@ -250,11 +361,7 @@ void CFileIoHandler1000::FinishRequest(CMIPS& context)
 	int32 result = context.m_State.nGPR[CMIPS::A0].nV0;
 	auto moduleData = reinterpret_cast<MODULEDATA*>(m_iopRam + m_moduleDataAddr);
 
-	uint8* eeRam = nullptr;
-	if(auto sifManPs2 = dynamic_cast<CSifManPs2*>(&m_sifMan))
-	{
-		eeRam = sifManPs2->GetEeRam();
-	}
+	uint8* eeRam = GetEeRam();
 
 	bool done = false;
 	switch(moduleData->method)
@@ -262,10 +369,29 @@ void CFileIoHandler1000::FinishRequest(CMIPS& context)
 	case METHOD_ID_OPEN:
 	case METHOD_ID_SEEK:
 	case METHOD_ID_CLOSE:
+	case METHOD_ID_REMOVE:
+	case METHOD_ID_MKDIR:
+	case METHOD_ID_RMDIR:
+	case METHOD_ID_DOPEN:
+	case METHOD_ID_DCLOSE:
 		done = true;
 		break;
 	case METHOD_ID_READ:
 		std::tie(done, result) = FinishReadRequest(moduleData, eeRam, result);
+		break;
+	case METHOD_ID_WRITE:
+		std::tie(done, result) = FinishWriteRequest(moduleData, result);
+		break;
+	case METHOD_ID_DREAD:
+	case METHOD_ID_GETSTAT:
+		if(result >= 0)
+		{
+			bool isStat = (moduleData->method == METHOD_ID_GETSTAT);
+			uint32 size = isStat ? sizeof(Ioman::STAT) : sizeof(Ioman::DIRENTRY);
+			memcpy(eeRam + moduleData->eeBufferAddr, moduleData->buffer + (isStat ? BUFFER_STAT_OFFSET : 0), size);
+			m_sifMan.NotifyEeRamWrite(moduleData->eeBufferAddr, size);
+		}
+		done = true;
 		break;
 	default:
 		break;
@@ -306,13 +432,15 @@ void CFileIoHandler1000::BuildExportTable()
 
 		//Assemble trampoline
 		{
-			static const int16 stackAlloc = 0x10;
+			//What's called can use the first 16 bytes to keep its parameters
+			static const int16 stackAlloc = 0x20;
+			static const int16 raOffset = 0x10;
 
 			m_trampolineAddr = (reinterpret_cast<uint8*>(exportTable) - m_iopRam) + (assembler.GetProgramSize() * 4);
 			auto execRequestLabel = assembler.CreateLabel();
 
 			assembler.ADDIU(CMIPS::SP, CMIPS::SP, -stackAlloc);
-			assembler.SW(CMIPS::RA, 0x00, CMIPS::SP);
+			assembler.SW(CMIPS::RA, raOffset, CMIPS::SP);
 
 			assembler.MarkLabel(execRequestLabel);
 			assembler.JAL(execRequestAddr);
@@ -324,7 +452,7 @@ void CFileIoHandler1000::BuildExportTable()
 			assembler.BNE(CMIPS::V0, CMIPS::R0, execRequestLabel);
 			assembler.NOP();
 
-			assembler.LW(CMIPS::RA, 0x00, CMIPS::SP);
+			assembler.LW(CMIPS::RA, raOffset, CMIPS::SP);
 			assembler.JR(CMIPS::RA);
 			assembler.ADDIU(CMIPS::SP, CMIPS::SP, stackAlloc);
 		}

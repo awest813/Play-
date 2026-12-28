@@ -172,7 +172,7 @@ void CIopBios::Reset(uint32 ramSize, const Iop::SifManPtr& sifMan)
 		m_usbd = std::make_shared<Iop::CUsbd>(*this, m_ram);
 		RegisterModule(m_usbd);
 	}
-	RegisterModule(std::make_shared<Iop::CIomanX>(*m_ioman));
+	RegisterModule(std::make_shared<Iop::CIomanX>(*m_ioman, m_ram));
 	//RegisterModule(std::make_shared<Iop::CNaplink>(*m_sifMan, *m_ioman));
 	{
 		m_padman = std::make_shared<Iop::CPadMan>();
@@ -579,6 +579,18 @@ void CIopBios::HandleException()
 			break;
 		case SYSCALL_IOMAN_FINISHUSERDEVICECLOSE:
 			m_cpu.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->FinishUserDeviceClose(
+			    m_cpu.m_State.nGPR[CMIPS::A0].nV0, m_cpu.m_State.nGPR[CMIPS::A1].nV0));
+			break;
+		case SYSCALL_IOMAN_FINISHUSERDEVICEDREAD:
+			m_cpu.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->FinishUserDeviceDread(
+			    m_cpu.m_State.nGPR[CMIPS::A0].nV0, m_cpu.m_State.nGPR[CMIPS::A1].nV0));
+			break;
+		case SYSCALL_IOMAN_FINISHUSERDEVICEGETSTAT:
+			m_cpu.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->FinishUserDeviceGetStat(
+			    m_cpu.m_State.nGPR[CMIPS::A0].nV0, m_cpu.m_State.nGPR[CMIPS::A1].nV0));
+			break;
+		case SYSCALL_IOMAN_FINISHADDDRV:
+			m_cpu.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(m_ioman->FinishAddDrv(
 			    m_cpu.m_State.nGPR[CMIPS::A0].nV0, m_cpu.m_State.nGPR[CMIPS::A1].nV0));
 			break;
 		}

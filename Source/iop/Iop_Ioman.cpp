@@ -45,6 +45,7 @@ using namespace Iop;
 #define FUNCTION_ADDDRV "AddDrv"
 #define FUNCTION_DELDRV "DelDrv"
 #define FUNCTION_RENAME "Rename"
+#define FUNCTION_FORMAT "Format"
 #define FUNCTION_MOUNT "Mount"
 #define FUNCTION_UMOUNT "Umount"
 #define FUNCTION_SEEK64 "Seek64"
@@ -52,7 +53,13 @@ using namespace Iop;
 
 /** No such file or directory */
 #define ERROR_ENOENT 2
+/** Invalid file handle */
+#define ERROR_EBADF 9
+#define ERROR_ENOMEM 12
+#define ERROR_EBUSY 16
 #define ERROR_EEXIST 17
+/** What IOMANX says for functions a device doesn't have */
+#define ERROR_EUNSUP 48
 
 //Ref: https://github.com/ps2homebrew/Open-PS2-Loader/blob/master/modules/iopcore/common/cdvdman.h
 #define DEVCTL_CDVD_READCLOCK 0x430C
@@ -132,46 +139,69 @@ CIoman::~CIoman()
 	m_devices.clear();
 }
 
-void CIoman::PrepareThunks()
+void CIoman::PrepareThunk()
 {
-	if(m_openThunkPtr != 0) return;
+	if(m_thunkPtr != 0) return;
 
-	//Each thunk calls a user device function (in A3) and passes the file
-	//handle (in T0) and the function's result to a BIOS syscall, which
-	//releases the handle if the open failed or the file was closed, and
-	//gives the value to return
+	//Calls a user device's function (in T1), then passes a value (in T0, usually
+	//the file handle) and the function's result to a BIOS syscall (its number is in
+	//T2), which gives the result to return
 	static const uint32 thunkSize = 0x40;
-	auto sysmem = m_bios.GetSysmem();
-	m_openThunkPtr = sysmem->AllocateMemory(thunkSize * 2, 0, 0);
-	m_closeThunkPtr = m_openThunkPtr + thunkSize;
+	m_thunkPtr = m_bios.GetSysmem()->AllocateMemory(thunkSize, 0, 0);
 
-	static const int16 stackAlloc = 0x10;
+	//The function can use the first 16 bytes to keep its parameters
+	static const int16 stackAlloc = 0x20;
+	static const int16 raOffset = 0x10;
+	static const int16 finishArgOffset = 0x14;
+	static const int16 finishSyscallOffset = 0x18;
 
-	auto assembleThunk =
-	    [&](uint32 thunkPtr, uint32 finishSyscall) {
-		    CMIPSAssembler assembler(reinterpret_cast<uint32*>(m_ram + thunkPtr));
+	CMIPSAssembler assembler(reinterpret_cast<uint32*>(m_ram + m_thunkPtr));
 
-		    assembler.ADDIU(CMIPS::SP, CMIPS::SP, -stackAlloc);
-		    assembler.SW(CMIPS::RA, 0x00, CMIPS::SP);
-		    assembler.SW(CMIPS::T0, 0x04, CMIPS::SP);
+	assembler.ADDIU(CMIPS::SP, CMIPS::SP, -stackAlloc);
+	assembler.SW(CMIPS::RA, raOffset, CMIPS::SP);
+	assembler.SW(CMIPS::T0, finishArgOffset, CMIPS::SP);
+	assembler.SW(CMIPS::T2, finishSyscallOffset, CMIPS::SP);
 
-		    assembler.JALR(CMIPS::A3);
-		    assembler.NOP();
+	assembler.JALR(CMIPS::T1);
+	assembler.NOP();
 
-		    assembler.LW(CMIPS::A0, 0x04, CMIPS::SP);
-		    assembler.ADDU(CMIPS::A1, CMIPS::V0, CMIPS::R0);
-		    assembler.ADDIU(CMIPS::V0, CMIPS::R0, finishSyscall);
-		    assembler.SYSCALL();
+	assembler.LW(CMIPS::A0, finishArgOffset, CMIPS::SP);
+	assembler.ADDU(CMIPS::A1, CMIPS::V0, CMIPS::R0);
+	assembler.LW(CMIPS::V0, finishSyscallOffset, CMIPS::SP);
+	assembler.SYSCALL();
 
-		    assembler.LW(CMIPS::RA, 0x00, CMIPS::SP);
-		    assembler.JR(CMIPS::RA);
-		    assembler.ADDIU(CMIPS::SP, CMIPS::SP, stackAlloc);
+	assembler.LW(CMIPS::RA, raOffset, CMIPS::SP);
+	assembler.JR(CMIPS::RA);
+	assembler.ADDIU(CMIPS::SP, CMIPS::SP, stackAlloc);
 
-		    assert((assembler.GetProgramSize() * 4) <= thunkSize);
-	    };
+	assert((assembler.GetProgramSize() * 4) <= thunkSize);
+}
 
-	assembleThunk(m_openThunkPtr, CIopBios::SYSCALL_IOMAN_FINISHUSERDEVICEOPEN);
-	assembleThunk(m_closeThunkPtr, CIopBios::SYSCALL_IOMAN_FINISHUSERDEVICECLOSE);
+void CIoman::RunThunk(CMIPS& context, uint32 methodPtr, uint32 finishSyscall, uint32 finishArg)
+{
+	PrepareThunk();
+	context.m_State.nPC = m_thunkPtr;
+	context.m_State.nGPR[CMIPS::T0].nV0 = finishArg;
+	context.m_State.nGPR[CMIPS::T1].nV0 = methodPtr;
+	context.m_State.nGPR[CMIPS::T2].nV0 = finishSyscall;
+}
+
+int32 CIoman::AllocateUserDeviceFile(uint32 devicePtr, uint32 unit, uint32 mode)
+{
+	uint32 descPtr = m_bios.GetSysmem()->AllocateMemory(sizeof(USERDEVICEFILE), 0, 0);
+	if(descPtr == 0)
+	{
+		CLog::GetInstance().Warn(LOG_NAME, "%s: No memory left for a file.\r\n", __FUNCTION__);
+		return -ERROR_ENOMEM;
+	}
+	auto userFile = reinterpret_cast<USERDEVICEFILE*>(m_ram + descPtr);
+	memset(userFile, 0, sizeof(USERDEVICEFILE));
+	userFile->file.devicePtr = devicePtr;
+	userFile->file.unit = unit;
+	userFile->file.mode = mode;
+	int32 handle = AllocateFileHandle();
+	m_files[handle].descPtr = descPtr;
+	return handle;
 }
 
 void CIoman::ReleaseUserDeviceFile(int32 handle)
@@ -202,6 +232,87 @@ int32 CIoman::FinishUserDeviceClose(int32 handle, int32 result)
 	return result;
 }
 
+//Devices describe files as IOMAN or IOMANX do, whichever they're made for, and programs
+//expect what the one they called does: the type and permissions are at different places.
+
+static uint32 ConvertModeToExtended(uint32 mode)
+{
+	uint32 result = 0;
+	if(mode & 0x20) result |= 0x1000; //Directory
+	if(mode & 0x10) result |= 0x2000; //File
+	if(mode & 0x08) result |= 0x4000; //Link
+	//The same permissions for the owner, the group and others
+	result |= (mode & 0x07) * 0111;
+	return result;
+}
+
+static uint32 ConvertModeFromExtended(uint32 mode)
+{
+	uint32 result = 0;
+	switch(mode & 0xF000)
+	{
+	case 0x1000:
+		result |= 0x20;
+		break;
+	case 0x2000:
+		result |= 0x10;
+		break;
+	case 0x4000:
+		result |= 0x08;
+		break;
+	}
+	result |= (mode | (mode >> 3) | (mode >> 6)) & 0x07;
+	return result;
+}
+
+static void ConvertStat(uint8* output, bool outputIsExtended, const uint8* input, bool inputIsExtended)
+{
+	Ioman::STATEX stat = {};
+	memcpy(&stat, input, inputIsExtended ? sizeof(Ioman::STATEX) : sizeof(Ioman::STAT));
+	if(inputIsExtended != outputIsExtended)
+	{
+		stat.mode = outputIsExtended ? ConvertModeToExtended(stat.mode) : ConvertModeFromExtended(stat.mode);
+	}
+	memcpy(output, &stat, outputIsExtended ? sizeof(Ioman::STATEX) : sizeof(Ioman::STAT));
+}
+
+int32 CIoman::FinishUserDeviceDread(int32 handle, int32 result)
+{
+	if((result >= 0) && IsUserDeviceFileHandle(handle))
+	{
+		auto userFile = GetUserDeviceFile(handle);
+		bool inputIsExtended = IsExtendedUserDevice(handle);
+		bool outputIsExtended = (userFile->outputIsExtended != 0);
+		auto input = userFile->buffer;
+		auto output = m_ram + userFile->outputPtr;
+		auto inputName = input + (inputIsExtended ? offsetof(Ioman::DIRENTRYEX, name) : offsetof(Ioman::DIRENTRY, name));
+		auto outputName = output + (outputIsExtended ? offsetof(Ioman::DIRENTRYEX, name) : offsetof(Ioman::DIRENTRY, name));
+		ConvertStat(output, outputIsExtended, input, inputIsExtended);
+		memcpy(outputName, inputName, Ioman::DIRENTRY::NAME_SIZE);
+	}
+	return result;
+}
+
+int32 CIoman::FinishUserDeviceGetStat(int32 handle, int32 result)
+{
+	if((result >= 0) && IsUserDeviceFileHandle(handle))
+	{
+		auto userFile = GetUserDeviceFile(handle);
+		ConvertStat(m_ram + userFile->outputPtr, userFile->outputIsExtended != 0, userFile->buffer, IsExtendedUserDevice(handle));
+	}
+	ReleaseUserDeviceFile(handle);
+	return result;
+}
+
+int32 CIoman::FinishAddDrv(uint32 devicePtr, int32 result)
+{
+	if(result >= 0) return 0;
+
+	CLog::GetInstance().Warn(LOG_NAME, "A device's initialization failed (%d): it's not added.\r\n", result);
+	std::experimental::erase_if(m_userDevices, [&](const auto& devicePair) { return devicePair.second == devicePtr; });
+	return -1;
+}
+
 std::string CIoman::GetId() const
 {
 	return "ioman";
@@ -225,6 +336,9 @@ std::string CIoman::GetFunctionName(unsigned int functionId) const
 		break;
 	case 8:
 		return "seek";
+		break;
+	case 9:
+		return "ioctl";
 		break;
 	case 10:
 		return "remove";
@@ -621,8 +735,8 @@ int32 CIoman::AddDrv(CMIPS& context)
 	auto ops = reinterpret_cast<const Ioman::DEVICEOPS*>(m_ram + device->opsPtr);
 	if(ops->initPtr != 0)
 	{
-		//Its result is AddDrv's
-		InvokeUserDeviceMethod(context, devicePtr, offsetof(Ioman::DEVICEOPS, initPtr), devicePtr);
+		context.m_State.nGPR[CMIPS::A0].nV0 = devicePtr;
+		RunThunk(context, ops->initPtr, CIopBios::SYSCALL_IOMAN_FINISHADDDRV, devicePtr);
 	}
 	return 0;
 }
@@ -701,6 +815,31 @@ int32 CIoman::DevCtlVirtual(CMIPS& context)
 	return DevCtl(deviceName, commandId, input, inputSize, output, outputSize);
 }
 
+//Partitions are directories on the host: new ones are empty, as if formatted. What's in
+//others is kept: it's not worth losing saves because a program misjudged a partition.
+int32 CIoman::Format(const char* fsName, const char* devicePath)
+{
+	CLog::GetInstance().Print(LOG_NAME, FUNCTION_FORMAT "(fsName = '%s', devicePath = '%s');\r\n",
+	                          fsName, devicePath);
+	try
+	{
+		auto pathInfo = SplitPath(devicePath);
+		auto deviceIterator = m_devices.find(pathInfo.deviceName);
+		if(deviceIterator == m_devices.end())
+		{
+			throw std::runtime_error("Device not found.");
+		}
+		//Throws if there's no such partition
+		deviceIterator->second->Mount(pathInfo.devicePath.c_str());
+	}
+	catch(const std::exception& except)
+	{
+		CLog::GetInstance().Warn(LOG_NAME, "%s: Error occurred while trying to format '%s' : %s\r\n", __FUNCTION__, devicePath, except.what());
+		return -1;
+	}
+	return 0;
+}
+
 int32 CIoman::Mount(const char* fsName, const char* devicePath)
 {
 	CLog::GetInstance().Print(LOG_NAME, FUNCTION_MOUNT "(fsName = '%s', devicePath = '%s');\r\n",
@@ -720,8 +859,11 @@ int32 CIoman::Mount(const char* fsName, const char* devicePath)
 		auto mountedDeviceName = std::string(fsName);
 		//Strip any colons we might have in the string
 		mountedDeviceName.erase(std::remove(mountedDeviceName.begin(), mountedDeviceName.end(), ':'), mountedDeviceName.end());
-		assert(m_devices.find(mountedDeviceName) == std::end(m_devices));
-		assert(m_mountedDevices.find(mountedDeviceName) == std::end(m_mountedDevices));
+		if(m_devices.count(mountedDeviceName) != 0)
+		{
+			CLog::GetInstance().Warn(LOG_NAME, "%s: '%s' is already in use.\r\n", __FUNCTION__, mountedDeviceName.c_str());
+			return -ERROR_EBUSY;
+		}
 
 		auto mountedDevice = device->Mount(pathInfo.devicePath.c_str());
 		m_devices[mountedDeviceName] = mountedDevice;
@@ -843,6 +985,21 @@ int32 CIoman::DevCtl(const char* deviceName, uint32 command, const uint32* input
 
 int32 CIoman::PreOpen(uint32 flags, const char* path)
 {
+	{
+		uint32 devicePtr = 0;
+		uint32 unit = 0;
+		if(FindUserDevicePath(path, devicePtr, unit))
+		{
+			int32 handle = AllocateUserDeviceFile(devicePtr, unit, flags);
+			if(handle >= 0)
+			{
+				m_files[handle].path = path;
+				m_files[handle].flags = flags;
+			}
+			return handle;
+		}
+	}
+
 	int32 handle = AllocateFileHandle();
 	try
 	{
@@ -852,30 +1009,14 @@ int32 CIoman::PreOpen(uint32 flags, const char* path)
 
 		auto pathInfo = SplitPath(path);
 		auto deviceIterator = m_devices.find(pathInfo.deviceName);
-		uint32 userDevicePtr = 0;
-		uint32 userDeviceUnit = 0;
-		if(deviceIterator != m_devices.end())
-		{
-			file.stream = deviceIterator->second->GetFile(flags, pathInfo.devicePath.c_str());
-			if(!file.stream)
-			{
-				throw FileNotFoundException();
-			}
-		}
-		else if(FindUserDevice(pathInfo.deviceName, userDevicePtr, userDeviceUnit))
-		{
-			auto sysmem = m_bios.GetSysmem();
-			file.descPtr = sysmem->AllocateMemory(sizeof(Ioman::DEVICEFILE), 0, 0);
-			assert(file.descPtr != 0);
-			auto desc = reinterpret_cast<Ioman::DEVICEFILE*>(m_ram + file.descPtr);
-			desc->devicePtr = userDevicePtr;
-			desc->privateData = 0;
-			desc->unit = userDeviceUnit;
-			desc->mode = flags;
-		}
-		else
+		if(deviceIterator == m_devices.end())
 		{
 			throw std::runtime_error("Unknown device.");
+		}
+		file.stream = deviceIterator->second->GetFile(flags, pathInfo.devicePath.c_str());
+		if(!file.stream)
+		{
+			throw FileNotFoundException();
 		}
 	}
 	catch(const CIoman::FileNotFoundException& except)
@@ -927,7 +1068,78 @@ uint32 CIoman::GetUserDeviceFileDescPtr(int32 fileHandle) const
 	return file.descPtr;
 }
 
-int32 CIoman::OpenVirtual(CMIPS& context)
+CIoman::USERDEVICEFILE* CIoman::GetUserDeviceFile(int32 handle) const
+{
+	return reinterpret_cast<USERDEVICEFILE*>(m_ram + GetUserDeviceFileDescPtr(handle));
+}
+
+bool CIoman::IsExtendedUserDevice(int32 handle) const
+{
+	auto device = reinterpret_cast<const Ioman::DEVICE*>(m_ram + GetUserDeviceFile(handle)->file.devicePtr);
+	return (device->type & Ioman::DEVICE_TYPE_EXTENDED_MASK) == Ioman::DEVICE_TYPE_EXTENDED;
+}
+
+bool CIoman::FindUserDevicePath(const char* path, uint32& devicePtr, uint32& unit) const
+{
+	auto separator = strchr(path, ':');
+	if(!separator) return false;
+	auto deviceName = std::string(path, separator);
+	//Play's own devices go first
+	return (m_devices.count(deviceName) == 0) && FindUserDevice(deviceName, devicePtr, unit);
+}
+
+bool CIoman::IsUserDevicePath(const char* path) const
+{
+	uint32 devicePtr = 0;
+	uint32 unit = 0;
+	return FindUserDevicePath(path, devicePtr, unit);
+}
+
+//Calls a device's function for a file it has open, or that's only made for the call: it goes
+//away with the call if finishSyscall is the one for closing or for 'getstat'
+int32 CIoman::InvokeUserDevice(CMIPS& context, int32 handle, size_t opOffset, uint32 finishSyscall, uint32 arg1, uint32 arg2, uint32 arg3)
+{
+	auto userFile = GetUserDeviceFile(handle);
+	auto device = reinterpret_cast<const Ioman::DEVICE*>(m_ram + userFile->file.devicePtr);
+	bool isExtendedOp = (opOffset >= offsetof(Ioman::DEVICEOPS, renamePtr));
+	uint32 methodPtr = 0;
+	if(!isExtendedOp || IsExtendedUserDevice(handle))
+	{
+		methodPtr = *reinterpret_cast<const uint32*>(m_ram + device->opsPtr + opOffset);
+	}
+	if(methodPtr == 0)
+	{
+		if(finishSyscall != CIopBios::SYSCALL_IOMAN_FINISHUSERDEVICEDREAD)
+		{
+			ReleaseUserDeviceFile(handle);
+		}
+		return -ERROR_EUNSUP;
+	}
+	context.m_State.nGPR[CMIPS::A0].nV0 = GetUserDeviceFileDescPtr(handle);
+	context.m_State.nGPR[CMIPS::A1].nV0 = arg1;
+	context.m_State.nGPR[CMIPS::A2].nV0 = arg2;
+	context.m_State.nGPR[CMIPS::A3].nV0 = arg3;
+	RunThunk(context, methodPtr, finishSyscall, handle);
+	return 0;
+}
+
+//For functions that only have a path (in A0), on a device added by a module
+int32 CIoman::InvokeUserDeviceWithPath(CMIPS& context, size_t opOffset, uint32 arg2, uint32 arg3)
+{
+	uint32 pathPtr = context.m_State.nGPR[CMIPS::A0].nV0;
+	auto path = reinterpret_cast<const char*>(m_ram + pathPtr);
+	uint32 devicePtr = 0;
+	uint32 unit = 0;
+	FRAMEWORK_MAYBE_UNUSED bool found = FindUserDevicePath(path, devicePtr, unit);
+	assert(found);
+	CLog::GetInstance().Print(LOG_NAME, "Calling function %d of the device of '%s'.\r\n", static_cast<int>(opOffset / 4), path);
+	int32 handle = AllocateUserDeviceFile(devicePtr, unit, 0);
+	if(handle < 0) return handle;
+	uint32 devicePathPtr = pathPtr + static_cast<uint32>(strchr(path, ':') - path) + 1;
+	return InvokeUserDevice(context, handle, opOffset, CIopBios::SYSCALL_IOMAN_FINISHUSERDEVICECLOSE, devicePathPtr, arg2, arg3);
+}
+
+int32 CIoman::OpenVirtual(CMIPS& context, uint32 mode)
 {
 	uint32 pathPtr = context.m_State.nGPR[CMIPS::A0].nV0;
 	uint32 flags = context.m_State.nGPR[CMIPS::A1].nV0;
@@ -945,23 +1157,9 @@ int32 CIoman::OpenVirtual(CMIPS& context)
 
 	if(IsUserDeviceFileHandle(handle))
 	{
-		PrepareThunks();
-
-		auto devicePath = strchr(path, ':');
-		assert(devicePath);
-		auto devicePathPos = static_cast<uint32>(devicePath - path);
-		uint32 descPtr = GetUserDeviceFileDescPtr(handle);
-		auto desc = reinterpret_cast<Ioman::DEVICEFILE*>(m_ram + descPtr);
-		auto device = reinterpret_cast<Ioman::DEVICE*>(m_ram + desc->devicePtr);
-		auto ops = reinterpret_cast<Ioman::DEVICEOPS*>(m_ram + device->opsPtr);
-
-		context.m_State.nPC = m_openThunkPtr;
-		context.m_State.nGPR[CMIPS::A0].nV0 = descPtr;
-		context.m_State.nGPR[CMIPS::A1].nV0 = pathPtr + devicePathPos + 1;
-		context.m_State.nGPR[CMIPS::A2].nV0 = flags;
-		context.m_State.nGPR[CMIPS::A3].nV0 = ops->openPtr;
-		context.m_State.nGPR[CMIPS::T0].nV0 = handle;
-		return 0;
+		uint32 devicePathPtr = pathPtr + static_cast<uint32>(strchr(path, ':') - path) + 1;
+		return InvokeUserDevice(context, handle, offsetof(Ioman::DEVICEOPS, openPtr),
+		                        CIopBios::SYSCALL_IOMAN_FINISHUSERDEVICEOPEN, devicePathPtr, flags, mode);
 	}
 
 	return handle;
@@ -973,6 +1171,12 @@ int32 CIoman::CloseVirtual(CMIPS& context)
 
 	CLog::GetInstance().Print(LOG_NAME, "CloseVirtual(handle = %d);\r\n", handle);
 
+	//IOMANX closes both with the same function
+	if(m_directories.count(handle) != 0)
+	{
+		return Dclose(handle);
+	}
+
 	auto fileIterator = m_files.find(handle);
 	if(fileIterator == std::end(m_files))
 	{
@@ -983,19 +1187,11 @@ int32 CIoman::CloseVirtual(CMIPS& context)
 
 	if(IsUserDeviceFileHandle(handle))
 	{
-		//The close thunk frees the handle once the device's close returns
-		PrepareThunks();
-
-		uint32 descPtr = GetUserDeviceFileDescPtr(handle);
-		auto desc = reinterpret_cast<Ioman::DEVICEFILE*>(m_ram + descPtr);
-		auto device = reinterpret_cast<Ioman::DEVICE*>(m_ram + desc->devicePtr);
-		auto ops = reinterpret_cast<Ioman::DEVICEOPS*>(m_ram + device->opsPtr);
-
-		context.m_State.nPC = m_closeThunkPtr;
-		context.m_State.nGPR[CMIPS::A0].nV0 = descPtr;
-		context.m_State.nGPR[CMIPS::A3].nV0 = ops->closePtr;
-		context.m_State.nGPR[CMIPS::T0].nV0 = handle;
-		return 0;
+		//The handle goes away once the device's function returns
+		bool isDirectory = (GetUserDeviceFile(handle)->file.mode == Ioman::DEVICEFILE_MODE_DIR);
+		return InvokeUserDevice(context, handle,
+		                        isDirectory ? offsetof(Ioman::DEVICEOPS, dclosePtr) : offsetof(Ioman::DEVICEOPS, closePtr),
+		                        CIopBios::SYSCALL_IOMAN_FINISHUSERDEVICECLOSE);
 	}
 	else
 	{
@@ -1023,10 +1219,9 @@ int32 CIoman::ReadVirtual(CMIPS& context)
 	{
 		uint32 descPtr = GetUserDeviceFileDescPtr(handle);
 		auto desc = reinterpret_cast<Ioman::DEVICEFILE*>(m_ram + descPtr);
-		InvokeUserDeviceMethod(context, desc->devicePtr,
-		                       offsetof(Ioman::DEVICEOPS, readPtr),
-		                       descPtr, bufferPtr, count);
-		return 0;
+		return InvokeUserDeviceMethod(context, desc->devicePtr,
+		                              offsetof(Ioman::DEVICEOPS, readPtr),
+		                              descPtr, bufferPtr, count);
 	}
 	else
 	{
@@ -1054,10 +1249,9 @@ int32 CIoman::WriteVirtual(CMIPS& context)
 	{
 		uint32 descPtr = GetUserDeviceFileDescPtr(handle);
 		auto desc = reinterpret_cast<Ioman::DEVICEFILE*>(m_ram + descPtr);
-		InvokeUserDeviceMethod(context, desc->devicePtr,
-		                       offsetof(Ioman::DEVICEOPS, writePtr),
-		                       descPtr, bufferPtr, count);
-		return 0;
+		return InvokeUserDeviceMethod(context, desc->devicePtr,
+		                              offsetof(Ioman::DEVICEOPS, writePtr),
+		                              descPtr, bufferPtr, count);
 	}
 	else
 	{
@@ -1086,10 +1280,9 @@ int32 CIoman::SeekVirtual(CMIPS& context)
 	{
 		uint32 descPtr = GetUserDeviceFileDescPtr(handle);
 		auto desc = reinterpret_cast<Ioman::DEVICEFILE*>(m_ram + descPtr);
-		InvokeUserDeviceMethod(context, desc->devicePtr,
-		                       offsetof(Ioman::DEVICEOPS, lseekPtr),
-		                       descPtr, position, whence);
-		return 0;
+		return InvokeUserDeviceMethod(context, desc->devicePtr,
+		                              offsetof(Ioman::DEVICEOPS, lseekPtr),
+		                              descPtr, position, whence);
 	}
 	else
 	{
@@ -1097,14 +1290,174 @@ int32 CIoman::SeekVirtual(CMIPS& context)
 	}
 }
 
-void CIoman::InvokeUserDeviceMethod(CMIPS& context, uint32 devicePtr, size_t opOffset, uint32 arg0, uint32 arg1, uint32 arg2)
+int32 CIoman::IoctlVirtual(CMIPS& context)
+{
+	int32 handle = context.m_State.nGPR[CMIPS::A0].nV0;
+	uint32 command = context.m_State.nGPR[CMIPS::A1].nV0;
+	uint32 dataPtr = context.m_State.nGPR[CMIPS::A2].nV0;
+
+	CLog::GetInstance().Print(LOG_NAME, "IoctlVirtual(handle = %d, command = 0x%08X, dataPtr = 0x%08X);\r\n",
+	                          handle, command, dataPtr);
+
+	if(!IsUserDeviceFileHandle(handle))
+	{
+		CLog::GetInstance().Warn(LOG_NAME, "%s : Command 0x%08X isn't supported on fd %d.\r\n", __FUNCTION__, command, handle);
+		return -1;
+	}
+
+	return InvokeUserDeviceMethod(context, GetUserDeviceFile(handle)->file.devicePtr,
+	                              offsetof(Ioman::DEVICEOPS, ioctlPtr),
+	                              GetUserDeviceFileDescPtr(handle), command, dataPtr);
+}
+
+int32 CIoman::RemoveVirtual(CMIPS& context)
+{
+	auto path = reinterpret_cast<const char*>(m_ram + context.m_State.nGPR[CMIPS::A0].nV0);
+	if(!IsUserDevicePath(path)) return Remove(path);
+	return InvokeUserDeviceWithPath(context, offsetof(Ioman::DEVICEOPS, removePtr));
+}
+
+int32 CIoman::MkdirVirtual(CMIPS& context, uint32 mode)
+{
+	auto path = reinterpret_cast<const char*>(m_ram + context.m_State.nGPR[CMIPS::A0].nV0);
+	if(!IsUserDevicePath(path)) return Mkdir(path);
+	return InvokeUserDeviceWithPath(context, offsetof(Ioman::DEVICEOPS, mkdirPtr), mode);
+}
+
+int32 CIoman::RmdirVirtual(CMIPS& context)
+{
+	auto path = reinterpret_cast<const char*>(m_ram + context.m_State.nGPR[CMIPS::A0].nV0);
+	if(!IsUserDevicePath(path)) return Rmdir(path);
+	return InvokeUserDeviceWithPath(context, offsetof(Ioman::DEVICEOPS, rmdirPtr));
+}
+
+int32 CIoman::DopenVirtual(CMIPS& context)
+{
+	uint32 pathPtr = context.m_State.nGPR[CMIPS::A0].nV0;
+	auto path = reinterpret_cast<const char*>(m_ram + pathPtr);
+	if(!IsUserDevicePath(path)) return Dopen(path);
+
+	CLog::GetInstance().Print(LOG_NAME, "DopenVirtual(path = '%s');\r\n", path);
+	int32 handle = PreOpen(Ioman::DEVICEFILE_MODE_DIR, path);
+	if(handle < 0) return handle;
+	uint32 devicePathPtr = pathPtr + static_cast<uint32>(strchr(path, ':') - path) + 1;
+	return InvokeUserDevice(context, handle, offsetof(Ioman::DEVICEOPS, dopenPtr),
+	                        CIopBios::SYSCALL_IOMAN_FINISHUSERDEVICEOPEN, devicePathPtr);
+}
+
+int32 CIoman::DcloseVirtual(CMIPS& context)
+{
+	int32 handle = context.m_State.nGPR[CMIPS::A0].nV0;
+	return IsUserDeviceFileHandle(handle) ? CloseVirtual(context) : Dclose(handle);
+}
+
+int32 CIoman::DreadVirtual(CMIPS& context, bool extended)
+{
+	int32 handle = context.m_State.nGPR[CMIPS::A0].nV0;
+	uint32 entryPtr = context.m_State.nGPR[CMIPS::A1].nV0;
+	if(IsUserDeviceFileHandle(handle))
+	{
+		CLog::GetInstance().Print(LOG_NAME, "DreadVirtual(handle = %d, entry = ptr);\r\n", handle);
+		auto userFile = GetUserDeviceFile(handle);
+		if(userFile->file.mode != Ioman::DEVICEFILE_MODE_DIR) return -ERROR_EBADF;
+		userFile->outputPtr = entryPtr;
+		userFile->outputIsExtended = extended;
+		memset(userFile->buffer, 0, sizeof(userFile->buffer));
+		return InvokeUserDevice(context, handle, offsetof(Ioman::DEVICEOPS, dreadPtr),
+		                        CIopBios::SYSCALL_IOMAN_FINISHUSERDEVICEDREAD,
+		                        GetUserDeviceFileDescPtr(handle) + offsetof(USERDEVICEFILE, buffer));
+	}
+
+	if(!extended)
+	{
+		return Dread(handle, reinterpret_cast<Ioman::DIRENTRY*>(m_ram + entryPtr));
+	}
+	Ioman::DIRENTRY entry = {};
+	int32 result = Dread(handle, &entry);
+	if(result > 0)
+	{
+		//Play's own files have the type where IOMAN and IOMANX look for it
+		Ioman::DIRENTRYEX entryEx = {};
+		static_cast<Ioman::STAT&>(entryEx.stat) = entry.stat;
+		memcpy(entryEx.name, entry.name, sizeof(entryEx.name));
+		memcpy(m_ram + entryPtr, &entryEx, sizeof(entryEx));
+	}
+	return result;
+}
+
+int32 CIoman::GetStatVirtual(CMIPS& context, bool extended)
+{
+	uint32 pathPtr = context.m_State.nGPR[CMIPS::A0].nV0;
+	uint32 statPtr = context.m_State.nGPR[CMIPS::A1].nV0;
+	auto path = reinterpret_cast<const char*>(m_ram + pathPtr);
+	uint32 devicePtr = 0;
+	uint32 unit = 0;
+	if(FindUserDevicePath(path, devicePtr, unit))
+	{
+		CLog::GetInstance().Print(LOG_NAME, "GetStatVirtual(path = '%s', stat = ptr);\r\n", path);
+		int32 handle = AllocateUserDeviceFile(devicePtr, unit, 0);
+		if(handle < 0) return handle;
+		auto userFile = GetUserDeviceFile(handle);
+		userFile->outputPtr = statPtr;
+		userFile->outputIsExtended = extended;
+		uint32 devicePathPtr = pathPtr + static_cast<uint32>(strchr(path, ':') - path) + 1;
+		return InvokeUserDevice(context, handle, offsetof(Ioman::DEVICEOPS, getstatPtr),
+		                        CIopBios::SYSCALL_IOMAN_FINISHUSERDEVICEGETSTAT,
+		                        devicePathPtr, GetUserDeviceFileDescPtr(handle) + offsetof(USERDEVICEFILE, buffer));
+	}
+
+	if(!extended)
+	{
+		return GetStat(path, reinterpret_cast<Ioman::STAT*>(m_ram + statPtr));
+	}
+	Ioman::STATEX stat = {};
+	int32 result = GetStat(path, &stat);
+	if(result >= 0)
+	{
+		memcpy(m_ram + statPtr, &stat, sizeof(stat));
+	}
+	return result;
+}
+
+int32 CIoman::ChStatVirtual(CMIPS& context, bool extended)
+{
+	auto path = reinterpret_cast<const char*>(m_ram + context.m_State.nGPR[CMIPS::A0].nV0);
+	if(IsUserDevicePath(path))
+	{
+		return InvokeUserDeviceWithPath(context, offsetof(Ioman::DEVICEOPS, chstatPtr),
+		                                context.m_State.nGPR[CMIPS::A1].nV0, context.m_State.nGPR[CMIPS::A2].nV0);
+	}
+	//Changes nothing on Play's own devices
+	return GetStatVirtual(context, extended);
+}
+
+int32 CIoman::RenameVirtual(CMIPS& context)
+{
+	uint32 dstPathPtr = context.m_State.nGPR[CMIPS::A1].nV0;
+	auto srcPath = reinterpret_cast<const char*>(m_ram + context.m_State.nGPR[CMIPS::A0].nV0);
+	auto dstPath = reinterpret_cast<const char*>(m_ram + dstPathPtr);
+	if(!IsUserDevicePath(srcPath)) return Rename(srcPath, dstPath);
+
+	//The device's name can be left out
+	auto separator = strchr(dstPath, ':');
+	uint32 dstDevicePathPtr = separator ? (dstPathPtr + static_cast<uint32>(separator - dstPath) + 1) : dstPathPtr;
+	return InvokeUserDeviceWithPath(context, offsetof(Ioman::DEVICEOPS, renamePtr), dstDevicePathPtr);
+}
+
+int32 CIoman::InvokeUserDeviceMethod(CMIPS& context, uint32 devicePtr, size_t opOffset, uint32 arg0, uint32 arg1, uint32 arg2)
 {
 	auto device = reinterpret_cast<Ioman::DEVICE*>(m_ram + devicePtr);
 	auto opAddr = *reinterpret_cast<uint32*>(m_ram + device->opsPtr + opOffset);
+	if(opAddr == 0)
+	{
+		CLog::GetInstance().Warn(LOG_NAME, "Device doesn't have function %d.\r\n", static_cast<int>(opOffset / 4));
+		return -ERROR_EUNSUP;
+	}
 	context.m_State.nGPR[CMIPS::A0].nV0 = arg0;
 	context.m_State.nGPR[CMIPS::A1].nV0 = arg1;
 	context.m_State.nGPR[CMIPS::A2].nV0 = arg2;
 	context.m_State.nPC = opAddr;
+	return 0;
 }
 
 int32 CIoman::AllocateFileHandle()
@@ -1167,41 +1520,32 @@ void CIoman::Invoke(CMIPS& context, unsigned int functionId)
 	case 8:
 		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(SeekVirtual(context));
 		break;
+	case 9:
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(IoctlVirtual(context));
+		break;
 	case 10:
-		context.m_State.nGPR[CMIPS::V0].nD0 = Remove(
-		    reinterpret_cast<const char*>(&m_ram[context.m_State.nGPR[CMIPS::A0].nV0]));
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(RemoveVirtual(context));
 		break;
 	case 11:
-		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(Mkdir(
-		    reinterpret_cast<char*>(&m_ram[context.m_State.nGPR[CMIPS::A0].nV[0]])));
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(MkdirVirtual(context));
 		break;
 	case 12:
-		context.m_State.nGPR[CMIPS::V0].nD0 = Rmdir(
-		    reinterpret_cast<const char*>(&m_ram[context.m_State.nGPR[CMIPS::A0].nV0]));
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(RmdirVirtual(context));
 		break;
 	case 13:
-		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(Dopen(
-		    reinterpret_cast<char*>(&m_ram[context.m_State.nGPR[CMIPS::A0].nV[0]])));
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(DopenVirtual(context));
 		break;
 	case 14:
-		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(Dclose(
-		    context.m_State.nGPR[CMIPS::A0].nV0));
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(DcloseVirtual(context));
 		break;
 	case 15:
-		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(Dread(
-		    context.m_State.nGPR[CMIPS::A0].nV0,
-		    reinterpret_cast<Ioman::DIRENTRY*>(&m_ram[context.m_State.nGPR[CMIPS::A1].nV[0]])));
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(DreadVirtual(context));
 		break;
 	case 16:
-		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(GetStat(
-		    reinterpret_cast<char*>(&m_ram[context.m_State.nGPR[CMIPS::A0].nV[0]]),
-		    reinterpret_cast<Ioman::STAT*>(&m_ram[context.m_State.nGPR[CMIPS::A1].nV[0]])));
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(GetStatVirtual(context));
 		break;
 	case 17:
-		context.m_State.nGPR[CMIPS::V0].nD0 = ChStat(
-		    reinterpret_cast<const char*>(&m_ram[context.m_State.nGPR[CMIPS::A0].nV[0]]),
-		    reinterpret_cast<Ioman::STAT*>(&m_ram[context.m_State.nGPR[CMIPS::A1].nV[0]]),
-		    context.m_State.nGPR[CMIPS::A2].nV[0]);
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(ChStatVirtual(context));
 		break;
 	case 20:
 		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(AddDrv(context));
@@ -1211,9 +1555,7 @@ void CIoman::Invoke(CMIPS& context, unsigned int functionId)
 		    context.m_State.nGPR[CMIPS::A0].nV0));
 		break;
 	case 25:
-		context.m_State.nGPR[CMIPS::V0].nD0 = Rename(
-		    reinterpret_cast<const char*>(&m_ram[context.m_State.nGPR[CMIPS::A0].nV[0]]),
-		    reinterpret_cast<const char*>(&m_ram[context.m_State.nGPR[CMIPS::A1].nV[0]]));
+		context.m_State.nGPR[CMIPS::V0].nD0 = static_cast<int32>(RenameVirtual(context));
 		break;
 	case 31:
 		context.m_State.nGPR[CMIPS::V0].nD0 = DevCtlVirtual(context);
@@ -1236,10 +1578,9 @@ void CIoman::LoadState(Framework::CZipArchiveReader& archive)
 	LoadMountedDevicesState(archive);
 	LoadFilesState(archive);
 	LoadUserDevicesState(archive);
-	//The thunks belong to the memory that was just replaced: make new ones
+	//The thunk belongs to the memory that was just replaced: make a new one
 	//when needed
-	m_openThunkPtr = 0;
-	m_closeThunkPtr = 0;
+	m_thunkPtr = 0;
 }
 
 void CIoman::SaveFilesState(Framework::CZipArchiveWriter& archive) const
@@ -1258,7 +1599,7 @@ void CIoman::SaveFilesState(Framework::CZipArchiveWriter& archive) const
 		fileStateNode->InsertAttribute(Framework::Xml::CreateAttributeIntValue(STATE_FILES_FILENODE_IDATTRIBUTE, filePair.first));
 		fileStateNode->InsertAttribute(Framework::Xml::CreateAttributeIntValue(STATE_FILES_FILENODE_FLAGSATTRIBUTE, file.flags));
 		fileStateNode->InsertAttribute(Framework::Xml::CreateAttributeIntValue(STATE_FILES_FILENODE_DESCPTRATTRIBUTE, file.descPtr));
-		fileStateNode->InsertAttribute(Framework::Xml::CreateAttributeInt64Value(STATE_FILES_FILENODE_POSITIONATTRIBUTE, file.stream->Tell()));
+		fileStateNode->InsertAttribute(Framework::Xml::CreateAttributeInt64Value(STATE_FILES_FILENODE_POSITIONATTRIBUTE, file.stream ? file.stream->Tell() : 0));
 		fileStateNode->InsertAttribute(Framework::Xml::CreateAttributeStringValue(STATE_FILES_FILENODE_PATHATTRIBUTE, file.path.c_str()));
 		filesStateNode->InsertNode(std::move(fileStateNode));
 	}
@@ -1325,8 +1666,11 @@ void CIoman::LoadFilesState(Framework::CZipArchiveReader& archive)
 		fileInfo.flags = flags;
 		fileInfo.path = path;
 		fileInfo.descPtr = descPtr;
-		fileInfo.stream = (descPtr == 0) ? OpenInternal(flags, path.c_str()) : nullptr;
-		fileInfo.stream->Seek(position, Framework::STREAM_SEEK_SET);
+		if(descPtr == 0)
+		{
+			fileInfo.stream = OpenInternal(flags, path.c_str());
+			fileInfo.stream->Seek(position, Framework::STREAM_SEEK_SET);
+		}
 		m_files[id] = std::move(fileInfo);
 
 		maxFileId = std::max(maxFileId, id);
