@@ -181,3 +181,92 @@ TEST_CASE("Quad stores to pages with code, and to registers")
 		CHECK(ee.m_State.nCOP2[2].nV[0] == value);
 	}
 }
+
+TEST_CASE("Unaligned loads and stores")
+{
+	//Each access is made by a pair of instructions, with t1 as the address
+	const auto access =
+	    [](uint32 op, uint32 reg, uint32 offset) { return (op << 26) | (CMIPS::T1 << 21) | (reg << 16) | offset; };
+	const uint32 OP_LDL = 0x1A, OP_LDR = 0x1B, OP_LWL = 0x22, OP_LWR = 0x26;
+	const uint32 OP_SWL = 0x2A, OP_SDL = 0x2C, OP_SDR = 0x2D, OP_SWR = 0x2E;
+
+	CSmcFixture fixture;
+	auto& ee = fixture.Ee();
+	auto ram = fixture.m_vm.m_ee->m_ram;
+	const auto run =
+	    [&](uint32 address, uint32 op1, uint32 op2) {
+		    ee.m_State.nGPR[CMIPS::T1].nV[0] = address;
+		    fixture.WriteCode(WRITER_ADDRESS, {op1, op2, OP_LOOP, OP_NOP});
+		    fixture.ResetExecutor();
+		    fixture.Run(WRITER_ADDRESS);
+	    };
+
+	SUBCASE("Memory, up to and across the end of a page")
+	{
+		const uint32 pageEnd = 0x301000;
+		for(uint32 address = pageEnd - 0x10; address <= pageEnd; address++)
+		{
+			CAPTURE(address);
+			for(uint32 i = 0; i < 0x40; i++)
+			{
+				ram[pageEnd - 0x20 + i] = static_cast<uint8>(0xE1 + (i * 7));
+			}
+			const std::vector<uint8> before(ram + pageEnd - 0x20, ram + pageEnd + 0x20);
+
+			uint64 expected64 = 0;
+			int32 expected32 = 0;
+			memcpy(&expected64, ram + address, 8);
+			memcpy(&expected32, ram + address, 4);
+
+			run(address, access(OP_LWL, CMIPS::T0, 3), access(OP_LWR, CMIPS::T0, 0));
+			CHECK(ee.m_State.nGPR[CMIPS::T0].nD0 == expected32);
+
+			run(address, access(OP_LDL, CMIPS::T0, 7), access(OP_LDR, CMIPS::T0, 0));
+			CHECK(static_cast<uint64>(ee.m_State.nGPR[CMIPS::T0].nD0) == expected64);
+
+			//Only the bytes of the value change
+			const uint64 value = 0x8182838485868788ULL;
+			ee.m_State.nGPR[CMIPS::T0].nD0 = value;
+			auto after = before;
+			memcpy(after.data() + address - (pageEnd - 0x20), &value, 4);
+			run(address, access(OP_SWL, CMIPS::T0, 3), access(OP_SWR, CMIPS::T0, 0));
+			CHECK(memcmp(ram + pageEnd - 0x20, after.data(), after.size()) == 0);
+
+			memcpy(after.data() + address - (pageEnd - 0x20), &value, 8);
+			run(address, access(OP_SDL, CMIPS::T0, 7), access(OP_SDR, CMIPS::T0, 0));
+			CHECK(memcmp(ram + pageEnd - 0x20, after.data(), after.size()) == 0);
+		}
+	}
+
+	SUBCASE("Compiled code is dropped")
+	{
+		const uint32 storeOps[][2] = {
+		    {access(OP_SWL, CMIPS::T0, 3), access(OP_SWR, CMIPS::T0, 0)},
+		    {access(OP_SDL, CMIPS::T0, 7), access(OP_SDR, CMIPS::T0, 0)},
+		};
+		uint16 value = 1;
+		for(const auto& ops : storeOps)
+		{
+			fixture.WriteCode(WRITER_ADDRESS, {ops[0], ops[1], OP_LOOP, OP_NOP});
+			fixture.WriteCode(TARGET_ADDRESS, {LoadV0(value), OP_LOOP, OP_NOP});
+			fixture.ResetExecutor();
+			CHECK(fixture.RunTarget() == value);
+			value++;
+
+			ee.m_State.nGPR[CMIPS::T0].nD0 = (static_cast<uint64>(OP_LOOP) << 32) | LoadV0(value);
+			ee.m_State.nGPR[CMIPS::T1].nV[0] = TARGET_ADDRESS;
+			fixture.Run(WRITER_ADDRESS);
+			CHECK(fixture.RunTarget() == value);
+			value++;
+		}
+	}
+
+	SUBCASE("Registers")
+	{
+		const uint32 T0_COMP_ADDRESS = 0x10000020;
+		ee.m_State.nGPR[CMIPS::T0].nD0 = 0x1234;
+		run(T0_COMP_ADDRESS, access(OP_SWL, CMIPS::T0, 3), access(OP_SWR, CMIPS::T0, 0));
+		run(T0_COMP_ADDRESS, access(OP_LWL, CMIPS::T2, 3), access(OP_LWR, CMIPS::T2, 0));
+		CHECK(ee.m_State.nGPR[CMIPS::T2].nD0 == 0x1234);
+	}
+}

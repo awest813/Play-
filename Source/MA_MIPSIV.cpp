@@ -115,12 +115,58 @@ static const uint64 g_LDMaskLeft[8] =
 };
 // clang-format on
 
+//Unaligned accesses are common (packed structures, copies), and going through
+//the memory map for each one is slow. As with other loads and stores, pages of
+//plain memory are used directly.
+static uint8* GetPageMemory(void** pageLookup, uint32 address)
+{
+	if(!pageLookup) return nullptr;
+	auto page = reinterpret_cast<uint8*>(pageLookup[address / MIPS_PAGE_SIZE]);
+	return page ? page + (address % MIPS_PAGE_SIZE) : nullptr;
+}
+
+static uint32 LoadWord(CMIPS* context, uint32 address)
+{
+	auto memory = GetPageMemory(context->m_pageLookup, address);
+	return memory ? *reinterpret_cast<uint32*>(memory) : MemoryUtils_GetWordProxy(context, address);
+}
+
+static uint64 LoadDouble(CMIPS* context, uint32 address)
+{
+	auto memory = GetPageMemory(context->m_pageLookup, address);
+	return memory ? *reinterpret_cast<uint64*>(memory) : MemoryUtils_GetDoubleProxy(context, address);
+}
+
+static void StoreWord(CMIPS* context, uint32 value, uint32 address)
+{
+	if(auto memory = GetPageMemory(context->m_pageWriteLookup, address))
+	{
+		*reinterpret_cast<uint32*>(memory) = value;
+	}
+	else
+	{
+		MemoryUtils_SetWordProxy(context, value, address);
+	}
+}
+
+static void StoreDouble(CMIPS* context, uint64 value, uint32 address)
+{
+	if(auto memory = GetPageMemory(context->m_pageWriteLookup, address))
+	{
+		*reinterpret_cast<uint64*>(memory) = value;
+	}
+	else
+	{
+		MemoryUtils_SetDoubleProxy(context, value, address);
+	}
+}
+
 extern "C" uint32 LWL_Proxy(uint32 address, uint32 rt, CMIPS* context)
 {
 	uint32 alignedAddress = address & ~0x03;
 	uint32 byteOffset = address & 0x03;
 	uint32 accessType = 3 - byteOffset;
-	uint32 memory = MemoryUtils_GetWordProxy(context, alignedAddress);
+	uint32 memory = LoadWord(context, alignedAddress);
 	memory <<= accessType * 8;
 	rt &= g_LWMaskRight[byteOffset];
 	rt |= memory;
@@ -132,7 +178,7 @@ extern "C" uint32 LWR_Proxy(uint32 address, uint32 rt, CMIPS* context)
 	uint32 alignedAddress = address & ~0x03;
 	uint32 byteOffset = address & 0x03;
 	uint32 accessType = 3 - byteOffset;
-	uint32 memory = MemoryUtils_GetWordProxy(context, alignedAddress);
+	uint32 memory = LoadWord(context, alignedAddress);
 	memory >>= byteOffset * 8;
 	rt &= g_LWMaskLeft[accessType];
 	rt |= memory;
@@ -157,7 +203,7 @@ extern "C" uint64 LDL_Proxy(uint32 address, uint64 rt, CMIPS* context)
 	uint32 alignedAddress = address & ~0x07;
 	uint32 byteOffset = address & 0x07;
 	uint32 accessType = 7 - byteOffset;
-	uint64 memory = MemoryUtils_GetDoubleProxy(context, alignedAddress);
+	uint64 memory = LoadDouble(context, alignedAddress);
 	memory <<= accessType * 8;
 	rt &= g_LDMaskRight[byteOffset];
 	rt |= memory;
@@ -169,7 +215,7 @@ extern "C" uint64 LDR_Proxy(uint32 address, uint64 rt, CMIPS* context)
 	uint32 alignedAddress = address & ~0x07;
 	uint32 byteOffset = address & 0x07;
 	uint32 accessType = 7 - byteOffset;
-	uint64 memory = MemoryUtils_GetDoubleProxy(context, alignedAddress);
+	uint64 memory = LoadDouble(context, alignedAddress);
 	memory >>= byteOffset * 8;
 	rt &= g_LDMaskLeft[accessType];
 	rt |= memory;
@@ -182,10 +228,10 @@ extern "C" void SWL_Proxy(uint32 address, uint32 rt, CMIPS* context)
 	uint32 byteOffset = address & 0x03;
 	uint32 accessType = 3 - byteOffset;
 	rt >>= accessType * 8;
-	uint32 memory = MemoryUtils_GetWordProxy(context, alignedAddress);
+	uint32 memory = LoadWord(context, alignedAddress);
 	memory &= g_LWMaskLeft[byteOffset];
 	memory |= rt;
-	MemoryUtils_SetWordProxy(context, memory, alignedAddress);
+	StoreWord(context, memory, alignedAddress);
 }
 
 extern "C" void SWR_Proxy(uint32 address, uint32 rt, CMIPS* context)
@@ -194,10 +240,10 @@ extern "C" void SWR_Proxy(uint32 address, uint32 rt, CMIPS* context)
 	uint32 byteOffset = address & 0x03;
 	uint32 accessType = 3 - byteOffset;
 	rt <<= byteOffset * 8;
-	uint32 memory = MemoryUtils_GetWordProxy(context, alignedAddress);
+	uint32 memory = LoadWord(context, alignedAddress);
 	memory &= g_LWMaskRight[accessType];
 	memory |= rt;
-	MemoryUtils_SetWordProxy(context, memory, alignedAddress);
+	StoreWord(context, memory, alignedAddress);
 }
 
 extern "C" void SDL_Proxy(uint32 address, uint64 rt, CMIPS* context)
@@ -206,10 +252,10 @@ extern "C" void SDL_Proxy(uint32 address, uint64 rt, CMIPS* context)
 	uint32 byteOffset = address & 0x07;
 	uint32 accessType = 7 - byteOffset;
 	rt >>= accessType * 8;
-	uint64 memory = MemoryUtils_GetDoubleProxy(context, alignedAddress);
+	uint64 memory = LoadDouble(context, alignedAddress);
 	memory &= g_LDMaskLeft[byteOffset];
 	memory |= rt;
-	MemoryUtils_SetDoubleProxy(context, memory, alignedAddress);
+	StoreDouble(context, memory, alignedAddress);
 }
 
 extern "C" void SDR_Proxy(uint32 address, uint64 rt, CMIPS* context)
@@ -218,10 +264,10 @@ extern "C" void SDR_Proxy(uint32 address, uint64 rt, CMIPS* context)
 	uint32 byteOffset = address & 0x07;
 	uint32 accessType = 7 - byteOffset;
 	rt <<= byteOffset * 8;
-	uint64 memory = MemoryUtils_GetDoubleProxy(context, alignedAddress);
+	uint64 memory = LoadDouble(context, alignedAddress);
 	memory &= g_LDMaskRight[accessType];
 	memory |= rt;
-	MemoryUtils_SetDoubleProxy(context, memory, alignedAddress);
+	StoreDouble(context, memory, alignedAddress);
 }
 
 CMA_MIPSIV::CMA_MIPSIV(MIPS_REGSIZE nRegSize)
