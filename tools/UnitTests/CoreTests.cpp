@@ -108,12 +108,14 @@ TEST_CASE("CCore creates handlers with the usual rounding")
 	CHECK(audioRounding == FE_TONEAREST);
 	CHECK(threadRounding == FE_TONEAREST);
 
+	//WebAssembly can't round any other way, and stays at the nearest
 	std::fesetround(FE_TOWARDZERO);
+	int previousRounding = std::fegetround();
 	{
 		FpUtils::CDefaultEnvironment defaultEnvironment;
 		CHECK(std::fegetround() == FE_TONEAREST);
 	}
-	CHECK(std::fegetround() == FE_TOWARDZERO);
+	CHECK(std::fegetround() == previousRounding);
 	std::fesetround(FE_TONEAREST);
 }
 
