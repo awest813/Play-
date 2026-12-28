@@ -24,7 +24,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL "${CMAKE_SOURCE_DIR}")
 	elseif(EMSCRIPTEN)
 		message("-- Generating for JavaScript -- ")
 		set(TARGET_PLATFORM_JS TRUE)
-		set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fexceptions")
+		set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fwasm-exceptions")
 		set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -pthread")
 		# For every thread. The default is 64 KB, and going past it silently
 		# overwrites other memory.
