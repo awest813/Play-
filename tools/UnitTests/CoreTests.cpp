@@ -1,11 +1,13 @@
 //Play::CCore, the core's public API (overhaul plan step 1.1).
 #include <atomic>
+#include <cfenv>
 #include <chrono>
 #include <condition_variable>
 #include <future>
 #include <mutex>
 #include <thread>
 #include "MemStream.h"
+#include "FpUtils.h"
 #include "StdStreamUtils.h"
 #include "core/Core.h"
 #include "core/Settings.h"
@@ -81,6 +83,38 @@ namespace
 		Play::CCore::Event::Connection m_frameConnection;
 		Play::CCore::Event::Connection m_exitConnection;
 	};
+}
+
+//The emulation thread rounds like the PS2, and threads inherit that on Linux: GPU
+//drivers and sound libraries must not
+TEST_CASE("CCore creates handlers with the usual rounding")
+{
+	std::atomic<int> videoRounding = -1;
+	std::atomic<int> audioRounding = -1;
+	std::atomic<int> threadRounding = -1;
+	{
+		Play::CCore core;
+		core.SetVideoHandler([&]() {
+			videoRounding = std::fegetround();
+			std::thread([&]() { threadRounding = std::fegetround(); }).join();
+			return CGSH_Null::GetFactoryFunction()();
+		});
+		core.SetAudioHandler([&]() {
+			audioRounding = std::fegetround();
+			return new CNullSoundHandler();
+		});
+	}
+	CHECK(videoRounding == FE_TONEAREST);
+	CHECK(audioRounding == FE_TONEAREST);
+	CHECK(threadRounding == FE_TONEAREST);
+
+	std::fesetround(FE_TOWARDZERO);
+	{
+		FpUtils::CDefaultEnvironment defaultEnvironment;
+		CHECK(std::fegetround() == FE_TONEAREST);
+	}
+	CHECK(std::fegetround() == FE_TOWARDZERO);
+	std::fesetround(FE_TONEAREST);
 }
 
 TEST_CASE("CCore reports boot failures")

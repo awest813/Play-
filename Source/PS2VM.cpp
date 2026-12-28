@@ -800,6 +800,8 @@ void CPS2VM::DestroyImpl()
 
 void CPS2VM::CreateGsHandlerImpl(const CGSHandler::FactoryFunction& factoryFunction)
 {
+	//For the GS thread and those that GPU drivers start
+	FpUtils::CDefaultEnvironment defaultEnvironment;
 	auto gs = m_ee->m_gs;
 	m_ee->m_gs = factoryFunction();
 	m_ee->m_gs->SetIntc(&m_ee->m_intc);
@@ -825,6 +827,7 @@ void CPS2VM::DestroyGsHandlerImpl()
 
 void CPS2VM::CreatePadHandlerImpl(const CPadHandler::FactoryFunction& factoryFunction)
 {
+	FpUtils::CDefaultEnvironment defaultEnvironment;
 	m_pad = factoryFunction();
 	RegisterModulesInPadHandler();
 }
@@ -838,6 +841,7 @@ void CPS2VM::DestroyPadHandlerImpl()
 
 void CPS2VM::CreateSoundHandlerImpl(const CSoundHandler::FactoryFunction& factoryFunction)
 {
+	FpUtils::CDefaultEnvironment defaultEnvironment;
 	m_soundHandler = factoryFunction();
 	ReloadSpuBlockCountImpl();
 }

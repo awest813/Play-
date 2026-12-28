@@ -15,6 +15,9 @@ namespace GsMipmap
 		MAX_LEVELS = 6,
 	};
 
+	//In texels: more than what GPUs lose, less than the 1/16 of a texel that UV has
+	static constexpr float NEAREST_SAMPLING_BIAS = 1.f / 128.f;
+
 	struct SAMPLING
 	{
 		bool linear = false;

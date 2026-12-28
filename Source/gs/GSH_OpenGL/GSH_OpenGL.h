@@ -112,7 +112,10 @@ private:
 
 		//16 bit frame buffers only
 		unsigned int hasDithering : 1;
-		unsigned int ditherWrapsColor : 1;
+		unsigned int wrapsColor : 1;
+		//For blending with what's in the frame buffer
+		unsigned int frameHas5BitColor : 1;
+		unsigned int frameHasAlpha : 1;
 
 		bool isIndexedTextureSource() const
 		{
@@ -372,7 +375,7 @@ private:
 	std::string GenerateTexelFunctions(const SHADERCAPS&);
 	std::string GenerateTexelSection(const SHADERCAPS&);
 	std::string GenerateAlphaTestSection(ALPHA_TEST_METHOD, ALPHA_TEST_FAIL_METHOD);
-	std::string GenerateAlphaBlendSection(ALPHABLEND_ABD, ALPHABLEND_ABD, ALPHABLEND_C, ALPHABLEND_ABD);
+	std::string GenerateAlphaBlendSection(const SHADERCAPS&);
 
 	struct PRESENT_PROGRAM
 	{
@@ -422,10 +425,11 @@ private:
 	static bool NeedsTexelReads(const GsMipmap::SAMPLING&, const CLAMP&);
 	void FillShaderCapsFromTexture(SHADERCAPS&, const uint64&, const uint64&, const uint64&, const uint64&, const uint64&);
 	void FillShaderCapsFromTest(SHADERCAPS&, const uint64&);
-	void FillShaderCapsFromAlpha(SHADERCAPS&, bool, const uint64&);
+	void FillShaderCapsFromAlpha(SHADERCAPS&, bool, const uint64&, const uint64&, const uint64&);
 	void FillShaderCapsFromDithering(SHADERCAPS&, bool, const uint64&, const uint64&, const uint64&) const;
 
 	void SetupTexture(uint64, uint64, uint64, uint64, uint64, uint64, uint64);
+	void SetupNearestSamplingBias(const TEX0&, float, float);
 	void SetupTexelReads(const TEX0&, const TEX1&, const TEXTURE_INFO&, uint32, const MIPTBP1&, const MIPTBP2&);
 	static uint32 GetFramebufferBitDepth(uint32);
 	static TEXTUREFORMAT_INFO GetTextureFormatInfo(uint32);

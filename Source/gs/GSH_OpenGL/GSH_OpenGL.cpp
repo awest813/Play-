@@ -626,7 +626,7 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 	auto shaderCaps = make_convertible<SHADERCAPS>(0);
 	FillShaderCapsFromTexture(shaderCaps, primReg, tex0Reg, tex1Reg, texAReg, clampReg);
 	FillShaderCapsFromTest(shaderCaps, testReg);
-	FillShaderCapsFromAlpha(shaderCaps, prim.nAlpha != 0, alphaReg);
+	FillShaderCapsFromAlpha(shaderCaps, prim.nAlpha != 0, frameReg, alphaReg, colClampReg);
 	FillShaderCapsFromDithering(shaderCaps, prim.nAlpha != 0, frameReg, dtheReg, colClampReg);
 
 	if(prim.nFog)
@@ -1340,7 +1340,7 @@ void CGSH_OpenGL::FillShaderCapsFromTest(SHADERCAPS& shaderCaps, const uint64& t
 	shaderCaps.destAlphaTestRef = test.nDestAlphaMode;
 }
 
-void CGSH_OpenGL::FillShaderCapsFromAlpha(SHADERCAPS& shaderCaps, bool alphaEnabled, const uint64& alphaReg)
+void CGSH_OpenGL::FillShaderCapsFromAlpha(SHADERCAPS& shaderCaps, bool alphaEnabled, const uint64& frameReg, const uint64& alphaReg, const uint64& colClampReg)
 {
 	if(!alphaEnabled) return;
 
@@ -1353,6 +1353,11 @@ void CGSH_OpenGL::FillShaderCapsFromAlpha(SHADERCAPS& shaderCaps, bool alphaEnab
 		shaderCaps.alphaBlendB = alpha.nB;
 		shaderCaps.alphaBlendC = alpha.nC;
 		shaderCaps.alphaBlendD = alpha.nD;
+		shaderCaps.wrapsColor = (colClampReg & 1) == 0;
+
+		auto frame = make_convertible<FRAME>(frameReg);
+		shaderCaps.frameHas5BitColor = (frame.nPsm == PSMCT16) || (frame.nPsm == PSMCT16S);
+		shaderCaps.frameHasAlpha = (frame.nPsm != PSMCT24);
 	}
 	else
 	{
@@ -1372,7 +1377,7 @@ void CGSH_OpenGL::FillShaderCapsFromDithering(SHADERCAPS& shaderCaps, bool alpha
 	if(alphaEnabled && m_alphaBlendingEnabled && !m_hasFramebufferFetchExtension) return;
 
 	shaderCaps.hasDithering = 1;
-	shaderCaps.ditherWrapsColor = (colClampReg & 1) == 0;
+	shaderCaps.wrapsColor = (colClampReg & 1) == 0;
 }
 
 void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, uint64 texAReg, uint64 clampReg, uint64 miptbp1Reg, uint64 miptbp2Reg)
@@ -1435,6 +1440,7 @@ void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, u
 		m_fragmentParams.clampMax[1] = static_cast<float>(clamp.GetMaxV());
 		uint32 levelCount = sampling.perPixelLevel ? std::min<uint32>(tex1.nMaxMip, GsMipmap::MAX_LEVELS) : 0;
 		SetupTexelReads(tex0, tex1, texInfo, levelCount, miptbp1, miptbp2);
+		if(!sampling.linear) SetupNearestSamplingBias(tex0, 1, 1);
 		return;
 	}
 
@@ -1493,6 +1499,7 @@ void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, u
 	m_vertexParams.texMatrix[2 + (2 * 4)] = 1;
 	m_vertexParams.texMatrix[0 + (3 * 4)] = texInfo.offsetX;
 	m_vertexParams.texMatrix[3 + (3 * 4)] = 1;
+	if(!sampling.linear) SetupNearestSamplingBias(tex0, texInfo.scaleRatioX, texInfo.scaleRatioY);
 	m_validGlState &= ~GLSTATE_VERTEX_PARAMS;
 
 	m_fragmentParams.clampMin[0] = clampMin[0];
@@ -1540,6 +1547,15 @@ void CGSH_OpenGL::SetupTexelReads(const TEX0& tex0, const TEX1& tex1, const TEXT
 		m_vertexParams.texMatrix[i + (i * 4)] = 1;
 	}
 	m_validGlState &= ~GLSTATE_VERTEX_PARAMS;
+}
+
+//Pictures drawn at their own size are read exactly where texels meet: this keeps
+//the GPU's rounding errors from reading the texel before. Goes through Q, which
+//coordinates are divided by.
+void CGSH_OpenGL::SetupNearestSamplingBias(const TEX0& tex0, float scaleRatioX, float scaleRatioY)
+{
+	m_vertexParams.texMatrix[0 + (2 * 4)] = scaleRatioX * GsMipmap::NEAREST_SAMPLING_BIAS / static_cast<float>(tex0.GetWidth());
+	m_vertexParams.texMatrix[1 + (2 * 4)] = scaleRatioY * GsMipmap::NEAREST_SAMPLING_BIAS / static_cast<float>(tex0.GetHeight());
 }
 
 CGSH_OpenGL::FramebufferPtr CGSH_OpenGL::FindFramebuffer(const FRAME& frame) const

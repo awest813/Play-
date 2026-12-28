@@ -60,20 +60,22 @@ back to EE memory. They exit at the first wrong one, and
 - `tests/bench/gs_edges.elf`, on both renderers: bilinear filtering at the
   edges of a clamped texture (32 bit, and 8 bit through a CLUT), in each
   mipmap level and with each way to wrap; dithering; and reading back
-  `PSMCT16` and `PSMCT16S` frame buffers, and buffers next to one another. The
+  `PSMCT16` and `PSMCT16S` frame buffers, and buffers next to one another; and
+  textures drawn at their own size, which must come out unchanged. The
   web version's end-to-end test runs it too: the screen is green if it passes.
-- `tests/bench/gs_exact.elf`, on Vulkan: the texture function's product and
-  blending to the last bit.
+- `tests/bench/gs_exact.elf`, on both renderers: the texture function's product
+  and blending to the last bit. OpenGL only gets blending right where shaders
+  can read the frame buffer.
 
 ## Known gaps in OpenGL
 
 | Feature | What OpenGL does | Why |
 |---|---|---|
-| Blending with `COLCLAMP` off | Clamps the result to 0–255 instead of wrapping it. | Fixed-function blending always clamps. |
+| Blending with `COLCLAMP` off | Clamps the result to 0–255 instead of wrapping it, except on devices that let shaders read the frame buffer. | Fixed-function blending always clamps. |
 | `FBMSK` bits within a channel | Masks the whole channel if any of its bits is masked. | `glColorMask` works per channel. Masking bits needs the destination in the shader, which GLES and WebGL don't have. |
 | Dithering (`DTHE`, `DIMX`) of blended draws | Ignores it. Draws without blending are dithered. | It comes after blending, which the GPU does, except on devices that let shaders read the frame buffer. OpenGL's frame buffers have 8 bits a channel, so little is lost. |
 | Alpha, on OpenGL ES and WebGL | Stores it doubled, up to 255. Destination alpha tests, readback and textures read from a frame buffer see that value. | Blending needs alpha doubled, and OpenGL ES has only one output for both. 0 and 255 are right. |
-| Rounding | A colour can be off by one or two after a texture's colour is multiplied by the vertex colour and blended. | The GS drops the fractions of each step, the GPU rounds the result. |
+| Rounding of blended draws | A colour can be off by one, except on devices that let shaders read the frame buffer. In 16 bit frame buffers, the error can grow with each draw. | The GS drops the fraction, the GPU rounds. OpenGL's frame buffers also keep 8 bits a channel where the GS keeps 5. |
 | Lines | Draws an extra pixel where a line steps across rows. | The GPU's line rule (diamond exit) differs from the GS's. |
 
 In both renderers, filters that mix two mipmap levels (`TEX1` `MMIN` 3 and 5)

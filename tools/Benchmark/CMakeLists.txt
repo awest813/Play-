@@ -93,6 +93,13 @@ if(TARGET_PLATFORM_UNIX AND NOT EMSCRIPTEN)
 				${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_edges.elf
 		)
 		set_tests_properties(OpenGL_gs_edges PROPERTIES SKIP_RETURN_CODE 77)
+		# Exact blending needs a GPU that lets shaders read the frame buffer: Mesa's
+		# software one does.
+		add_test(NAME OpenGL_gs_exact
+			COMMAND playbench --gs opengl --warmup 0 --frames 10 --timeout 120
+				${CMAKE_CURRENT_SOURCE_DIR}/../../tests/bench/gs_exact.elf
+		)
+		set_tests_properties(OpenGL_gs_exact PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
 	endif()
 endif()
 

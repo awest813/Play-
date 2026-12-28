@@ -10,6 +10,7 @@
 #include "nuanceur/generators/SpirvShaderGenerator.h"
 #include "../GSHandler.h"
 #include "../GsPixelFormats.h"
+#include "../GsMipmap.h"
 
 using namespace GSH_Vulkan;
 
@@ -519,7 +520,10 @@ void CDraw::ComputeSourceColor(Nuanceur::CShaderBuilder& b, const PIPELINE_CAPS&
 		{
 			//Point Sampling
 			//------------------------------
-			auto texelPos = ToInt(Floor(textureSt * levelSize));
+			//Pictures drawn at their own size are read exactly where texels meet: this
+			//keeps the GPU's rounding errors from reading the texel before
+			static constexpr float bias = GsMipmap::NEAREST_SAMPLING_BIAS;
+			auto texelPos = ToInt(Floor((textureSt * levelSize) + NewFloat2(b, bias, bias)));
 			auto clampTexPos = clampCoordinates(texelPos);
 			getTextureColor(clampTexPos, textureColor);
 		}

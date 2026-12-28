@@ -70,6 +70,8 @@ static void check_filter(const char* name, u32 page, u64 tex0)
 #define MIP32_BLOCK (103 * 32)
 #define MIP8_BLOCK (104 * 32)
 #define MIP_CLUT_BLOCK (105 * 32)
+#define COPY_BLOCK (107 * 32)
+#define COPY_CLUT_BLOCK (108 * 32)
 
 static u32 g_mip32[TEX_SIZE * TEX_SIZE] __attribute__((aligned(16)));
 static u8 g_mip8[TEX_SIZE * TEX_SIZE] __attribute__((aligned(16)));
@@ -326,6 +328,38 @@ static void check_dither(u32 page, u32 psm, u32 clamps)
 	}
 }
 
+/* A sprite as large as its texture is read exactly where one texel ends and the
+   next starts. Blended at full strength, it hides what's below. */
+static void check_copy(const char* name, u32 page, u64 tex0, u32 u, u32 v)
+{
+	begin();
+	set_frame(page, PSMCT32);
+	ad(GS_PRIM, PRIM_SPRITE);
+	flat_sprite(0, 0, FB_WIDTH, FB_HEIGHT, rgba(200, 100, 50, 0));
+	ad(GS_TEX0_1, tex0);
+	ad(GS_TEX1_1, 0);
+	ad(GS_CLAMP_1, 0);
+	ad(GS_TEXFLUSH, 0);
+	/* (Cs - Cd) * As + Cd */
+	ad(GS_ALPHA_1, alpha(0, 1, 0, 1, 0));
+	ad(GS_PRIM, PRIM_SPRITE | PRIM_TME | PRIM_FST | PRIM_ABE);
+	ad(GS_RGBAQ, rgba(128, 128, 128, 128));
+	ad(GS_UV, xyz(u, v));
+	ad(GS_XYZ2, xyz(0, 0));
+	ad(GS_UV, xyz(u + FB_WIDTH, v + FB_HEIGHT));
+	ad(GS_XYZ2, xyz(FB_WIDTH, FB_HEIGHT));
+	send();
+	read_back(page, PSMCT32);
+	for(u32 y = 0; y < FB_HEIGHT; y++)
+	{
+		for(u32 x = 0; x < FB_WIDTH; x++)
+		{
+			u32 expected = (u32)rgba(g_levels[(x + u) % TEX_SIZE], g_levels[(y + v) % TEX_SIZE], 64, 0);
+			check(name, x, y, pixel32(x, y) & 0xFFFFFF, expected, 0);
+		}
+	}
+}
+
 int main(void)
 {
 	set_gs_crt();
@@ -343,6 +377,20 @@ int main(void)
 	u64 mip8 = tex0 | MIP8_BLOCK | (1 << 14) | (PSMT8 << 20) | ((u64)MIP_CLUT_BLOCK << 37) | (1ULL << 61);
 	upload_levels();
 
+	/* The same with an alpha of one, for blending */
+	for(u32 i = 0; i < TEX_SIZE * TEX_SIZE; i++)
+	{
+		g_texture[i] = (g_texture[i] & 0xFFFFFF) | 0x80000000;
+	}
+	for(u32 i = 0; i < 256; i++)
+	{
+		g_clut[i] = (g_clut[i] & 0xFFFFFF) | 0x80000000;
+	}
+	upload(COPY_BLOCK, 64, PSMCT32, TEX_SIZE, TEX_SIZE, g_texture, sizeof(g_texture));
+	upload(COPY_CLUT_BLOCK, 64, PSMCT32, 16, 16, g_clut, sizeof(g_clut));
+	u64 copy32 = tex0 | COPY_BLOCK | (1 << 14) | (PSMCT32 << 20);
+	u64 copy8 = tex0 | (TEX_BLOCK + 32 * 2) | (2 << 14) | (PSMT8 << 20) | ((u64)COPY_CLUT_BLOCK << 37) | (1ULL << 61);
+
 	while(1)
 	{
 		check_filter("filter, 32 bit", 0, tex32);
@@ -356,6 +404,11 @@ int main(void)
 				check_pixel_level("pixel's level, 32 bit", 60, mip32, level, wrap);
 				check_pixel_level("pixel's level, 8 bit", 70, mip8, level, wrap);
 			}
+		}
+		for(u32 offset = 0; offset < TEX_SIZE; offset += 3)
+		{
+			check_copy("copy, 32 bit", 150, copy32, offset, TEX_SIZE - offset);
+			check_copy("copy, 8 bit", 155, copy8, offset, TEX_SIZE - offset);
 		}
 		check_readback("PSMCT16 readback", 20, PSMCT16);
 		check_readback("PSMCT16S readback", 30, PSMCT16S);

@@ -157,7 +157,12 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 		shaderBuilder << "#extension GL_ARM_shader_framebuffer_fetch_depth_stencil : require" << std::endl;
 	}
 
-	shaderBuilder << "precision mediump float;" << std::endl;
+	//Colors are whole numbers that calculations drop the fractions of: they need more
+	//than what mediump has
+	shaderBuilder << "precision highp float;" << std::endl;
+#ifdef GLES_COMPATIBILITY
+	shaderBuilder << "precision highp sampler2D;" << std::endl;
+#endif
 
 	shaderBuilder << "in highp float v_depth;" << std::endl;
 	shaderBuilder << "in vec4 v_color;" << std::endl;
@@ -213,12 +218,12 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 		shaderBuilder << s_orFunction << std::endl;
 	}
 
-	shaderBuilder << "float combineColors(float a, float b)" << std::endl;
+	//The GS multiplies whole numbers: (texture * vertex) >> 7. Products are
+	//multiples of 1/128, half a step keeps rounding errors from losing one.
+	shaderBuilder << "vec4 modulate(highp vec4 texel, highp vec4 color)" << std::endl;
 	shaderBuilder << "{" << std::endl;
-	shaderBuilder << "	uint aInt = uint(a * 255.0);" << std::endl;
-	shaderBuilder << "	uint bInt = uint(b * 255.0);" << std::endl;
-	shaderBuilder << "	uint result = min((aInt * bInt) >> 7, 255u);" << std::endl;
-	shaderBuilder << "	return float(result) / 255.0;" << std::endl;
+	shaderBuilder << "	highp vec4 product = floor(texel * color * (255.0 * 255.0 / 128.0) + (1.0 / 256.0));" << std::endl;
+	shaderBuilder << "	return min(product, 255.0) / 255.0;" << std::endl;
 	shaderBuilder << "}" << std::endl;
 
 	shaderBuilder << "vec4 expandAlpha(vec4 inputColor)" << std::endl;
@@ -342,14 +347,10 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 		switch(caps.texFunction)
 		{
 		case TEX0_FUNCTION_MODULATE:
-			shaderBuilder << "	textureColor.rgb = clamp(textureColor.rgb * v_color.rgb * 2.0, 0.0, 1.0);" << std::endl;
+			shaderBuilder << "	textureColor = modulate(textureColor, v_color);" << std::endl;
 			if(!caps.texHasAlpha)
 			{
 				shaderBuilder << "	textureColor.a = v_color.a;" << std::endl;
-			}
-			else
-			{
-				shaderBuilder << "	textureColor.a = combineColors(textureColor.a, v_color.a);" << std::endl;
 			}
 			break;
 		case TEX0_FUNCTION_DECAL:
@@ -359,7 +360,7 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 			}
 			break;
 		case TEX0_FUNCTION_HIGHLIGHT:
-			shaderBuilder << "	textureColor.rgb = clamp(textureColor.rgb * v_color.rgb * 2.0, 0.0, 1.0) + v_color.aaa;" << std::endl;
+			shaderBuilder << "	textureColor.rgb = modulate(textureColor, v_color).rgb + v_color.aaa;" << std::endl;
 			if(!caps.texHasAlpha)
 			{
 				shaderBuilder << "	textureColor.a = v_color.a;" << std::endl;
@@ -370,7 +371,7 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 			}
 			break;
 		case TEX0_FUNCTION_HIGHLIGHT2:
-			shaderBuilder << "	textureColor.rgb = clamp(textureColor.rgb * v_color.rgb * 2.0, 0.0, 1.0) + v_color.aaa;" << std::endl;
+			shaderBuilder << "	textureColor.rgb = modulate(textureColor, v_color).rgb + v_color.aaa;" << std::endl;
 			if(!caps.texHasAlpha)
 			{
 				shaderBuilder << "	textureColor.a = v_color.a;" << std::endl;
@@ -413,10 +414,10 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 		shaderBuilder << "	vec3 finalColor = textureColor.xyz;" << std::endl;
 	}
 
-	//For proper alpha blending, alpha has to be multiplied by 2 (0x80 -> 1.0)
+	//For proper alpha blending, an alpha of 0x80 has to become 1.0
 #ifdef USE_DUALSOURCE_BLENDING
 	shaderBuilder << "	float finalAlpha = textureColor.a;" << std::endl;
-	shaderBuilder << "	blendColor.a = clamp(textureColor.a * 2.0, 0.0, 1.0);" << std::endl;
+	shaderBuilder << "	blendColor.a = clamp(textureColor.a * (255.0 / 128.0), 0.0, 1.0);" << std::endl;
 #else
 	if(useFramebufferFetch)
 	{
@@ -425,7 +426,7 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 	else
 	{
 		//This has the side effect of not writing a proper value in the framebuffer (should write alpha "as is")
-		shaderBuilder << "	float finalAlpha = clamp(textureColor.a * 2.0, 0.0, 1.0);" << std::endl;
+		shaderBuilder << "	float finalAlpha = clamp(textureColor.a * (255.0 / 128.0), 0.0, 1.0);" << std::endl;
 	}
 #endif
 
@@ -433,9 +434,7 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
 	{
 		if(caps.hasAlphaBlend)
 		{
-			shaderBuilder << GenerateAlphaBlendSection(
-			    static_cast<ALPHABLEND_ABD>(caps.alphaBlendA), static_cast<ALPHABLEND_ABD>(caps.alphaBlendB),
-			    static_cast<ALPHABLEND_C>(caps.alphaBlendC), static_cast<ALPHABLEND_ABD>(caps.alphaBlendD));
+			shaderBuilder << GenerateAlphaBlendSection(caps);
 		}
 
 		if(caps.hasDithering)
@@ -557,8 +556,8 @@ std::string CGSH_OpenGL::GenerateDitherSection(const SHADERCAPS& caps)
 	shaderBuilder << "	highp ivec2 ditherPos = ivec2(gl_FragCoord.xy / g_frameScale) & 3;" << std::endl;
 	shaderBuilder << "	highp uint ditherRows = (ditherPos.y < 2) ? g_ditherMatrix.x : g_ditherMatrix.y;" << std::endl;
 	shaderBuilder << "	highp uint ditherEntry = (ditherRows >> uint((((ditherPos.y & 1) * 4) + ditherPos.x) * 4)) & 7u;" << std::endl;
-	shaderBuilder << "	highp ivec3 ditheredColor = ivec3(finalColor * 255.0 + 0.5) + int(ditherEntry) - 4;" << std::endl;
-	if(caps.ditherWrapsColor)
+	shaderBuilder << "	highp ivec3 ditheredColor = ivec3(floor(finalColor * 255.0 + 0.5)) + int(ditherEntry) - 4;" << std::endl;
+	if(caps.wrapsColor)
 	{
 		shaderBuilder << "	ditheredColor &= 255;" << std::endl;
 	}
@@ -721,7 +720,7 @@ std::string CGSH_OpenGL::GenerateAlphaTestSection(ALPHA_TEST_METHOD testMethod, 
 		break;
 	}
 
-	shaderBuilder << "	uint textureColorAlphaInt = uint(textureColor.a * 255.0);" << std::endl;
+	shaderBuilder << "	uint textureColorAlphaInt = uint(textureColor.a * 255.0 + (1.0 / 16.0));" << std::endl;
 	shaderBuilder << test << std::endl;
 	shaderBuilder << "	{" << std::endl;
 
@@ -779,8 +778,7 @@ std::string CGSH_OpenGL::GenerateAlphaTestSection(ALPHA_TEST_METHOD testMethod, 
 	return shaderSource;
 }
 
-std::string CGSH_OpenGL::GenerateAlphaBlendSection(ALPHABLEND_ABD factorA, ALPHABLEND_ABD factorB,
-                                                   ALPHABLEND_C factorC, ALPHABLEND_ABD factorD)
+std::string CGSH_OpenGL::GenerateAlphaBlendSection(const SHADERCAPS& caps)
 {
 	static const auto getABDParam =
 	    [](unsigned int abd) {
@@ -790,11 +788,11 @@ std::string CGSH_OpenGL::GenerateAlphaBlendSection(ALPHABLEND_ABD factorA, ALPHA
 			    assert(false);
 			    [[fallthrough]];
 		    case ALPHABLEND_ABD_CS:
-			    return "finalColor";
+			    return "srcColor.rgb";
 		    case ALPHABLEND_ABD_CD:
-			    return "fragColor.xyz";
+			    return "dstColor.rgb";
 		    case ALPHABLEND_ABD_ZERO:
-			    return "vec3(0, 0, 0)";
+			    return "ivec3(0, 0, 0)";
 		    }
 	    };
 	static const auto getCParam =
@@ -805,21 +803,38 @@ std::string CGSH_OpenGL::GenerateAlphaBlendSection(ALPHABLEND_ABD factorA, ALPHA
 			    assert(false);
 			    [[fallthrough]];
 		    case ALPHABLEND_C_AS:
-			    return "finalAlpha";
+			    return "srcColor.a";
 		    case ALPHABLEND_C_AD:
-			    return "fragColor.a";
+			    return "dstColor.a";
 		    case ALPHABLEND_C_FIX:
-			    return "g_alphaFix";
+			    return "int(g_alphaFix * 255.0 + 0.5)";
 		    }
 	    };
 
-	auto valueA = getABDParam(factorA);
-	auto valueB = getABDParam(factorB);
-	auto valueC = getCParam(factorC);
-	auto valueD = getABDParam(factorD);
+	auto valueA = getABDParam(caps.alphaBlendA);
+	auto valueB = getABDParam(caps.alphaBlendB);
+	auto valueC = getCParam(caps.alphaBlendC);
+	auto valueD = getABDParam(caps.alphaBlendD);
 
+	//With whole numbers, as the GS does: an alpha of 0x80 is one, fractions are dropped
 	std::stringstream shaderBuilder;
-	shaderBuilder << "	finalColor = (" << valueA << " - " << valueB << ") * (" << valueC << " * 2.0) + " << valueD << ";" << std::endl;
+	shaderBuilder << "	highp ivec4 srcColor = min(ivec4(vec4(finalColor, finalAlpha) * 255.0 + (1.0 / 256.0)), 255);" << std::endl;
+	shaderBuilder << "	highp ivec4 dstColor = ivec4(fragColor * 255.0 + 0.5);" << std::endl;
+	if(caps.frameHas5BitColor)
+	{
+		//OpenGL's frame buffer has more bits than the GS'
+		shaderBuilder << "	dstColor &= ivec4(0xF8, 0xF8, 0xF8, 0x80);" << std::endl;
+	}
+	if(!caps.frameHasAlpha)
+	{
+		shaderBuilder << "	dstColor.a = 0x80;" << std::endl;
+	}
+	shaderBuilder << "	highp ivec3 blendedColor = (((" << valueA << " - " << valueB << ") * " << valueC << ") >> 7) + " << valueD << ";" << std::endl;
+	if(caps.wrapsColor && !caps.hasDithering)
+	{
+		shaderBuilder << "	blendedColor &= 255;" << std::endl;
+	}
+	shaderBuilder << "	finalColor = vec3(blendedColor) / 255.0;" << std::endl;
 
 	auto shaderSource = shaderBuilder.str();
 	return shaderSource;

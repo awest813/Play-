@@ -41,6 +41,17 @@ void FpUtils::SetDenormalHandlingMode()
 #endif
 }
 
+FpUtils::CDefaultEnvironment::CDefaultEnvironment()
+{
+	std::fegetenv(&m_previous);
+	std::fesetenv(FE_DFL_ENV);
+}
+
+FpUtils::CDefaultEnvironment::~CDefaultEnvironment()
+{
+	std::fesetenv(&m_previous);
+}
+
 void FpUtils::EnableFpExceptions()
 {
 #ifdef _WIN32
