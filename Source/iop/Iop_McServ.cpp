@@ -874,7 +874,7 @@ void CMcServ::SetFileInfo(uint32* args, uint32 argsSize, uint32* ret, uint32 ret
 		localTime.tm_min = entry->modificationTime.minute;
 		localTime.tm_hour = entry->modificationTime.hour;
 		localTime.tm_mday = entry->modificationTime.day;
-		localTime.tm_mon = entry->modificationTime.month;
+		localTime.tm_mon = entry->modificationTime.month - 1;
 		localTime.tm_year = entry->modificationTime.year - 1900;
 		localTime.tm_isdst = -1;
 		std::time_t time = std::mktime(&localTime);
@@ -1350,7 +1350,7 @@ void CMcServ::CPathFinder::SearchRecurse(const fs::path& path)
 				entry.modificationTime.minute = localChangeDate->tm_min;
 				entry.modificationTime.hour = localChangeDate->tm_hour;
 				entry.modificationTime.day = localChangeDate->tm_mday;
-				entry.modificationTime.month = localChangeDate->tm_mon;
+				entry.modificationTime.month = localChangeDate->tm_mon + 1;
 				entry.modificationTime.year = localChangeDate->tm_year + 1900;
 			}
 

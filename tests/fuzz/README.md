@@ -10,6 +10,7 @@ Play reads disc images and executables that come from users, so their parsers ha
 | `fuzz_isz` | `CIszImageStream` | `isz/` |
 | `fuzz_cuesheet` | `CCueSheet` | `cuesheet/` |
 | `fuzz_mds` | `CMdsDiscImage` | `mds/` |
+| `fuzz_save` | `CSaveImporter`: saves (`.psu`, `.max`, `.sps`) and whole memory cards (`.ps2`). It also fails if one writes outside the memory card's directory | `save/` |
 | `fuzz_elf` | `CELF` (sections, programs, string tables, symbols) | `elf/` |
 
 Each directory here is that target's corpus:

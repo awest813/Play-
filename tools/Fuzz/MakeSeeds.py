@@ -171,6 +171,175 @@ ELF_SEEDS = [
     os.path.join("tests", "ps2autotests", "tests", "kernel", "iop", "interrupt", "release.irx"),
 ]
 
+# A save, as in every seed of fuzz_save. SeedCheck.cpp has the same.
+SAVE_NAME = b"BASEED-00001SAVE"
+
+
+def make_save_files():
+    title = "シード　セーブ".encode("shift_jis")
+    icon = b"PS2D" + struct.pack("<HH", 0, 8) + bytes(184)
+    icon += title.ljust(0x44, b"\0")
+    icon += b"icon.icn".ljust(0x40, b"\0") * 3
+    return [
+        (b"icon.sys", icon.ljust(964, b"\0")),
+        (b"icon.icn", bytes((i * 5) & 0xFF for i in range(100))),
+        # Exactly one cluster: nothing has to be added after it.
+        (b"DATA.BIN", bytes((i * 7) & 0xFF for i in range(1024))),
+    ]
+
+
+def make_card_entry(mode, length, cluster, name):
+    """A directory entry of a memory card."""
+    date = struct.pack("<BBBBBBH", 0, 1, 2, 3, 4, 5, 2006)
+    entry = struct.pack("<HHI8sII8sI28x", mode, 0, length, date, cluster, 0, date, 0)
+    return (entry + name).ljust(0x200, b"\0")
+
+
+def pad(data, size, filler=b"\0"):
+    return data + filler * (-len(data) % size)
+
+
+def make_psu():
+    files = make_save_files()
+    data = make_card_entry(0x8427, len(files) + 2, 0, SAVE_NAME)
+    data += make_card_entry(0x8427, 0, 0, b".")
+    data += make_card_entry(0x8427, 0, 0, b"..")
+    for name, contents in files:
+        data += make_card_entry(0x8497, len(contents), 0, name) + pad(contents, 0x400)
+    return data
+
+
+def make_sps():
+    files = make_save_files()
+
+    def descriptor(name, length, attributes):
+        return struct.pack("<H64sI8xI", 0x62, name, length, attributes).ljust(0x62, b"\0")
+
+    entries = descriptor(SAVE_NAME, len(files) + 2, 0x2184)
+    for name, contents in files:
+        entries += descriptor(name, len(contents), 0x1184) + contents
+    data = struct.pack("<I", 0x0D) + b"SharkPortSave" + bytes(4)
+    for text in (b"Seed", b"2006-05-04", b""):
+        data += struct.pack("<I", len(text)) + text
+    return data + struct.pack("<I", len(entries)) + entries + bytes(4)
+
+
+def compress_lzari(data):
+    """Haruhiko Okumura's LZARI, without its matches: only the arithmetic coder."""
+    char_count = 256 - 2 + 60
+    q1, q2, q3 = 1 << 15, 2 << 15, 3 << 15
+    char_to_sym = [i + 1 for i in range(char_count)]
+    sym_to_char = [0] + list(range(char_count))
+    frequencies = [0] + [1] * char_count
+    totals = [char_count - i for i in range(char_count + 1)]
+    low, high, shifts = 0, 4 << 15, 0
+    bits = []
+
+    def put(bit):
+        nonlocal shifts
+        bits.extend([bit] + [1 - bit] * shifts)
+        shifts = 0
+
+    for char in data:
+        symbol = char_to_sym[char]
+        span = high - low
+        high = low + span * totals[symbol - 1] // totals[0]
+        low += span * totals[symbol] // totals[0]
+        while True:
+            if high <= q2:
+                put(0)
+            elif low >= q2:
+                put(1)
+                low -= q2
+                high -= q2
+            elif low >= q1 and high <= q3:
+                shifts += 1
+                low -= q1
+                high -= q1
+            else:
+                break
+            low *= 2
+            high *= 2
+        if totals[0] >= q1 - 1:
+            total = 0
+            for i in range(char_count, 0, -1):
+                totals[i] = total
+                frequencies[i] = (frequencies[i] + 1) >> 1
+                total += frequencies[i]
+            totals[0] = total
+        first = symbol
+        while frequencies[first] == frequencies[first - 1]:
+            first -= 1
+        if first < symbol:
+            a, b = sym_to_char[first], sym_to_char[symbol]
+            sym_to_char[first], sym_to_char[symbol] = b, a
+            char_to_sym[a], char_to_sym[b] = symbol, first
+        frequencies[first] += 1
+        for i in range(first):
+            totals[i] += 1
+    shifts += 1
+    put(0 if low < q1 else 1)
+    bits += [0] * (7 + -(len(bits) + 7) % 8)
+    return bytes(sum(bit << (7 - i) for i, bit in enumerate(bits[at:at + 8])) for at in range(0, len(bits), 8))
+
+
+def make_max():
+    contents = b""
+    for name, data in make_save_files():
+        if contents:
+            contents += bytes(-(len(contents) + 8) % 16)
+        contents += struct.pack("<I32s", len(data), name) + data
+    compressed = struct.pack("<I", len(contents)) + compress_lzari(contents)
+    return struct.pack("<12sI32s32sII", b"Ps2PowerSave", 0, SAVE_NAME, b"Seed",
+                       len(compressed), len(make_save_files())) + compressed
+
+
+def make_memory_card(has_spare):
+    """A very small card with the save, and one that was deleted from it."""
+    cluster_count, first_free = 32, 16
+    end = 0xFFFFFFFF
+    table = []
+    clusters = []
+
+    def add(data):
+        first = len(clusters)
+        data = pad(data, 0x400)
+        for at in range(0, len(data), 0x400):
+            clusters.append(data[at:at + 0x400])
+            table.append(0x80000000 | len(clusters))
+        table[-1] = end
+        return first
+
+    root_size = 4
+    add(bytes(root_size * 0x200))
+    files = make_save_files()
+    save = add(bytes((len(files) + 2) * 0x200))
+    entries = make_card_entry(0x8427, 0, 0, b".") + make_card_entry(0x8427, 0, 0, b"..")
+    for name, contents in files:
+        entries += make_card_entry(0x8497, len(contents), add(contents), name)
+    for i, at in enumerate(range(0, len(entries), 0x400)):
+        clusters[save + i] = pad(entries[at:at + 0x400], 0x400)
+    root = make_card_entry(0x8427, root_size, 0, b".") + make_card_entry(0x8427, 0, 0, b"..")
+    root += make_card_entry(0x8427, len(files) + 2, save, SAVE_NAME)
+    root += make_card_entry(0x0427, 3, 0x1234, b"DELETED")
+    clusters[0], clusters[1] = root[:0x400], root[0x400:]
+
+    header = b"Sony PS2 Memory Card Format 1.2.0.0".ljust(40, b"\0")
+    header += struct.pack("<HHHHIIIIII8x", 0x200, 2, 16, 0xFF00, cluster_count, first_free, first_free, 0, 0, 0)
+    header += struct.pack("<32I", 8, *([0] * 31)) + b"\xFF" * 128 + bytes([2, 0x2B if has_spare else 0x2A, 0, 0])
+    card = {
+        0: header.ljust(0x400, b"\xFF"),
+        8: pad(struct.pack("<I", 9), 0x400, b"\xFF"),
+        9: pad(struct.pack("<%dI" % len(table), *table), 0x400, b"\xFF"),
+    }
+    card.update((first_free + i, data) for i, data in enumerate(clusters))
+    data = b"".join(card.get(i, b"\xFF" * 0x400) for i in range(cluster_count))
+    if has_spare:
+        # Error correction, which Play doesn't look at, and four zeros
+        data = b"".join(data[at:at + 0x200] + bytes([0x55] * 12 + [0] * 4) for at in range(0, len(data), 0x200))
+    return data
+
+
 CUE_SHEETS = {
     "seed-single.cue": b'FILE "game.bin" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n',
     "seed-multi.cue": (
@@ -199,6 +368,9 @@ def main():
         write(os.path.join(corpus_root, "mds", "seed-dual-layer.mds"), make_mds(True))
         for name, data in CUE_SHEETS.items():
             write(os.path.join(corpus_root, "cuesheet", name), data)
+        for name, data in (("seed.psu", make_psu()), ("seed.sps", make_sps()), ("seed.max", make_max()),
+                           ("seed.ps2", make_memory_card(False)), ("seed-spare.ps2", make_memory_card(True))):
+            write(os.path.join(corpus_root, "save", name), data)
         for source in ELF_SEEDS:
             with open(source, "rb") as elf_file:
                 write(os.path.join(corpus_root, "elf", "seed-" + os.path.basename(source)), elf_file.read())

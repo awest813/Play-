@@ -42,6 +42,7 @@ endif()
 add_executable(PlayUnitTests
 	ArcadeDefinitionTests.cpp
 	AudioQueueTests.cpp
+	CardSavesTests.cpp
 	CdvdDriveModelTests.cpp
 	CodeMemoryPoolTests.cpp
 	ConsoleHardwareTests.cpp

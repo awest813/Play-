@@ -5,11 +5,15 @@
 
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <random>
+#include <string>
 #include <vector>
 #include "DiskUtils.h"
 #include "StdStreamUtils.h"
 #include "discimages/CsoImageStream.h"
 #include "discimages/IszImageStream.h"
+#include "saves/SaveImporter.h"
 #include "filesystem_def.h"
 
 static int g_failures = 0;
@@ -95,6 +99,64 @@ static void CheckDecompressesTo(const fs::path& path, const std::vector<uint8>& 
 	}
 }
 
+//As in MakeSeeds.py
+static std::map<std::string, std::vector<uint8>> MakeSaveFiles()
+{
+	std::map<std::string, std::vector<uint8>> files;
+	auto& icon = files["icon.sys"];
+	icon.resize(964);
+	memcpy(icon.data(), "PS2D\0\0\x08", 7);
+	static const char title[] = "\x83\x56\x81\x5B\x83\x68\x81\x40\x83\x5A\x81\x5B\x83\x75";
+	memcpy(icon.data() + 0xC0, title, sizeof(title));
+	for(unsigned int i = 0; i < 3; i++)
+	{
+		memcpy(icon.data() + 0x104 + (i * 0x40), "icon.icn", 8);
+	}
+	for(unsigned int i = 0; i < 100; i++)
+	{
+		files["icon.icn"].push_back(static_cast<uint8>(i * 5));
+	}
+	for(unsigned int i = 0; i < 1024; i++)
+	{
+		files["DATA.BIN"].push_back(static_cast<uint8>(i * 7));
+	}
+	return files;
+}
+
+static void CheckSave(const fs::path& path)
+{
+	auto cardPath = fs::temp_directory_path() / ("fuzz_seedcheck-" + std::to_string(std::random_device()()));
+	try
+	{
+		auto stream = Framework::CreateInputStdStream(path.native());
+		CSaveImporter::ImportSave(stream, cardPath, CSaveImporter::OverwritePromptHandlerType());
+		std::map<std::string, std::vector<uint8>> files;
+		for(const auto& element : fs::recursive_directory_iterator(cardPath))
+		{
+			if(element.is_directory()) continue;
+			auto fileStream = Framework::CreateInputStdStream(element.path().native());
+			std::vector<uint8> contents(fileStream.GetLength());
+			fileStream.Read(contents.data(), contents.size());
+			files[fs::relative(element.path(), cardPath).generic_string()] = std::move(contents);
+		}
+		std::map<std::string, std::vector<uint8>> expected;
+		for(auto& [name, contents] : MakeSaveFiles())
+		{
+			expected["BASEED-00001SAVE/" + name] = contents;
+		}
+		if(files != expected)
+		{
+			Fail(path, "the imported files differ");
+		}
+	}
+	catch(const std::exception& exception)
+	{
+		Fail(path, exception.what());
+	}
+	std::error_code error;
+	fs::remove_all(cardPath, error);
+}
+
 int main(int argc, const char** argv)
 {
 	if(argc != 2)
@@ -117,6 +179,11 @@ int main(int argc, const char** argv)
 	isoStream.Read(isoData.data(), isoData.size());
 	CheckDecompressesTo<CCsoImageStream>(root / "cso" / "seed.cso", isoData);
 	CheckDecompressesTo<CIszImageStream>(root / "isz" / "seed.isz", isoData);
+
+	for(const auto* name : {"seed.psu", "seed.sps", "seed.max", "seed.ps2", "seed-spare.ps2"})
+	{
+		CheckSave(root / "save" / name);
+	}
 
 	if(g_failures == 0)
 	{

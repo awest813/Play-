@@ -3,77 +3,69 @@
 #include "MaxSaveImporter.h"
 #include "LzAri.h"
 #include "MemStream.h"
-#include "StdStreamUtils.h"
-#include "maybe_unused.h"
+
+//Twice what a memory card holds
+static constexpr uint32 MAX_CONTENTS_SIZE = 0x1000000;
 
 void CMaxSaveImporter::Import(Framework::CStream& inputStream, const fs::path& basePath)
 {
-	char magic[12];
-	inputStream.Read(magic, sizeof(magic));
-	if(memcmp(magic, "Ps2PowerSave", sizeof(magic)) != 0)
+#pragma pack(push, 1)
+	struct HEADER
+	{
+		char magic[12];
+		uint32 checksum;
+		char directoryName[0x20];
+		char iconName[0x20];
+		uint32 compressedSize;
+		uint32 fileCount;
+		//This one belongs to the compressed data, and counts in its size.
+		uint32 contentsSize;
+	};
+	struct FILE_HEADER
+	{
+		uint32 size;
+		char name[0x20];
+	};
+#pragma pack(pop)
+
+	HEADER header = {};
+	ReadExactly(inputStream, &header, sizeof(header));
+	if(memcmp(header.magic, "Ps2PowerSave", sizeof(header.magic)) != 0)
 	{
 		throw std::runtime_error("Invalid MAX save file.");
 	}
-
-	FRAMEWORK_MAYBE_UNUSED uint32 checksum = inputStream.Read32();
-
-	char directoryName[0x21];
-	inputStream.Read(directoryName, 0x20);
-	directoryName[0x20] = 0;
-
-	char iconName[0x21];
-	inputStream.Read(iconName, 0x20);
-	iconName[0x20] = 0;
-
-	FRAMEWORK_MAYBE_UNUSED uint32 compressedSize = inputStream.Read32();
-	uint32 fileCount = inputStream.Read32();
+	if(header.contentsSize > MAX_CONTENTS_SIZE)
+	{
+		throw std::runtime_error("The file is damaged: a memory card can't hold what's in it.");
+	}
+	//Some files have the other size there instead.
+	if((header.compressedSize != header.contentsSize) && (header.compressedSize > sizeof(header.contentsSize)) &&
+	   (inputStream.GetRemainingLength() < (header.compressedSize - sizeof(header.contentsSize))))
+	{
+		throw std::runtime_error("The file is damaged: its end is missing.");
+	}
+	inputStream.Seek(-static_cast<int64>(sizeof(header.contentsSize)), Framework::STREAM_SEEK_CUR);
 
 	Framework::CMemStream directoryDataStream;
+	//Growing little by little is slow.
+	directoryDataStream.Allocate(header.contentsSize);
 	Framework::CLzAri::Decompress(directoryDataStream, inputStream);
 	directoryDataStream.Seek(0, Framework::STREAM_SEEK_SET);
 
-	auto directoryPath = basePath / directoryName;
-	if(!fs::exists(directoryPath))
+	auto directoryPath = basePath / GetHostName(header.directoryName, sizeof(header.directoryName));
+	fs::create_directories(directoryPath);
+
+	for(uint32 i = 0; i < header.fileCount; i++)
 	{
-		fs::create_directory(directoryPath);
-	}
-
-	for(unsigned int i = 0; i < fileCount; i++)
-	{
-		uint32 fileSize = directoryDataStream.Read32();
-
-		char fileName[0x21];
-		directoryDataStream.Read(fileName, 0x20);
-		fileName[0x20] = 0;
-
-		auto filePath = directoryPath / fileName;
-
-		if(!CanExtractFile(filePath))
+		if(i != 0)
 		{
-			directoryDataStream.Seek(fileSize, Framework::STREAM_SEEK_CUR);
-		}
-		else
-		{
-			auto fileStream(Framework::CreateOutputStdStream(filePath.native()));
-
-			while(fileSize != 0)
-			{
-				const int bufferSize = 1024;
-				char buffer[bufferSize];
-
-				unsigned int readAmount = std::min<unsigned int>(fileSize, bufferSize);
-				directoryDataStream.Read(buffer, readAmount);
-				fileStream.Write(buffer, readAmount);
-
-				fileSize -= readAmount;
-			}
+			//Align stream
+			auto currPos = static_cast<uint32>(directoryDataStream.Tell());
+			Skip(directoryDataStream, (((currPos + 8) + 15) & ~15) - 8 - currPos);
 		}
 
-		//Align stream
-		{
-			auto currPos = directoryDataStream.Tell();
-			auto padding = (((currPos + 8) + 15) & ~15) - 8 - currPos;
-			directoryDataStream.Seek(padding, Framework::STREAM_SEEK_CUR);
-		}
+		FILE_HEADER fileHeader = {};
+		ReadExactly(directoryDataStream, &fileHeader, sizeof(fileHeader));
+		ExtractFile(directoryDataStream, directoryPath / GetHostName(fileHeader.name, sizeof(fileHeader.name)), fileHeader.size);
 	}
 }

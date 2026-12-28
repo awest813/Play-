@@ -1,6 +1,7 @@
 #include "McDumpReader.h"
 #include <cstring>
 #include <cassert>
+#include <iterator>
 #include <stdexcept>
 #include "maybe_unused.h"
 
@@ -15,11 +16,16 @@ CMcDumpReader::CMcDumpReader(Framework::CStream& stream)
 	m_stream.Read(&m_header, sizeof(HEADER));
 	if(memcmp(m_header.magic, g_magic, sizeof(m_header.magic)))
 	{
-		throw std::exception();
+		throw std::runtime_error("This isn't a memory card's contents.");
 	}
 
-	assert(m_header.pageSize == 0x200);
-	assert(m_header.pagesPerCluster == 2);
+	//No card was made with others.
+	static constexpr uint32 maxClusterCount = 0x100000;
+	if((m_header.pageSize != 0x200) || (m_header.pagesPerCluster != 2) ||
+	   (m_header.clustersPerCard == 0) || (m_header.clustersPerCard > maxClusterCount))
+	{
+		throw std::runtime_error("The file is damaged: no memory card has the size it says.");
+	}
 
 	//Some cards have ECC which are not taken in consideration by pageSize.
 	//Compute raw page size which contains ECC codes
@@ -27,9 +33,8 @@ CMcDumpReader::CMcDumpReader(Framework::CStream& stream)
 	uint32 totalPageCount = m_header.pagesPerCluster * m_header.clustersPerCard;
 	size_t expectedSize = m_header.pageSize * totalPageCount;
 	size_t actualSize = m_stream.GetLength();
-	assert(actualSize >= expectedSize);
 
-	uint32 pageSpareSize = (actualSize - expectedSize) / totalPageCount;
+	uint32 pageSpareSize = (actualSize > expectedSize) ? static_cast<uint32>((actualSize - expectedSize) / totalPageCount) : 0;
 
 	//Some other card dumps have ECC but have a wrong size which makes the above check fail
 	//If we have 0 at 0x20C, we most likely have a dump that has ECC interleaved with pages
@@ -51,16 +56,22 @@ CMcDumpReader::Directory CMcDumpReader::ReadDirectory(uint32 dirCluster, int32 e
 	std::vector<DIRENTRY> result;
 	CFatReader reader(*this, dirCluster);
 	DIRENTRY baseDirEntry = {};
-	FRAMEWORK_MAYBE_UNUSED uint32 readAmount = reader.Read(&baseDirEntry, sizeof(DIRENTRY));
-	assert(readAmount == sizeof(DIRENTRY));
+	uint32 readAmount = reader.Read(&baseDirEntry, sizeof(DIRENTRY));
+	if(readAmount != sizeof(DIRENTRY))
+	{
+		throw std::runtime_error("Failed to read directory entry.");
+	}
 	result.push_back(baseDirEntry);
 	if(entryCount == -1)
 	{
 		//Use number of entries from entry itself, only seems to work with root dir.
 		entryCount = baseDirEntry.length;
 	}
-	assert(entryCount >= 2);
-	for(uint32 i = 0; i < (entryCount - 1); i++)
+	if((entryCount < 1) || (static_cast<uint64>(entryCount) > (GetCardSize() / sizeof(DIRENTRY))))
+	{
+		throw std::runtime_error("Invalid number of directory entries.");
+	}
+	for(int32 i = 0; i < (entryCount - 1); i++)
 	{
 		DIRENTRY dirEntry = {};
 		readAmount = reader.Read(&dirEntry, sizeof(DIRENTRY));
@@ -80,30 +91,44 @@ CMcDumpReader::Directory CMcDumpReader::ReadRootDirectory()
 
 std::vector<uint8> CMcDumpReader::ReadFile(uint32 fileCluster, uint32 fileSize)
 {
+	if(fileSize > GetCardSize())
+	{
+		throw std::runtime_error("Invalid file size.");
+	}
 	std::vector<uint8> result;
+	if(fileSize == 0) return result;
 	CFatReader reader(*this, fileCluster);
 	result.resize(fileSize);
-	FRAMEWORK_MAYBE_UNUSED uint32 readAmount = reader.Read(result.data(), fileSize);
-	assert(readAmount == fileSize);
+	uint32 readAmount = reader.Read(result.data(), fileSize);
+	result.resize(readAmount);
 	return result;
+}
+
+uint64 CMcDumpReader::GetCardSize() const
+{
+	return static_cast<uint64>(m_header.clustersPerCard) * m_header.pagesPerCluster * m_header.pageSize;
 }
 
 void CMcDumpReader::ReadCluster(uint32 clusterIndex, void* buffer)
 {
-	uint32 pageIndex = clusterIndex * m_header.pagesPerCluster;
+	if(clusterIndex >= m_header.clustersPerCard)
+	{
+		throw std::runtime_error("Invalid cluster.");
+	}
+	//What the dump doesn't have is zero.
+	memset(buffer, 0, m_header.pagesPerCluster * m_header.pageSize);
+	uint64 pageIndex = clusterIndex * m_header.pagesPerCluster;
 	assert(m_rawPageSize >= m_header.pageSize);
-	uint32 spareSize = m_rawPageSize - m_header.pageSize;
-	m_stream.Seek(pageIndex * m_rawPageSize, Framework::STREAM_SEEK_SET);
 	for(uint32 i = 0; i < m_header.pagesPerCluster; i++)
 	{
+		m_stream.Seek((pageIndex + i) * m_rawPageSize, Framework::STREAM_SEEK_SET);
 		m_stream.Read(reinterpret_cast<uint8*>(buffer) + (i * m_header.pageSize), m_header.pageSize);
-		m_stream.Seek(spareSize, Framework::STREAM_SEEK_CUR);
 	}
 }
 
 void CMcDumpReader::ReadClusterCached(uint32 clusterIndex, void* buffer)
 {
-	static const uint32 clusterSize = m_header.pagesPerCluster * m_header.pageSize;
+	FRAMEWORK_MAYBE_UNUSED const uint32 clusterSize = m_header.pagesPerCluster * m_header.pageSize;
 	auto clusterIterator = m_clusterCache.find(clusterIndex);
 	if(clusterIterator == std::end(m_clusterCache))
 	{
@@ -182,6 +207,10 @@ uint32 CMcDumpReader::CFatReader::GetNextFatClusterEntry(uint32 clusterIndex)
 	uint32 indirectIndex = clusterIndex / 256;
 	uint32 indirectOffset = indirectIndex & 0xFF;
 	uint32 dblIndirectIndex = indirectIndex / 256;
+	if(dblIndirectIndex >= std::size(m_parent.m_header.ifcList))
+	{
+		throw std::runtime_error("Invalid cluster.");
+	}
 	uint32 indirectClusterNum = m_parent.m_header.ifcList[dblIndirectIndex];
 
 	m_parent.ReadClusterCached(indirectClusterNum, clusterTemp);

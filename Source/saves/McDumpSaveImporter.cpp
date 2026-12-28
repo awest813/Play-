@@ -1,41 +1,44 @@
 #include "McDumpSaveImporter.h"
-#include <cassert>
-#include <cstring>
-#include "StdStreamUtils.h"
+#include <stdexcept>
+#include "PtrStream.h"
 
 void CMcDumpSaveImporter::Import(Framework::CStream& input, const fs::path& basePath)
 {
 	CMcDumpReader reader(input);
+	m_importedDirectories.clear();
+	m_sizeLeft = reader.GetCardSize();
 	auto dir = reader.ReadRootDirectory();
 	ImportDirectory(reader, dir, basePath);
 }
 
 void CMcDumpSaveImporter::ImportDirectory(CMcDumpReader& reader, const CMcDumpReader::Directory& dir, const fs::path& basePath)
 {
-	if(!fs::exists(basePath))
-	{
-		fs::create_directory(basePath);
-	}
+	fs::create_directories(basePath);
 
 	for(const auto& dirEntry : dir)
 	{
-		if(!strcmp(dirEntry.name, ".")) continue;
-		if(!strcmp(dirEntry.name, "..")) continue;
-		auto entryOutputPath = basePath / dirEntry.name;
+		if(!(dirEntry.mode & CMcDumpReader::DF_EXISTS)) continue;
+		if(IsSelfOrParent(dirEntry.name)) continue;
+		auto entryOutputPath = basePath / GetHostName(dirEntry.name, sizeof(dirEntry.name));
 		if(dirEntry.mode & CMcDumpReader::DF_DIRECTORY)
 		{
+			if(!m_importedDirectories.insert(dirEntry.cluster).second)
+			{
+				throw std::runtime_error("The file is damaged: a directory is in two places.");
+			}
 			auto subDir = reader.ReadDirectory(dirEntry.cluster, dirEntry.length);
 			ImportDirectory(reader, subDir, entryOutputPath);
 		}
 		else
 		{
-			if(CanExtractFile(entryOutputPath))
+			if(dirEntry.length > m_sizeLeft)
 			{
-				auto fileContents = reader.ReadFile(dirEntry.cluster, dirEntry.length);
-				assert(fileContents.size() == dirEntry.length);
-				auto output = Framework::CreateOutputStdStream(entryOutputPath.native());
-				output.Write(fileContents.data(), fileContents.size());
+				throw std::runtime_error("The file is damaged: there is more in it than the card holds.");
 			}
+			m_sizeLeft -= dirEntry.length;
+			auto fileContents = reader.ReadFile(dirEntry.cluster, dirEntry.length);
+			Framework::CPtrStream fileStream(fileContents.data(), fileContents.size());
+			ExtractFile(fileStream, entryOutputPath, dirEntry.length);
 		}
 	}
 }

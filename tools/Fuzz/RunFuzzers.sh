@@ -31,7 +31,7 @@ SOURCE_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 FUZZ_BIN_DIR="$BUILD_DIR/tools/Fuzz"
 TARGETS=("$@")
 if [ ${#TARGETS[@]} -eq 0 ]; then
-	TARGETS=(chd cso cuesheet elf isz mds opticalmedia)
+	TARGETS=(chd cso cuesheet elf isz mds opticalmedia save)
 fi
 
 mkdir -p "$WORK_DIR"

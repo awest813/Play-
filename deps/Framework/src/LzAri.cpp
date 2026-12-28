@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdexcept>
 
 using namespace Framework;
 
@@ -48,6 +49,9 @@ int CLzAri::GetBit(void)  /* Get one bit (0 or 1) */
 	{
 		if(inputStream->IsEOF())
 		{
+			//The last bytes are read a little ahead. More than that is data
+			//that isn't there.
+			if(++missingBytes > 8) throw std::runtime_error("Compressed data is incomplete.");
 			getBuffer = 0;
 		}
 		else

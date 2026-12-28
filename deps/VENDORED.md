@@ -54,6 +54,7 @@ Only `src`, `include`, `cmake`, `CMakeLists.txt`, `LICENSE.txt` and `REVISION.tx
     - The metadata list walk stops after 65536 entries, so a list that loops back on itself can't hang.
     - A legacy "mini" hunk fills hunks shorter than its 8-byte pattern without writing past them.
   - `Framework/include/string_format.h`: each `vsnprintf` attempt uses its own `va_list` copy. Reusing the list after the first attempt was undefined behaviour for strings over 256 characters.
+  - `Framework/src/LzAri.cpp`: decompressing throws when the data ends too soon. It went on with zeros, for as long as the size in the file said.
   - `Framework/src/PtrStream.cpp`: `Read` returns early for zero bytes, so it never passes a null pointer to `memcpy`.
 
 Later local changes are recorded in git history. To compare one of these directories with its upstream, check out the commit listed above into a separate directory and diff the two.

@@ -11,6 +11,8 @@ public:
 	{
 		DF_FILE = 0x10,
 		DF_DIRECTORY = 0x20,
+		//Deleting a file clears this one.
+		DF_EXISTS = 0x8000,
 	};
 
 #pragma pack(push, 1)
@@ -60,7 +62,9 @@ public:
 
 	Directory ReadDirectory(uint32, int32 = -1);
 	Directory ReadRootDirectory();
+	//Shorter than asked for if the card's allocation table ends the file sooner.
 	std::vector<uint8> ReadFile(uint32, uint32);
+	uint64 GetCardSize() const;
 
 private:
 	typedef std::vector<uint8> Cluster;

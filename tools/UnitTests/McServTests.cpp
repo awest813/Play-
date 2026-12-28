@@ -121,7 +121,7 @@ TEST_CASE("McServ SetFileInfo: rename, with the time and ignored fields")
 	Iop::CMcServ::ENTRY entry = {};
 	strcpy(reinterpret_cast<char*>(entry.name), "NEW.BIN");
 	entry.modificationTime.day = 1;
-	entry.modificationTime.month = 0;
+	entry.modificationTime.month = 1;
 	entry.modificationTime.year = 2004;
 	//Rename, modification time, and the creation time and attributes, which
 	//are accepted and not kept
@@ -132,6 +132,6 @@ TEST_CASE("McServ SetFileInfo: rename, with the time and ignored fields")
 	auto file = fixture.FindEntry(entries, "NEW.BIN");
 	REQUIRE(file != nullptr);
 	CHECK(file->modificationTime.day == 1);
-	CHECK(file->modificationTime.month == 0);
+	CHECK(file->modificationTime.month == 1);
 	CHECK(file->modificationTime.year == 2004);
 }

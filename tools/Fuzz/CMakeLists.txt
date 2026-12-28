@@ -1,5 +1,5 @@
-# Fuzz targets for the parsers that read untrusted files: disc images and ELF
-# executables. See tests/fuzz/README.md.
+# Fuzz targets for the parsers that read untrusted files: disc images, ELF
+# executables and saves. See tests/fuzz/README.md.
 
 set(PLAY_FUZZ_TARGETS
 	Chd
@@ -9,6 +9,7 @@ set(PLAY_FUZZ_TARGETS
 	Isz
 	Mds
 	OpticalMedia
+	Save
 )
 
 set(PLAY_FUZZ_CORPUS_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/fuzz)

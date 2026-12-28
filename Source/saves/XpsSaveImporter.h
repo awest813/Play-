@@ -10,5 +10,5 @@ public:
 	void Import(Framework::CStream&, const fs::path&) override;
 
 private:
-	void ExtractFiles(Framework::CStream&, const fs::path&, uint32);
+	void ExtractFiles(Framework::CStream&, const fs::path&, uint64);
 };

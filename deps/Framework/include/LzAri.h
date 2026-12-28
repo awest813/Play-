@@ -80,6 +80,7 @@ namespace Framework
 		unsigned int			putBuffer = 0;
 		unsigned int			putMask = 128;
 		unsigned int			getBuffer = 0;
+		unsigned int			missingBytes = 0;
 		unsigned int			getMask = 0;
 	};
 }

@@ -572,6 +572,8 @@ set(COMMON_SRC_FILES
 	PS2VM_Preferences.h
 	psx/PsxBios.cpp
 	psx/PsxBios.h
+	saves/CardSaves.cpp
+	saves/CardSaves.h
 	saves/Icon.cpp
 	saves/Icon.h
 	saves/MaxSaveImporter.cpp

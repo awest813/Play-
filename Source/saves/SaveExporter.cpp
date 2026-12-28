@@ -3,6 +3,13 @@
 #include "StdStream.h"
 #include "StdStreamUtils.h"
 #include "FilesystemUtils.h"
+#include "iop/Iop_McServ.h"
+
+static void CopyName(uint8* dst, size_t size, const fs::path& path)
+{
+	auto name = Iop::CMcServ::DecodeMcName(path.filename().string());
+	strncpy(reinterpret_cast<char*>(dst), name.c_str(), size);
+}
 
 void CSaveExporter::ExportPSU(Framework::CStream& outputStream, const fs::path& savePath)
 {
@@ -32,7 +39,7 @@ void CSaveExporter::ExportPSU(Framework::CStream& outputStream, const fs::path& 
 		PSU_CopyTime(&Entry.CreationTime, baseTime);
 		PSU_CopyTime(&Entry.ModificationTime, baseTime);
 
-		strncpy(reinterpret_cast<char*>(Entry.sName), savePath.filename().string().c_str(), 0x1C0);
+		CopyName(Entry.sName, sizeof(Entry.sName), savePath);
 
 		outputStream.Write(&Entry, sizeof(PSUENTRY));
 	}
@@ -84,7 +91,7 @@ void CSaveExporter::ExportPSU(Framework::CStream& outputStream, const fs::path& 
 		PSU_CopyTime(&Entry.CreationTime, itemTime);
 		PSU_CopyTime(&Entry.ModificationTime, itemTime);
 
-		strncpy(reinterpret_cast<char*>(Entry.sName), saveItemPath.filename().string().c_str(), 0x1C0);
+		CopyName(Entry.sName, sizeof(Entry.sName), saveItemPath);
 
 		outputStream.Write(&Entry, sizeof(PSUENTRY));
 
@@ -106,13 +113,10 @@ void CSaveExporter::ExportPSU(Framework::CStream& outputStream, const fs::path& 
 		}
 
 		//Align on 0x400 boundary
+		if((Entry.nSize & 0x3FF) != 0)
 		{
-			char sBuffer[0x400];
-
-			unsigned int nPosition = Entry.nSize;
-			memset(sBuffer, 0, 0x400);
-
-			outputStream.Write(sBuffer, 0x400 - (nPosition & 0x3FF));
+			char sBuffer[0x400] = {};
+			outputStream.Write(sBuffer, 0x400 - (Entry.nSize & 0x3FF));
 		}
 
 		nSector += (Entry.nSize + 0x3FF) / 0x400;
@@ -127,6 +131,6 @@ void CSaveExporter::PSU_CopyTime(PSUENTRY::TIME* pDst, const fs::file_time_type&
 	pDst->nMinute = static_cast<uint8>(pSrc->tm_min);
 	pDst->nHour = static_cast<uint8>(pSrc->tm_hour);
 	pDst->nDay = static_cast<uint8>(pSrc->tm_mday);
-	pDst->nMonth = static_cast<uint8>(pSrc->tm_mon);
-	pDst->nYear = pSrc->tm_year;
+	pDst->nMonth = static_cast<uint8>(pSrc->tm_mon + 1);
+	pDst->nYear = static_cast<uint16>(pSrc->tm_year + 1900);
 }
