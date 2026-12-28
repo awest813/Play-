@@ -13,69 +13,71 @@
 </p>
 
 <p align="center">
-  <a href="#getting-it">Get it</a> ·
-  <a href="#playing">Playing</a> ·
-  <a href="#status">Status</a> ·
+  <a href="#get-it">Get it</a> ·
+  <a href="#play-a-game">Play a game</a> ·
+  <a href="#what-works">What works</a> ·
   <a href="#building">Building</a> ·
   <a href="#documentation">Documentation</a>
 </p>
 
 <p align="center">
-  <img src="docs/images/library.png" alt="The game library, with a grid of covers and a panel about the selected game" width="820">
+  <img src="docs/images/library.png" alt="The game library: a grid of covers, and a panel about the selected game with its last save state" width="820">
 </p>
 
 <table>
   <tr>
-    <td width="42%"><img src="docs/images/web.png" alt="Play in a web browser, with its settings open"></td>
-    <td width="58%"><img src="docs/images/touch.png" alt="Play on a phone's screen, with touch controls"></td>
+    <td width="42%"><img src="docs/images/web.png" alt="A game in a web browser, with its save states next to it"></td>
+    <td width="58%"><img src="docs/images/touch.png" alt="The same game on a phone-sized screen, with touch controls"></td>
   </tr>
 </table>
 
-<p align="center"><sub>The desktop app, a browser and a phone-sized screen. The games and their covers are made up; the picture is one of this project's own graphics tests.</sub></p>
+<p align="center"><sub>The desktop app, a browser and a phone-sized screen, with <a href="https://github.com/headshot2017/supertux-ps2">SuperTux-PS2</a>, a free game (GPL) by the SuperTux team and headshot2017. The other games in the library are made up.</sub></p>
 
-## Why Play
+## Highlights
 
-- **Nothing to set up.** Play has its own BIOS, so all you need is a
-  disc image of your game.
-- **It runs where you are.** The same emulator on computers, phones and in a web
-  page, and as a libretro core. A save state made on one opens on the others.
-- **Sharper than the console.** Draw up to 16 times finer than a PS2, with
-  scanlines, deinterlacing and integer scaling if you want them.
-- **Sound that keeps up.** When a game runs below full speed, the sound is
-  stretched instead of breaking up.
+- **Nothing to set up.** Play has its own BIOS: all you need is a disc image of
+  your game.
+- **One emulator everywhere.** Computers, phones, a web page, and a libretro
+  core. A save state made on one opens on the others.
+- **A library for your games,** with covers, the last save state one click away,
+  and settings for each game. It works with a controller too.
+- **Sharper than the console.** Up to 16 times the PS2's resolution, or
+  automatically what fits your window. Scanlines, deinterlacing and integer
+  scaling are there if you want them.
+- **Steady sound.** When a game runs below full speed, the sound is stretched
+  instead of breaking up.
 - **Controllers just work.** Plug one in while playing, and change any button.
-  On computers, each game can have its own settings.
-- **Checked against the real thing.** Every change runs 78 test programs, and
-  72 of them give exactly what was recorded on a console.
-- **Arcade games** of the [Namco System 2x6](docs/ARCADE.md), light guns and
-  drums included.
+  On computers, up to four can play with a multitap.
+- **Arcade games** of the [Namco System 2x6](docs/ARCADE.md), with light guns
+  and drums.
 
-## Getting it
+## Get it
+
+There are no releases yet, but every change is built for these systems. With a
+GitHub account:
+
+1. Open the page of the build for your system.
+2. Choose the latest run with a green check mark.
+3. Under *Artifacts*, download the file named in this table.
+
+| System | Build | File | |
+|---|---|---|---|
+| Windows | [Build Windows](https://github.com/awest813/Play-/actions/workflows/build-windows.yaml?query=branch%3Amaster) | `Play_Windows_x64_Installer` | For 32-bit Windows, `Win32` in place of `x64` |
+| macOS 13 or later | [Build macOS](https://github.com/awest813/Play-/actions/workflows/build-macos.yaml?query=branch%3Amaster) | `Play_MacOS_dmg` | Apple silicon and Intel. macOS [asks for permission](docs/MACOS.md) the first time |
+| Linux | [Build Linux](https://github.com/awest813/Play-/actions/workflows/build-linux.yaml?query=branch%3Amaster) | `Play_Linux_x86_64_AppImage` | |
+| Android 5 or later | [Build Android](https://github.com/awest813/Play-/actions/workflows/build-android.yaml?query=branch%3Amaster) | `Play_Android_APK_Unsigned` | Has no signature, so Android won't install it as it is. [Building it](docs/BUILDING.md#android) gives you one it will |
+| iOS | [Build iOS](https://github.com/awest813/Play-/actions/workflows/build-ios.yaml?query=branch%3Amaster) | `Play_iOS` | Needs JIT, which iOS restricts: [read this first](docs/IOS.md) |
+| Web browser | | | Nothing to download yet: [build the page](docs/BUILDING.md#web) yourself. [About the web version](docs/WEB.md) |
+| Chromebook | | | [Three ways](docs/CHROMEBOOK.md) to run it |
+
+## Play a game
 
 **You need your own games.** None are included. ISO, CSO, CHD, ISZ, CUE and MDS
 disc images work, and so do `.elf` programs.
 
-There are no releases yet. Every push is built, and the results can be
-downloaded with a GitHub account: open the
-[Actions](https://github.com/awest813/Play-/actions?query=branch%3Amaster) page,
-choose the build for your system, then its latest successful run, and look under
-*Artifacts*.
-
-| System | Build | Notes |
-|---|---|---|
-| Windows | Build Windows | An installer, 64-bit or 32-bit |
-| macOS 13 or later | Build macOS | Apple silicon and Intel. macOS [asks for permission](docs/MACOS.md) the first time |
-| Linux | Build Linux | An AppImage for x86-64 |
-| Android 5 or later | Build Android | An APK |
-| iOS | Build iOS | Needs JIT, which iOS restricts: [read this first](docs/IOS.md) |
-| Chromebook | | [Three ways](docs/CHROMEBOOK.md) to run it |
-| Web browser | Build JavaScript | [About the web version](docs/WEB.md). Chrome, Edge or Firefox |
-
-## Playing
-
-Open a disc image from the menu, or add the folder that holds your games to the
-library. These are the keys on a computer, and in the web version. All of them
-can be changed.
+Drop a game on the window, or add the folder that holds them with **Add Games**.
+These are the keys on a computer and in the web version. All of them can be
+changed.
 
 | Pad | Key | Pad | Key |
 |---|---|---|---|
@@ -83,6 +85,10 @@ can be changed.
 | Cross, Circle | Z, X | L1, L2, L3 | 1, 2, 3 |
 | Square, Triangle | A, S | R1, R2, R3 | 8, 9, 0 |
 | Left stick | T, F, G, H | Right stick | I, J, K, L |
+
+In the desktop app, Ctrl+Shift and a digit saves in that slot, Ctrl and the
+digit loads it, and Ctrl+L goes to the library and back. On a Mac, use the
+Command key instead of Ctrl.
 
 <details>
 <summary>Command line options (Windows, macOS and Linux)</summary>
@@ -97,21 +103,30 @@ can be changed.
 
 </details>
 
-## Status
+## What works
 
-Many games work, but not all of them. The original project's
-[compatibility tracker](https://github.com/jpd002/Play-Compatibility) has
-reports for each game.
+Many commercial games ran on the emulator this one comes from: its
+[compatibility tracker](https://github.com/jpd002/Play-Compatibility) has reports
+for each. They haven't been tried again since [so much changed](docs/OVERHAUL_PLAN.md).
+These programs have been tested here:
+
+| Program | How far it gets |
+|---|---|
+| [SuperTux-PS2](https://github.com/headshot2017/supertux-ps2) | Played, with sound and saves on the memory card |
+| [PGEN](https://github.com/ps2homebrew/pgen), a Mega Drive emulator | Played, with sound and saves on the hard disk |
+| [Quake II](https://github.com/glampert/quake2-ps2) and [Doom 3 BFG](https://github.com/glampert/doom3-bfg-ps2) ports | Their own graphics tests, without the games' data |
+| [ps2autotests](tests/ps2autotests) | 72 of 78 give exactly what a console gave. They run again with every change |
+
+[docs/ACCURACY.md](docs/ACCURACY.md) has the details, and what's still missing.
 
 | | |
 |---|---|
-| Windows, macOS, Linux | Ready to use |
-| Android | Ready to use |
-| iOS | Works, on devices that allow [JIT](docs/IOS.md) |
-| Web browser | Experimental: slower than the apps, and not tried in Safari |
-| Vulkan | The default. The [most exact renderer](docs/RENDERERS.md) |
+| Windows, macOS, Linux | Ready to use. The apps are started and tested with every change |
+| Android, iOS | Built with every change, but not tried on a real device since the overhaul. iOS has to allow [JIT](docs/IOS.md) |
+| Web browser | Experimental: slower than the apps. Tested in Chrome and Firefox, not in Safari |
+| Vulkan | The default, and the [most exact renderer](docs/RENDERERS.md) |
 | OpenGL | For the web, and devices without Vulkan. Has [known gaps](docs/RENDERERS.md#known-gaps-in-opengl) |
-| Your console's own BIOS | Optional, and [not finished](docs/BIOS.md) |
+| Your console's own BIOS | Optional. Opens its menu, starts discs and uses memory cards, but is [only tested with four consoles](docs/BIOS.md) |
 
 ## Building
 
@@ -138,12 +153,14 @@ cmake --build --preset linux-ninja-release
 
 ## Credits
 
-This is a fork of [Play!](https://github.com/jpd002/Play-) by Jean-Philip
+Play is a fork of [Play!](https://github.com/jpd002/Play-) by Jean-Philip
 Desjardins and its contributors ([purei.org](https://purei.org)), who made
 nearly everything it's built on. This version goes its own way: the
 [overhaul plan](docs/OVERHAUL_PLAN.md) says what has changed, and what's next.
-It is available under the [BSD 2-Clause license](License.txt);
-the libraries in `deps` have [their own](deps/VENDORED.md).
+
+It is available under the [BSD 2-Clause license](License.txt). The libraries in
+`deps` have [their own](deps/VENDORED.md), and so does the SuperTux artwork in
+the pictures above ([GPL](https://github.com/headshot2017/supertux-ps2/blob/master/COPYING)).
 
 PlayStation is a trademark of Sony Interactive Entertainment. This project isn't
 affiliated with Sony.
