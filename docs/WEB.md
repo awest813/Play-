@@ -13,18 +13,23 @@ python3 serve.py
 
 On Windows, that's `py serve.py`. The page opens at `http://localhost:8000`, for
 this computer only. Another port can be given (`python3 serve.py 8001`), but saves
-and settings belong to the address, port included.
+and settings belong to the address, port included. After the first visit, the
+page also opens when `serve.py` isn't running.
 
-To put it on a site of your own:
-
-- It goes at the root of the site, not in a folder.
-- The server has to use HTTPS, and to send these with every file. Browsers don't
-  let the page start threads otherwise:
+To put it on a site of your own, copy all of its files there, in any folder. The
+site has to use HTTPS. It's best if it sends these with every file, because
+browsers don't let the page start threads otherwise:
 
 ```
 Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
+
+Where they can't be set, as on GitHub Pages, the page adds them itself, and
+loads twice on the first visit. It can't in browsers
+or private windows that don't have service workers.
+The files have to arrive as they are: a service that changes them on the way
+(to make them smaller, or to add a script) breaks this and working offline.
 
 ## Using it
 
@@ -42,6 +47,11 @@ Cross-Origin-Embedder-Policy: require-corp
   a file on the page, takes `.psu`, `.max`, `.sps` and `.xps` saves, and all of
   them from a whole memory card (`.ps2`). Nothing on the card is replaced without
   asking. A running game may only notice a save after it starts over.
+- **As an app:** *Install* on the start page (Chrome and Edge), or the browser's
+  own menu, gives Play its own window and icon. The saves are the same ones.
+- **Without a connection:** the page is kept on the device after the first visit,
+  installed or not. When a newer version has been downloaded, the start page
+  says so. It's used after a click, or once all of the page's tabs were closed.
 - **Start page** (the house in the toolbar) leaves the game waiting, paused.
   *Continue* goes back to it. Opening another game, or starting over, asks
   first.
@@ -105,6 +115,13 @@ functions that the page puts on the module.
   AudioWorklet (`public/SoundOutput.worklet.js`) plays that on the browser's own
   sound thread. So the page's thread has no part in it, and can be busy without
   being heard. The ring holds 17 ms, and more after a gap.
+- **Offline:** `public/service-worker.js` keeps the files of one build, and never
+  mixes two: threads load `Play.js` again while the emulator runs, so a newer
+  build waits until no page uses the older one. `npm run build` gives it the list
+  of files with their hashes (`ListFiles.js`). It also adds the headers that
+  threads need. On `localhost`, it asks the server first, and removes itself if
+  another program answers there. `src/Offline.ts` is the page's side. None of it
+  is in `npm start`.
 - Browsers keep a page silent until it's clicked, and phones stop its sound for
   a call. `resumeSound` turns it on again at each click and key. Meanwhile, what
   the game plays is dropped.
@@ -146,7 +163,8 @@ node e2e/run.js shot.png 2 firefox    # opens a window
 ```
 
 The browser test plays the programs and discs made from them, and also opens
-damaged files. `js/psfplayer_browser` has one too, which listens to a tone.
+damaged files. It then stops the server, changes the version, and serves the page
+from a folder without the headers. `js/psfplayer_browser` has one too, which listens to a tone.
 
 These are built with the emulator and run in Node.js, 24 or later (before that,
 Node.js needs about 480 KB of memory for each block of generated code). CI runs

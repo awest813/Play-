@@ -35,17 +35,18 @@ def gradient(size, colors):
 	return column.resize(size)
 
 
-def triangle(size):
+def triangle(size, part=None):
 	"""The triangle's points for an icon of that size. Bigger in small icons."""
-	width = size * (0.68 if size <= 32 else 0.6)
+	width = size * (part or (0.68 if size <= 32 else 0.6))
 	scale = width / LOGO_WIDTH
 	# A triangle looks centered when it's a little higher
 	middle = (size / 2, size * 0.475)
 	return [[(middle[0] + x * scale, middle[1] + y * scale) for x, y in points] for points in (OUTER, INNER)]
 
 
-def icon(size, rounded=True, margin=0.0):
-	"""margin: transparent space on each side, as a part of the size"""
+def icon(size, rounded=True, margin=0.0, part=None):
+	"""margin: transparent space on each side, as a part of the size
+	part: the triangle's width, as a part of the size"""
 	full = size * OVERSAMPLING
 	inside = size - 2 * round(size * margin)
 	large = inside * OVERSAMPLING
@@ -64,7 +65,7 @@ def icon(size, rounded=True, margin=0.0):
 		frame.putalpha(mask)
 		picture = frame
 
-	outer, inner = triangle(inside)
+	outer, inner = triangle(inside, part)
 	mask = Image.new("L", (large, large), 0)
 	draw = ImageDraw.Draw(mask)
 	draw.polygon([(x * OVERSAMPLING, y * OVERSAMPLING) for x, y in outer], fill=255)
@@ -190,6 +191,8 @@ def main():
 	save_ico("js/play_browser/public/favicon.ico", [16, 32, 48])
 	save_png(icon(192), "js/play_browser/public/icon-192.png")
 	save_png(icon(512), "js/play_browser/public/icon-512.png")
+	# Android cuts this one into any shape, and keeps the middle circle (80%)
+	save_png(icon(512, rounded=False, part=0.48).convert("RGB"), "js/play_browser/public/icon-maskable-512.png")
 	# As on iOS
 	save_png(icon(180, rounded=False).convert("RGB"), "js/play_browser/public/icon-180.png")
 

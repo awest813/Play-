@@ -2,6 +2,7 @@ import Play from "./Play";
 import DiscImageDevice from "./DiscImageDevice";
 import SoundOutput from "./SoundOutput";
 import { browserProblem } from "./BrowserSupport";
+import { makeThreadsPossible } from "./Offline";
 import { handOverOldFiles, hasFileStorage, readOldFiles, removeOldFiles } from "./PersistentFiles";
 
 export let PlayModule : any = null;
@@ -49,6 +50,7 @@ export function isSoundBlocked(): boolean {
 
 // Resolves to whether saves are kept when the page closes.
 export let initPlayModule = async function(): Promise<boolean> {
+    await makeThreadsPossible();
     const problem = await browserProblem();
     if(problem) {
         throw new Error(problem);

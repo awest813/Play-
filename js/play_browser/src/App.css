@@ -251,6 +251,14 @@ kbd {
   font-size: 1.05rem;
 }
 
+.notice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+
 .notice-error {
   border-color: rgba(255, 176, 168, 0.45);
   color: var(--danger);
@@ -374,6 +382,10 @@ kbd {
 .notice .button {
   margin-top: 12px;
   color: var(--text);
+}
+
+.notice-row .button {
+  margin-top: 0;
 }
 
 /* The game that waits while the start page is open */

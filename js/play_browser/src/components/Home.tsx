@@ -44,9 +44,11 @@ type Props = {
   onGame: (game: RecentGame) => void,
   onForget: (game: RecentGame) => void,
   onCardImport: (file: File, card: number) => void,
+  onUpdate: () => void,
+  onInstall: () => void,
 };
 
-export function Home({ state, games, canOpen, onContinue, pick, onFile, onGame, onForget, onCardImport }: Props) {
+export function Home({ state, games, canOpen, onContinue, pick, onFile, onGame, onForget, onCardImport, onUpdate, onInstall }: Props) {
   const cannotRun = state.status === "error" && !state.moduleReady;
   return (
     <main className="home">
@@ -62,6 +64,15 @@ export function Home({ state, games, canOpen, onContinue, pick, onFile, onGame, 
             <button type="button" className="button button-primary" onClick={onContinue}>
               <Icon name="play" />
               Continue
+            </button>
+          </div>
+        ) : null}
+        {state.hasNewVersion && !onContinue ? (
+          <div className="notice notice-row">
+            <p>A new version of Play is ready.</p>
+            <button type="button" className="button" onClick={onUpdate}>
+              <Icon name="restart" />
+              Use it now
             </button>
           </div>
         ) : null}
@@ -129,6 +140,18 @@ export function Home({ state, games, canOpen, onContinue, pick, onFile, onGame, 
               : "What games save themselves. This browser doesn't let the page keep files, so it lasts until the page closes: download what you want to keep."}
           </p>
           <MemoryCards state={state} onImport={onCardImport} />
+        </section>
+      ) : null}
+      {state.canInstall && !cannotRun ? (
+        <section className="notice notice-row" aria-labelledby="install-title">
+          <div>
+            <h2 id="install-title">Play as an app</h2>
+            <p>It gets its own window and icon, and works without a connection. Your saves are the same ones.</p>
+          </div>
+          <button type="button" className="button" onClick={onInstall}>
+            <Icon name="load" />
+            Install
+          </button>
         </section>
       ) : null}
       <footer className="footer">

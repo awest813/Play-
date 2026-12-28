@@ -2,12 +2,13 @@ import './App.css';
 import { CSSProperties, ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PlayModule, isSoundBlocked, resumeSound } from './PlayModule';
 import {
-  bootFile, fileExtension, importCardFile, importStateFile, lastSavePicture, loadState, queryStates, restartGame, saveState,
+  bootFile, fileExtension, importCardFile, importStateFile, installPossible, lastSavePicture, loadState, queryStates, restartGame, saveState,
   setPaused,
   showMessage, showWarning, useAppDispatch, useAppSelector,
 } from "./Actions";
 import { RecentGame, canKeepGames, forgetGame, openGame, recentGames, rememberGame, setGamePicture } from './Library';
 import { CARD_FILE_EXTENSIONS } from './MemoryCards';
+import { install, startNewVersion } from './Offline';
 import { Preferences, loadPreferences, storePreferences } from './Preferences';
 import { Keyboard, isForPage } from './input/Keyboard';
 import { findAction } from './input/KeyBindings';
@@ -276,6 +277,12 @@ function App() {
       openFile(await openGame(game), game.handle);
     } catch(error) {
       dispatch(showWarning(error instanceof Error ? error.message : "Could not read that file."));
+    }
+  };
+
+  const update = async () => {
+    if(!await startNewVersion()) {
+      dispatch(showWarning("Play is open in another tab or window. Close it there first."));
     }
   };
 
@@ -662,6 +669,8 @@ function App() {
           onGame={openRecent}
           onForget={forget}
           onCardImport={importCard}
+          onUpdate={update}
+          onInstall={() => install((canInstall) => dispatch(installPossible(canInstall)))}
         />
       )}
       {/* Always there: the emulator takes the canvas over when it starts. */}

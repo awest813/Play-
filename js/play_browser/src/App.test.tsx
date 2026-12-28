@@ -2,9 +2,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import App from './App';
-import { createPlayStore, init } from './Actions';
+import { createPlayStore, init, installPossible, newVersionFound } from './Actions';
 import { PadButton } from './input/PadInput';
 import { PlayModule, initPlayModule, isSoundBlocked, watchForCrashes } from './PlayModule';
+import { install, startNewVersion } from './Offline';
 import { TextDecoder } from 'util';
 
 jest.mock('./PlayModule', () => ({
@@ -14,6 +15,8 @@ jest.mock('./PlayModule', () => ({
   resumeSound: jest.fn(),
   isSoundBlocked: jest.fn(),
 }));
+
+jest.mock('./Offline', () => ({ install: jest.fn(), startNewVersion: jest.fn() }));
 
 // jsdom has none.
 (global as any).TextDecoder = TextDecoder;
@@ -137,14 +140,16 @@ async function setupReady() {
   const store = setupApp();
   store.dispatch(init());
   await waitFor(() => expect(gameInput()).toBeEnabled());
+  return store;
 }
 
 const openFile = (name: string, contents = [1, 2, 3, 4]) => userEvent.upload(gameInput(), new File([Uint8Array.from(contents)], name));
 
 async function setupGame() {
-  await setupReady();
+  const store = await setupReady();
   openFile('game.iso');
   await isRunning();
+  return store;
 }
 
 const zip = (name: string) => new File([Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 1])], name);
@@ -637,4 +642,33 @@ test('shows the speed', async () => {
   }
   act(() => PlayModule.onRunningStateChange(1));
   await waitFor(() => expect(screen.getByTitle('Pictures per second')).toHaveTextContent('60 f/s'), { timeout: 2500 });
+});
+
+test('offers a new version, but not during a game', async () => {
+  const store = await setupGame();
+  act(() => { store.dispatch(newVersionFound()); });
+  userEvent.click(button('Start page'));
+  expect(button('Continue')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Use it now' })).not.toBeInTheDocument();
+});
+
+test('says when another tab is in the way of a new version', async () => {
+  const store = setupApp();
+  await act(async () => { await store.dispatch(init()); });
+  expect(screen.queryByRole('button', { name: 'Use it now' })).not.toBeInTheDocument();
+  act(() => { store.dispatch(newVersionFound()); });
+  (startNewVersion as jest.Mock).mockResolvedValue(false);
+  userEvent.click(button('Use it now'));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('another tab or window'));
+});
+
+test('offers to install itself while the browser can', async () => {
+  const store = setupApp();
+  await act(async () => { await store.dispatch(init()); });
+  expect(screen.queryByRole('button', { name: 'Install' })).not.toBeInTheDocument();
+  act(() => { store.dispatch(installPossible(true)); });
+  (install as jest.Mock).mockImplementation((onChange) => onChange(false));
+  userEvent.click(button('Install'));
+  expect(install).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: 'Install' })).not.toBeInTheDocument();
 });

@@ -67,7 +67,7 @@ GitHub account:
 | Linux | [Build Linux](https://github.com/awest813/Play-/actions/workflows/build-linux.yaml?query=branch%3Amaster) | `Play_Linux_x86_64_AppImage` | |
 | Android 5 or later | [Build Android](https://github.com/awest813/Play-/actions/workflows/build-android.yaml?query=branch%3Amaster) | `Play_Android_APK_Unsigned` | Has no signature, so Android won't install it as it is. [Building it](docs/BUILDING.md#android) gives you one it will |
 | iOS | [Build iOS](https://github.com/awest813/Play-/actions/workflows/build-ios.yaml?query=branch%3Amaster) | `Play_iOS` | Needs JIT, which iOS restricts: [read this first](docs/IOS.md) |
-| Web browser | [Build JavaScript](https://github.com/awest813/Play-/actions/workflows/build-js.yaml?query=branch%3Amaster) | `Play_Web` | Needs Python 3: unpack it and run `python3 serve.py` (`py serve.py` on Windows). [More about it](docs/WEB.md) |
+| Web browser | [Build JavaScript](https://github.com/awest813/Play-/actions/workflows/build-js.yaml?query=branch%3Amaster) | `Play_Web` | Needs Python 3: unpack it and run `python3 serve.py` (`py serve.py` on Windows). It can then be installed as an app, and works offline. [More about it](docs/WEB.md) |
 | Chromebook | | | [Three ways](docs/CHROMEBOOK.md) to run it |
 
 ## Play a game

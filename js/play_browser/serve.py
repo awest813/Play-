@@ -8,7 +8,8 @@ opened as a file: browsers only give it threads if a server sends the two
 Cross-Origin headers below.
 
 Saves and settings belong to the address, port included, so keep using the same
-one. Only this computer can open the page.
+one. Only this computer can open the page. After the first visit, it also opens
+when this isn't running.
 """
 
 import functools

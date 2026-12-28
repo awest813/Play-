@@ -55,19 +55,35 @@ const CONTENT_TYPES = {
     ".wasm": "application/wasm",
 };
 
-function serve() {
+// The options can be changed while it runs:
+//   directory: where the page is, "/" or "/name/"
+//   hasHeaders: whether it sends what threads need
+//   replace: called with a file's name and what's in it, returns what to send
+//   isDown: it breaks every connection
+function serve(options = {}) {
+    options = Object.assign(options, { directory: "/", hasHeaders: true, replace: null, isDown: false, ...options });
     const server = http.createServer((request, response) => {
-        const name = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
-        const file = path.join(BUILD_PATH, name === "/" ? "index.html" : path.normalize(name));
-        // Threads need these
-        response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-        response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+        if(options.isDown) {
+            request.socket.destroy();
+            return;
+        }
+        const address = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+        const name = address.startsWith(options.directory) ? address.substring(options.directory.length) : "missing";
+        const file = path.join(BUILD_PATH, name === "" ? "index.html" : path.normalize(name));
+        if(options.hasHeaders) {
+            response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+            response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+        }
         if(!file.startsWith(BUILD_PATH) || !fs.existsSync(file)) {
             response.writeHead(404);
             response.end();
             return;
         }
         response.setHeader("Content-Type", CONTENT_TYPES[path.extname(file)] || "application/octet-stream");
+        if(options.replace) {
+            response.end(options.replace(path.basename(file), fs.readFileSync(file)));
+            return;
+        }
         fs.createReadStream(file).pipe(response);
     });
     return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
@@ -597,6 +613,85 @@ async function checkCrash(page, url) {
     console.log("  the page says so, and works again when it's reloaded");
 }
 
+const workerState = (page) => page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    return { active: !!registration?.active, waiting: !!registration?.waiting, caches: (await caches.keys()).length };
+});
+
+async function waitForWorker(page, isReady, what) {
+    for(let i = 0; i < 100; i++) {
+        const state = await workerState(page);
+        if(isReady(state)) return;
+        await page.waitForTimeout(100);
+    }
+    throw new Error(`${what}: ${JSON.stringify(await workerState(page))}`);
+}
+
+// The copy of the page that the browser keeps
+async function checkOffline(context) {
+    const options = {};
+    const server = await serve(options);
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    const page = await context.newPage();
+    try {
+        await page.goto(url);
+        await waitForButton(page, "Open a game");
+        await waitForWorker(page, (state) => state.active, "The page wasn't kept");
+        options.isDown = true;
+        await page.reload();
+        await open(page, "gs_scenes.elf");
+        await checkPicture(page, "without a server");
+        console.log("  works without its server");
+
+        // Two tabs, and a build with another list of files
+        options.isDown = false;
+        options.replace = (name, data) => (
+            name === "service-worker.js" ? data.toString().replace(/const VERSION = "/, "$&newer") : data
+        );
+        const other = await context.newPage();
+        await other.goto(url);
+        const useNewVersion = button(other, "Use it now");
+        await useNewVersion.click({ timeout: 30000 });
+        await other.getByRole("alert").filter({ hasText: "Play is open in another tab or window." }).waitFor({ timeout: 10000 });
+        await page.close({ runBeforeUnload: false });
+        // The browser may take a moment to forget the other tab.
+        await other.waitForTimeout(500);
+        await Promise.all([other.waitForNavigation(), useNewVersion.click()]);
+        await open(other, "gs_scenes.elf");
+        await waitForWorker(other, (state) => state.active && !state.waiting && state.caches === 1, "The new version isn't used");
+        console.log("  changes to a new version when it can");
+
+        // Another program at the same address
+        options.replace = () => "<title>Something else</title>";
+        const third = await context.newPage();
+        await third.goto(url);
+        check(await third.title() === "Something else", "Play is in the way of another program");
+        await waitForWorker(third, (state) => !state.active && state.caches === 0, "Play is still there");
+        await third.close();
+        await other.close({ runBeforeUnload: false });
+        console.log("  makes way for another program at its address");
+    } finally {
+        server.close();
+        server.closeAllConnections();
+    }
+}
+
+// As on GitHub Pages, for example
+async function checkPlainServer(context) {
+    const server = await serve({ directory: "/play/", hasHeaders: false });
+    try {
+        const page = await context.newPage();
+        await page.goto(`http://127.0.0.1:${server.address().port}/play/`);
+        await open(page, "gs_scenes.elf");
+        await checkPicture(page, "from a plain server");
+        await page.close({ runBeforeUnload: false });
+        console.log("  works in a folder, from a server that doesn't send its headers");
+    } finally {
+        server.close();
+        server.closeAllConnections();
+    }
+}
+
 async function main() {
     const screenshotPath = process.argv[2];
     const rounds = parseInt(process.argv[3] || "2");
@@ -643,6 +738,10 @@ async function main() {
             check(errors.length === 0, errors.join("\n"));
             await page.close({ runBeforeUnload: false });
         }
+        console.log("Without the server's help");
+        // Has its own storage, as other addresses do
+        await checkOffline(context);
+        await checkPlainServer(context);
         console.log("A crash");
         page = await context.newPage();
         await checkCrash(page, `http://127.0.0.1:${server.address().port}/`);

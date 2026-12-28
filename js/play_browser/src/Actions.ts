@@ -44,6 +44,9 @@ export type PlayState = {
     cardBusy: boolean,
     // Whether saves are kept when the page closes
     statePersistent: boolean,
+    // A newer version of the page is on the device
+    hasNewVersion: boolean,
+    canInstall: boolean,
     fileName: string,
     // Where a boot attempt started from. A failure before the VM resets puts
     // the page back there, including a game that is still running.
@@ -66,6 +69,8 @@ let initialState : PlayState = {
     cardSaves: [],
     cardBusy: false,
     statePersistent: true,
+    hasNewVersion: false,
+    canInstall: false,
     fileName: "",
     previousStatus: "loading",
     previousFileName: "",
@@ -154,6 +159,8 @@ export const selectSlot = createAction<number>('selectSlot');
 export const showMessage = createAction<string>('showMessage');
 export const showWarning = createAction<string>('showWarning');
 export const crashed = createAction('crashed');
+export const newVersionFound = createAction('newVersionFound');
+export const installPossible = createAction<boolean>('installPossible');
 
 export const init = createAsyncThunk<boolean>('init',
     async (_, thunkAPI) => {
@@ -581,6 +588,12 @@ function slotLabel(slot: number) {
 
 const reducer = createReducer(initialState, (builder) => (
     builder
+        .addCase(newVersionFound, (state) => {
+            state.hasNewVersion = true;
+        })
+        .addCase(installPossible, (state, action) => {
+            state.canInstall = action.payload;
+        })
         .addCase(init.fulfilled, (state, action) => {
             state.statePersistent = action.payload;
             state.status = "ready";
