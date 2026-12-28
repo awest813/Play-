@@ -287,10 +287,13 @@ async function checkMemoryCard(page) {
     const expected = fs.readFileSync(path.join(SAVES_PATH, "seed.psu"));
     check(data.length === expected.length, `the downloaded save has ${data.length} bytes`);
 
-    await button(page, `Delete ${SAVE_NAME}`).click();
-    await button(page, `Delete ${SAVE_NAME} for good?`).click();
-    await waitForStatus(page, `Deleted ${SAVE_NAME} from memory card 1.`);
-    await save.waitFor({ state: "detached", timeout: 10000 });
+    const remove = async () => {
+        await button(page, `Delete ${SAVE_NAME}`).click();
+        await button(page, `Delete ${SAVE_NAME} for good?`).click();
+        await waitForStatus(page, `Deleted ${SAVE_NAME} from memory card 1.`);
+        await save.waitFor({ state: "detached", timeout: 10000 });
+    };
+    await remove();
 
     const file = { name: "save.psu", mimeType: "application/octet-stream", buffer: data };
     await add.setInputFiles({ ...file, buffer: data.subarray(0, 3000) });
@@ -301,6 +304,8 @@ async function checkMemoryCard(page) {
     await button(page, "Replace it").click();
     await waitForStatus(page, `Added ${SAVE_NAME} to memory card 1.`);
     await checkRuns(page, "after replacing a save");
+    // The next round finds the card as this one did.
+    await remove();
     await button(page, "Close").click();
 }
 
