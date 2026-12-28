@@ -2,6 +2,30 @@
 
 `js/play_browser` is the page, and `Source/ui_js` is the emulator's side of it.
 
+## Getting it
+
+The *Build JavaScript* workflow makes `Play_Web`, the page with everything it
+needs. Unpack it, then with Python 3:
+
+```
+python3 serve.py
+```
+
+On Windows, that's `py serve.py`. The page opens at `http://localhost:8000`, for
+this computer only. Another port can be given (`python3 serve.py 8001`), but saves
+and settings belong to the address, port included.
+
+To put it on a site of your own:
+
+- It goes at the root of the site, not in a folder.
+- The server has to use HTTPS, and to send these with every file. Browsers don't
+  let the page start threads otherwise:
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
+
 ## Using it
 
 - **Open a game** from the start page, or drop it anywhere on the page. Files

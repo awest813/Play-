@@ -77,6 +77,25 @@ jobs:
         name: Play_JavaScript_screenshot
         path: js/play_browser/web*.png
         if-no-files-found: ignore
+    - name: Make the Download
+      run: |
+        cd js/play_browser
+        cp -r build Play_Web
+        cp serve.py ../../License.txt Play_Web/
+        # What the page needs from a server
+        BROWSER=true python3 Play_Web/serve.py 8123 &
+        curl -sS --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null -D headers.txt http://localhost:8123/Play.wasm
+        kill $!
+        cat headers.txt
+        grep -i "^HTTP/1.0 200" headers.txt
+        grep -i "^Content-Type: application/wasm" headers.txt
+        grep -i "^Cross-Origin-Opener-Policy: same-origin" headers.txt
+        grep -i "^Cross-Origin-Embedder-Policy: require-corp" headers.txt
+    - name: Upload the Page
+      uses: actions/upload-artifact@v7
+      with:
+        name: Play_Web
+        path: js/play_browser/Play_Web
     - name: Build PsfPlayer Browser
       run: |
         PSFPLAYERJS_BUILD_DIR=$GITHUB_WORKSPACE/build_cmake/build/wasm-ninja/tools/PsfPlayer/Source/ui_js/Release/
