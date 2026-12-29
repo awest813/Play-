@@ -128,6 +128,15 @@ in turns on the same shared machine. The native column is `playbench` there.
 - Truncating every vector operation halved `vu0_macro` (73 to 37), so that's
   only done where exact additions are asked for. Scalar truncation costs about
   5% on `ee_fpu`.
+- Tried later with a homebrew game (SuperTux), with little or no effect on its
+  speed (38-41 before, 39-41 after): direct access to memory for unaligned loads
+  and stores, which were at most 6% of the emulation thread and only while
+  loading, and the browser's own exceptions, kept because `Play.wasm` is 9%
+  smaller. Compiling with `-msimd128` as well gained nothing, so it isn't used.
+- In that game's menu, the emulation thread waits for the graphics thread 40-48%
+  of the time. The graphics thread works about 55 ms in each second. The browser
+  takes about 43 ms after each picture to go on, with a software GPU. Not
+  measured with a real one.
 
 ## Memory and loading
 
